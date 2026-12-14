@@ -1,5 +1,5 @@
 [package]
-name = "dreadnought-chat"
+name = "companion"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -8,21 +8,21 @@ rust-version.workspace = true
 [dependencies]
 async-trait = { workspace = true }
 chrono = { workspace = true }
-dreadnought-agents = { workspace = true }
-dreadnought-beacons = { workspace = true }
-dreadnought-calendar = { workspace = true }
-dreadnought-context = { workspace = true }
-dreadnought-core = { workspace = true }
-dreadnought-emotion = { workspace = true }
-dreadnought-engine = { workspace = true }
-dreadnought-heartbeat = { workspace = true }
-dreadnought-library = { workspace = true }
-dreadnought-memory = { workspace = true }
-dreadnought-persona = { workspace = true }
-dreadnought-progress = { workspace = true }
-dreadnought-storage = { workspace = true }
-dreadnought-ui = { workspace = true }
-dreadnought-verify = { workspace = true }
+companion-agents = { workspace = true }
+companion-beacons = { workspace = true }
+companion-calendar = { workspace = true }
+companion-context = { workspace = true }
+companion-core = { workspace = true }
+companion-emotion = { workspace = true }
+companion-engine = { workspace = true }
+companion-heartbeat = { workspace = true }
+companion-library = { workspace = true }
+companion-memory = { workspace = true }
+companion-persona = { workspace = true }
+companion-progress = { workspace = true }
+companion-storage = { workspace = true }
+companion-ui = { workspace = true }
+companion-verify = { workspace = true }
 gpui = { workspace = true }
 jamjet-engram = { workspace = true }
 tokio = { workspace = true }

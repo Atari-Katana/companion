@@ -3,11 +3,11 @@
 //! 1. Responsibility: Renders schedule timelines and task hierarchies for each `CalendarTab`.
 //! 2. Why it exists: Keeps calendar sub-views modular and comfortably under the 500-line ceiling.
 //! 3. Architectural boundaries: Pure stateless GPUI sub-builder used by `calendar/mod.rs`.
-//! 4. Dependencies: `gpui`, `chrono`, `dreadnought-core`, `crate::{theme,typography}`.
+//! 4. Dependencies: `gpui`, `chrono`, `companion-core`, `crate::{theme,typography}`.
 //! 5. Relationships: Called inside `render_calendar_panel`.
 
 use chrono::{Duration, Utc};
-use dreadnought_core::{
+use companion_core::{
     CalendarEvent, EventId, EventStatus, FontRole, RoutineRecord, TaskId, TaskPriority, TaskRecord,
     TaskStatus,
 };
@@ -164,7 +164,7 @@ pub(crate) fn render_tab_body<V: 'static>(
                                     SharedString::from(format!("task-toggle-{tid}")),
                                     if done { "Reopen" } else { "Done" },
                                     theme.accent,
-                                    theme.bg_code,
+                                    theme.text_on_accent,
                                     fonts,
                                     cx.listener(move |this, _, _, _| {
                                         on_tog(this, tid, next_status)
@@ -288,7 +288,7 @@ fn render_event_rows<V: 'static>(
                             SharedString::from(format!("ev-toggle-{eid}")),
                             if done { "Reopen" } else { "Complete" },
                             theme.accent,
-                            theme.bg_code,
+                            theme.text_on_accent,
                             fonts,
                             cx.listener(move |this, _, _, _| on_tog(this, eid, next)),
                         ))

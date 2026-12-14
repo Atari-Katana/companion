@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use dreadnought_heartbeat::{
+use companion_heartbeat::{
     HeartbeatContext, HeartbeatService, HeartbeatSubscriber, SubscriberError,
 };
 use tokio_util::sync::CancellationToken;

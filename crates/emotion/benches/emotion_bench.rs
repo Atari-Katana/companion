@@ -1,8 +1,8 @@
 //! Criterion benchmarks for `PersonaEmotionSession` tick and snapshot performance.
 
+use companion_core::PersonaId;
+use companion_emotion::PersonaEmotionSession;
 use criterion::{Criterion, criterion_group, criterion_main};
-use dreadnought_core::PersonaId;
-use dreadnought_emotion::PersonaEmotionSession;
 
 fn bench_emotion_tick_and_snapshot(c: &mut Criterion) {
     let pid = PersonaId::new();

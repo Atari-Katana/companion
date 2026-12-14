@@ -3,10 +3,10 @@
 //! 1. Responsibility: Renders live CoV pipeline stages and expandable question/evidence/discrepancy details.
 //! 2. Why it exists: Makes factual grounding and draft revisions transparent without cluttering final text.
 //! 3. Architectural boundaries: Stateless GPUI card section helper.
-//! 4. Dependencies: `gpui`, `dreadnought-core`, `crate::{theme,typography}`.
+//! 4. Dependencies: `gpui`, `companion-core`, `crate::{theme,typography}`.
 //! 5. Relationships: Rendered inside `crates/ui/src/chat/message_view.rs`.
 
-use dreadnought_core::{DiscrepancySeverity, FontRole, MessageId, VerificationReport, VerifyStage};
+use companion_core::{DiscrepancySeverity, FontRole, MessageId, VerificationReport, VerifyStage};
 use gpui::{Context, Div, SharedString, div, prelude::*};
 
 use crate::theme::{ThemeColors, apply_font_role};

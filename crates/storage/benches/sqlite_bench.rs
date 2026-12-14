@@ -1,9 +1,9 @@
 //! Criterion benchmarks for SQLite WAL message persistence and reads.
 
 use chrono::Utc;
+use companion_core::{MessageId, MessageRecord, MessageRole, MessageStatus};
+use companion_storage::{ChatRepository, Database};
 use criterion::{Criterion, criterion_group, criterion_main};
-use dreadnought_core::{MessageId, MessageRecord, MessageRole, MessageStatus};
-use dreadnought_storage::{ChatRepository, Database};
 
 fn bench_sqlite_ops(c: &mut Criterion) {
     let rt = tokio::runtime::Builder::new_current_thread()

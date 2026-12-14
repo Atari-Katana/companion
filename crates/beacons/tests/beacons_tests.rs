@@ -1,16 +1,16 @@
 //! Exhaustive unit and SQLite integration tests for `crates/beacons` (§4.14).
 
 use chrono::{Duration, NaiveTime, Utc};
-use dreadnought_beacons::{
+use companion_beacons::{
     BeaconDraft, BeaconError, BeaconService, SalienceInput, TransitionAction, compute_salience,
     handle_domain_event, validate_and_apply_transition,
 };
-use dreadnought_core::{
+use companion_core::{
     Beacon, BeaconId, BeaconKind, BeaconRule, BeaconScope, BeaconSeverity, BeaconState,
     CalendarEvent, DomainEvent, EngineHealthState, EventBus, EventId, PersonaId, QuietHoursConfig,
     SalienceScore, SourceRef, TaskId, TaskPriority, TaskRecord, TaskStatus,
 };
-use dreadnought_storage::{BeaconRepository, CalendarRepository, Database};
+use companion_storage::{BeaconRepository, CalendarRepository, Database};
 
 fn sample_beacon(scope: BeaconScope, severity: BeaconSeverity) -> Beacon {
     let now = Utc::now();

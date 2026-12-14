@@ -1,14 +1,15 @@
-//! Keyboard-driven chat prompt composer with Send/Stop controls and clipboard paste.
+//! Floating editorial composer dock with inline Tools/Verify mode chips and Send/Stop button.
 //!
-//! 1. Responsibility: Captures keyboard text input, Enter/Shift+Enter, Backspace, Paste, and Cancel.
-//! 2. Why it exists: Gives users responsive desktop text entry inside GPUI without blocking rendering.
-//! 3. Architectural boundaries: UI input component; does not touch network or SQLite directly.
-//! 4. Dependencies: `gpui`, `dreadnought-core`, `crate::{theme,typography}`.
-//! 5. Relationships: Embedded inside `ChatWorkspaceView` (`chat/view.rs`).
+//! 1. Responsibility: Captures keyboard text input, Enter/Shift+Enter, Paste, and renders the composer dock.
+//! 2. Why it exists: Gives users a clean centered studio prompt box with inline agentic toggles.
+//! 3. Architectural boundaries: UI input component; emits `ComposerAction` and toggle callbacks.
+//! 4. Dependencies: `gpui`, `companion-core`, `crate::{primitives,theme,typography}`.
+//! 5. Relationships: Embedded at the bottom of the center editorial column in `chat/view.rs`.
 
-use dreadnought_core::FontRole;
-use gpui::{Context, FocusHandle, KeyDownEvent, SharedString, Window, div, prelude::*};
+use companion_core::FontRole;
+use gpui::{Context, FocusHandle, KeyDownEvent, SharedString, Window, div, prelude::*, px};
 
+use crate::primitives::{ButtonTone, ui_button, ui_chip};
 use crate::theme::{ThemeColors, apply_font_role};
 use crate::typography::FontManager;
 
@@ -19,6 +20,17 @@ pub enum ComposerAction {
     Submit(String),
     /// User clicked Stop while streaming.
     Stop,
+}
+
+/// View state passed into [`ChatComposer::render`].
+#[derive(Debug, Clone, Copy)]
+pub struct ComposerProps {
+    /// Whether an assistant turn is currently streaming.
+    pub is_streaming: bool,
+    /// Whether Rig agent tool calling is enabled for turns.
+    pub tools_enabled: bool,
+    /// Whether Chain of Verification is enabled for turns.
+    pub verify_enabled: bool,
 }
 
 /// Interactive GPUI text composer state.
@@ -69,7 +81,7 @@ impl ChatComposer {
         &mut self,
         event: &KeyDownEvent,
         is_streaming: bool,
-        cx: &App,
+        cx: &gpui::App,
     ) -> Option<ComposerAction> {
         let ks = &event.keystroke;
         if (ks.modifiers.control || ks.modifiers.platform) && ks.key.eq_ignore_ascii_case("v") {
@@ -112,75 +124,118 @@ impl ChatComposer {
         None
     }
 
-    /// Renders the composer bar with keyboard focus, draft preview, and Send/Stop button.
+    /// Renders the centered floating composer dock with inline Tools/Verify chips and Send/Stop button.
+    #[allow(clippy::too_many_arguments)]
     pub fn render<V: 'static>(
         &self,
-        is_streaming: bool,
+        props: ComposerProps,
         fonts: &FontManager,
         theme: &ThemeColors,
         cx: &mut Context<V>,
         on_key: impl Fn(&mut V, &KeyDownEvent, &mut Window, &mut Context<V>) + 'static,
         on_button: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+        on_toggle_tools: impl Fn(&mut V, &mut Context<V>) + 'static,
+        on_toggle_verify: impl Fn(&mut V, &mut Context<V>) + 'static,
     ) -> impl IntoElement {
-        let display_text: SharedString = if self.text.is_empty() {
-            "Message Dreadnought... (Enter to send, Shift+Enter for newline)".into()
+        let display_text = if self.text.is_empty() {
+            "Write a message to Companion... (Enter to send, Shift+Enter for newline)".to_owned()
         } else {
-            self.text.clone().into()
+            format!("{}|", self.text)
         };
         let text_color = if self.text.is_empty() {
             theme.text_muted
         } else {
             theme.text_primary
         };
-        let btn_label = if is_streaming { "Stop" } else { "Send" };
-        let btn_bg = if is_streaming {
-            theme.danger
+
+        let (btn_label, btn_tone) = if props.is_streaming {
+            ("Stop Generation", ButtonTone::Danger)
         } else {
-            theme.accent
+            ("Send Message", ButtonTone::Primary)
         };
 
-        div()
-            .flex()
-            .items_end()
-            .gap_3()
-            .p_3()
-            .border_t_1()
+        let input_area = div()
+            .id("chat-composer-input")
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(on_key))
+            .w_full()
+            .min_h(px(46.0))
+            .px_3()
+            .py_2()
+            .rounded_lg()
+            .border_1()
             .border_color(theme.border)
-            .bg(theme.bg_panel)
+            .bg(theme.bg_sheet)
+            .child(
+                apply_font_role(div(), fonts, FontRole::ChatBody)
+                    .text_color(text_color)
+                    .child(SharedString::from(display_text)),
+            );
+
+        let mode_row = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
             .child(
                 div()
-                    .id("chat-composer-input")
-                    .track_focus(&self.focus_handle)
-                    .on_key_down(cx.listener(on_key))
-                    .flex_1()
-                    .min_h_10()
-                    .max_h_32()
-                    .px_3()
-                    .py_2()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.bg_card)
-                    .overflow_y_scroll()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
                     .child(
-                        apply_font_role(div(), fonts, FontRole::ChatBody)
-                            .text_color(text_color)
-                            .child(display_text),
+                        ui_chip(
+                            "composer-tools-chip",
+                            if props.tools_enabled {
+                                "Tools: ON"
+                            } else {
+                                "Tools: OFF"
+                            },
+                            props.tools_enabled,
+                            theme,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| on_toggle_tools(this, cx))),
+                    )
+                    .child(
+                        ui_chip(
+                            "composer-verify-chip",
+                            if props.verify_enabled {
+                                "Verify: ON"
+                            } else {
+                                "Verify: OFF"
+                            },
+                            props.verify_enabled,
+                            theme,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| on_toggle_verify(this, cx))),
                     ),
             )
             .child(
+                ui_button("composer-submit-btn", btn_label, btn_tone, theme)
+                    .on_click(cx.listener(move |this, _, window, cx| on_button(this, window, cx))),
+            );
+
+        div()
+            .w_full()
+            .px_4()
+            .pb_3()
+            .pt_1()
+            .flex()
+            .justify_center()
+            .child(
                 div()
-                    .id("chat-composer-action-btn")
-                    .px_4()
-                    .py_2()
-                    .rounded_md()
-                    .bg(btn_bg)
-                    .cursor_pointer()
-                    .text_color(theme.bg_code)
-                    .on_click(cx.listener(move |this, _, window, cx| on_button(this, window, cx)))
-                    .child(apply_font_role(div(), fonts, FontRole::GeneralUi).child(btn_label)),
+                    .w_full()
+                    .max_w(px(820.0))
+                    .rounded_xl()
+                    .border_1()
+                    .border_color(theme.border_strong)
+                    .bg(theme.bg_card)
+                    .shadow(theme.card_shadow())
+                    .p_3()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(input_area)
+                    .child(mode_row),
             )
     }
 }
-
-use gpui::App;

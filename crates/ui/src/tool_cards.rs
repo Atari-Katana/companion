@@ -3,10 +3,10 @@
 //! 1. Responsibility: Renders live `ToolExecutionRecord` badges/cards inside assistant message cards.
 //! 2. Why it exists: Keeps tool execution transparent with zero swallowed errors or hidden mutations.
 //! 3. Architectural boundaries: Pure GPUI stateless view helpers; never triggers async commands directly.
-//! 4. Dependencies: `gpui`, `dreadnought-core`, `crate::{theme,typography}`.
+//! 4. Dependencies: `gpui`, `companion-core`, `crate::{theme,typography}`.
 //! 5. Relationships: Rendered by `crates/ui/src/chat/message_view.rs`.
 
-use dreadnought_core::{FontRole, ToolExecutionRecord, ToolExecutionStatus};
+use companion_core::{FontRole, ToolExecutionRecord, ToolExecutionStatus};
 use gpui::{AnyElement, IntoElement, div, prelude::*};
 
 use crate::theme::{ThemeColors, apply_font_role};

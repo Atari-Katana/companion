@@ -3,11 +3,11 @@
 //! 1. Responsibility: Renders persona switcher, CRUD controls, voice metadata editor, and PAD inspector.
 //! 2. Why it exists: Gives users atomic persona management and transparent affective/memory state.
 //! 3. Architectural boundaries: Stateless GPUI panel builder emitting `UiCommand`s.
-//! 4. Dependencies: `gpui`, `dreadnought-{core,emotion}`, `crate::{bridge,theme,typography}`.
+//! 4. Dependencies: `gpui`, `companion-{core,emotion}`, `crate::{bridge,theme,typography}`.
 //! 5. Relationships: Toggled from `ChatWorkspaceView` header in `crates/ui/src/chat/view.rs`.
 
-use dreadnought_core::{FontRole, PersonaId, PersonaRecord};
-use dreadnought_emotion::EmotionInspectorState;
+use companion_core::{FontRole, PersonaId, PersonaRecord};
+use companion_emotion::EmotionInspectorState;
 use gpui::{Context, Div, SharedString, div, prelude::*, relative};
 
 use crate::theme::{ThemeColors, apply_font_role};
@@ -114,7 +114,7 @@ pub fn render_persona_panel<V: 'static>(
         .rounded_md()
         .bg(theme.accent)
         .cursor_pointer()
-        .text_color(theme.bg_code)
+        .text_color(theme.text_on_accent)
         .on_click(cx.listener(move |this, _, _, _| (callbacks.on_create)(this)))
         .child(apply_font_role(div(), fonts, FontRole::GeneralUi).child("+ New Persona"));
 
@@ -277,7 +277,7 @@ fn render_pad_bar(label: &str, value: f32, fonts: &FontManager, theme: &ThemeCol
                 .flex_1()
                 .h_2()
                 .rounded_full()
-                .bg(theme.bg_code)
+                .bg(theme.border)
                 .overflow_hidden()
                 .child(div().h_full().w(relative(normalized)).bg(theme.accent)),
         )

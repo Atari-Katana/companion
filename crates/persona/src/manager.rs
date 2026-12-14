@@ -3,19 +3,19 @@
 //! 1. Responsibility: Maintains the active `PersonaRecord` + `PersonaEmotionSession` and switches atomically.
 //! 2. Why it exists: Ensures conversation history, emotion state, and Engram scope swap without bleed.
 //! 3. Architectural boundaries: Service coordinator using an async switch mutex + sync state lock.
-//! 4. Dependencies: `tokio`, `tracing`, `dreadnought-{core,emotion,memory,storage}`.
+//! 4. Dependencies: `tokio`, `tracing`, `companion-{core,emotion,memory,storage}`.
 //! 5. Relationships: Wired into `crates/app` runtime and `heartbeat` emotion tick/flush subscribers.
 
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
-use dreadnought_core::{
+use companion_core::{
     ConversationId, ConversationRecord, DomainEvent, EventBus, MessageRecord, PersonaId,
     PersonaRecord, VoiceMetadata,
 };
-use dreadnought_emotion::{EmotionDeltaReport, EmotionInspectorState, PersonaEmotionSession};
-use dreadnought_memory::EngramMemoryService;
-use dreadnought_storage::{ChatRepository, Database, PersonaRepository};
+use companion_emotion::{EmotionDeltaReport, EmotionInspectorState, PersonaEmotionSession};
+use companion_memory::EngramMemoryService;
+use companion_storage::{ChatRepository, Database, PersonaRepository};
 use tokio::sync::Mutex;
 
 use crate::error::PersonaError;
@@ -210,7 +210,7 @@ impl PersonaManager {
         let personas = self.persona_repo.list_personas().await?;
         if personas.len() <= 1 {
             return Err(PersonaError::Storage(
-                dreadnought_storage::StorageError::InvalidOperation(
+                companion_storage::StorageError::InvalidOperation(
                     "cannot delete the sole remaining persona".to_owned(),
                 ),
             ));

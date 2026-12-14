@@ -1,5 +1,5 @@
 [package]
-name = "dreadnought-ui"
+name = "companion-ui"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -7,10 +7,10 @@ rust-version.workspace = true
 
 [dependencies]
 chrono = { workspace = true }
-dreadnought-core = { workspace = true }
-dreadnought-emotion = { workspace = true }
-dreadnought-heartbeat = { workspace = true }
-dreadnought-progress = { workspace = true }
+companion-core = { workspace = true }
+companion-emotion = { workspace = true }
+companion-heartbeat = { workspace = true }
+companion-progress = { workspace = true }
 gpui = { workspace = true }
 pulldown-cmark = { workspace = true }
 tokio = { workspace = true }

@@ -3,12 +3,12 @@
 //! 1. Responsibility: Combines system prompt, emotion, operational beacons/schedule, Engram memory, and rolling turns.
 //! 2. Why it exists: Enforces model context limits cleanly while preserving latest turns and critical alerts.
 //! 3. Architectural boundaries: Pure deterministic prompt builder; zero I/O or database queries.
-//! 4. Dependencies: `dreadnought-{core,engine,memory}`, `jamjet-engram`.
+//! 4. Dependencies: `companion-{core,engine,memory}`, `jamjet-engram`.
 //! 5. Relationships: Called in `crates/app/src/turn_runner.rs` and `crates/verify` before calling Dreadnought.
 
-use dreadnought_core::MessageRecord;
-use dreadnought_engine::ChatPromptMessage;
-use dreadnought_memory::EngramMemoryService;
+use companion_core::MessageRecord;
+use companion_engine::ChatPromptMessage;
+use companion_memory::EngramMemoryService;
 use engram::{CharTokenEstimator, Fact, TokenEstimator};
 
 /// Budget parameters controlling [`ContextAssembler`] packing.
@@ -172,11 +172,11 @@ impl ContextAssembler {
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
-    use dreadnought_core::{
+    use companion_core::{
         ConversationId, EventBus, MessageId, MessageRecord, MessageRole, MessageStatus, PersonaId,
     };
-    use dreadnought_memory::EngramMemoryService;
-    use dreadnought_storage::Database;
+    use companion_memory::EngramMemoryService;
+    use companion_storage::Database;
 
     use super::{ContextAssembler, ContextBudgetConfig, ContextInputs};
 

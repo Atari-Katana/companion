@@ -3,10 +3,10 @@
 //! 1. Responsibility: Renders Quiet Hours schedule toggles, per-kind rules, and live salience breakdown.
 //! 2. Why it exists: Exposes full anti-fatigue configuration and salience debugging inside GPUI.
 //! 3. Architectural boundaries: Stateless GPUI panel component emitting rule/config update callbacks.
-//! 4. Dependencies: `gpui`, `dreadnought-core`, `crate::{theme,typography}`.
-//! 5. Relationships: Rendered inside `crates/ui/src/chat/panels.rs` when `show_beacon_settings` is open.
+//! 4. Dependencies: `gpui`, `companion-core`, `crate::{theme,typography}`.
+//! 5. Relationships: Rendered inside `crates/ui/src/layout/inspector.rs` when `show_beacon_settings` is open.
 
-use dreadnought_core::{Beacon, BeaconRule, FontRole, QuietHoursConfig};
+use companion_core::{Beacon, BeaconRule, FontRole, QuietHoursConfig};
 use gpui::{Context, Div, SharedString, div, prelude::*};
 
 use crate::theme::{ThemeColors, apply_font_role};
@@ -72,7 +72,7 @@ pub fn render_beacon_settings<V: 'static>(
                     theme.bg_card
                 })
                 .text_color(if q.enabled {
-                    theme.bg_code
+                    theme.text_on_accent
                 } else {
                     theme.text_primary
                 })
@@ -104,7 +104,7 @@ pub fn render_beacon_settings<V: 'static>(
                     theme.bg_card
                 })
                 .text_color(if q.reduced_motion {
-                    theme.bg_code
+                    theme.text_on_accent
                 } else {
                     theme.text_primary
                 })
@@ -202,11 +202,12 @@ pub fn render_beacon_settings<V: 'static>(
         .flex()
         .flex_col()
         .gap_2()
-        .px_4()
-        .py_2()
-        .border_b_1()
+        .px_3()
+        .py_3()
+        .rounded_md()
+        .border_1()
         .border_color(theme.border)
-        .bg(theme.bg_code)
+        .bg(theme.bg_card)
         .child(
             apply_font_role(div(), fonts, FontRole::GeneralUi)
                 .text_color(theme.text_primary)

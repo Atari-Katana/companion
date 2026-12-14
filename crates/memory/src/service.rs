@@ -3,14 +3,14 @@
 //! 1. Responsibility: Manages Engram initialization, scoped recall, storage, extraction, and consolidation.
 //! 2. Why it exists: Enforces zero cross-persona memory leakage and clean lifecycle orchestration.
 //! 3. Architectural boundaries: Service layer wrapping `engram::Memory`.
-//! 4. Dependencies: `jamjet-engram`, `dreadnought-{core,engine,storage}`, `tracing`.
+//! 4. Dependencies: `jamjet-engram`, `companion-{core,engine,storage}`, `tracing`.
 //! 5. Relationships: Owned by `crates/app` and `crates/persona`, inspected by `crates/ui`.
 
 use std::sync::Arc;
 
-use dreadnought_core::{DomainEvent, EventBus, PersonaId};
-use dreadnought_engine::DreadnoughtClient;
-use dreadnought_storage::Database;
+use companion_core::{DomainEvent, EventBus, PersonaId};
+use companion_engine::DreadnoughtClient;
+use companion_storage::Database;
 use engram::{
     CharTokenEstimator, ConsolidationConfig, ConsolidationResult, EmbeddingProvider,
     ExtractionConfig, Fact, FactFilter, FactId, LlmClient, Memory, MemoryTier, Message, Scope,
@@ -22,7 +22,7 @@ use crate::error::MemoryServiceError;
 use crate::llm_adapter::DreadnoughtLlmAdapter;
 use crate::vector_store::{ScopedSqliteVectorStore, scope_partition_key};
 
-const ORG_ID: &str = "dreadnought";
+const ORG_ID: &str = "companion";
 
 /// Returns the strict Engram [`Scope`] for `persona_id`.
 #[must_use]

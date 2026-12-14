@@ -3,15 +3,15 @@
 //! 1. Responsibility: Re-exports stateless GPUI renderers for the Attention Beacons UI surface.
 //! 2. Why it exists: Keeps each Beacon UI surface focused and well under the 500-line ceiling.
 //! 3. Architectural boundaries: Pure GPUI presentation layer; communicates mutations via `UiCommand`.
-//! 4. Dependencies: `gpui`, `dreadnought-core`, `crate::{theme,typography}`.
-//! 5. Relationships: Rendered by `crates/ui/src/chat/{chrome,panels,view}.rs`.
+//! 4. Dependencies: `gpui`, `companion-core`, `crate::{theme,typography}`.
+//! 5. Relationships: Rendered by `crates/ui/src/layout/{inspector,status_footer}.rs` and `crates/ui/src/chat/stage.rs`.
 
 pub mod drawer;
 pub mod rail;
 pub mod settings;
 pub mod toast;
 
-use dreadnought_core::BeaconSeverity;
+use companion_core::BeaconSeverity;
 use gpui::Hsla;
 
 use crate::theme::ThemeColors;

@@ -1,9 +1,9 @@
 //! Criterion microbenchmarks for Attention Beacon salience evaluation and context assembly.
 
 use chrono::{Duration, Utc};
+use companion_beacons::{SalienceInput, compute_salience};
+use companion_core::{BeaconKind, BeaconScope, BeaconSeverity, EventId, PersonaId};
 use criterion::{Criterion, black_box, criterion_group, criterion_main};
-use dreadnought_beacons::{SalienceInput, compute_salience};
-use dreadnought_core::{BeaconKind, BeaconScope, BeaconSeverity, EventId, PersonaId};
 
 fn bench_beacons(c: &mut Criterion) {
     let now = Utc::now();

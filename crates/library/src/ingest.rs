@@ -3,17 +3,17 @@
 //! 1. Responsibility: Ingests approved/deferred `~/library` documents into Engram with file provenance.
 //! 2. Why it exists: Keeps document extraction and chunking pure and testable independently of UI.
 //! 3. Architectural boundaries: Service ingestion pipeline; honors declined-file locks.
-//! 4. Dependencies: `lopdf`, `dreadnought-{core,memory,progress,storage}`, `jamjet-engram`.
+//! 4. Dependencies: `lopdf`, `companion-{core,memory,progress,storage}`, `jamjet-engram`.
 //! 5. Relationships: Invoked by `LibraryService::ingest_file` and `crates/agents` library tools.
 
 use std::fs;
 use std::path::Path;
 
 use chrono::Utc;
-use dreadnought_core::{LibraryFileId, LibraryFileStatus, PersonaId};
-use dreadnought_memory::EngramMemoryService;
-use dreadnought_progress::{OperationKind, ProgressService};
-use dreadnought_storage::LibraryRepository;
+use companion_core::{LibraryFileId, LibraryFileStatus, PersonaId};
+use companion_memory::EngramMemoryService;
+use companion_progress::{OperationKind, ProgressService};
+use companion_storage::LibraryRepository;
 use engram::MemoryTier;
 use lopdf::Document;
 
@@ -81,7 +81,7 @@ async fn perform_ingest(
     ext: &str,
     persona_id: PersonaId,
     memory: &EngramMemoryService,
-    op: &dreadnought_progress::OperationHandle,
+    op: &companion_progress::OperationHandle,
 ) -> Result<(String, u32), LibraryError> {
     let meta = fs::metadata(abs_path).map_err(|source| LibraryError::Io {
         path: abs_path.to_path_buf(),

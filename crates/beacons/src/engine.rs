@@ -3,17 +3,17 @@
 //! 1. Responsibility: Deduplicates beacons, enforces cooldowns/rate limits, evaluates ticks, and formats `[ACTIVE ATTENTION BEACONS]`.
 //! 2. Why it exists: Centralizes proactive signaling without flooding the user or leaking persona state.
 //! 3. Architectural boundaries: Service layer orchestrating `BeaconRepository`, `CalendarRepository`, and `EventBus`.
-//! 4. Dependencies: `chrono`, `dreadnought-{core,storage}`, `tokio`, `tracing`, `crate::{error,lifecycle,salience}`.
+//! 4. Dependencies: `chrono`, `companion-{core,storage}`, `tokio`, `tracing`, `crate::{error,lifecycle,salience}`.
 //! 5. Relationships: Triggered by `BeaconEvaluatorSubscriber`, `producers`, UI commands, and Rig beacon tools.
 
 use std::sync::{Arc, Mutex, RwLock};
 
 use chrono::{DateTime, Duration, Local, Utc};
-use dreadnought_core::{
+use companion_core::{
     Beacon, BeaconEvent, BeaconId, BeaconKind, BeaconRule, BeaconScope, BeaconSeverity,
     BeaconState, DomainEvent, EventBus, PersonaId, QuietHoursConfig, SourceRef,
 };
-use dreadnought_storage::{BeaconRepository, CalendarRepository, Database};
+use companion_storage::{BeaconRepository, CalendarRepository, Database};
 
 use crate::error::BeaconError;
 use crate::lifecycle::{TransitionAction, validate_and_apply_transition};

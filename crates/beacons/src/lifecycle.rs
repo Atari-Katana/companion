@@ -3,11 +3,11 @@
 //! 1. Responsibility: Enforces legal state transitions cleanly before SQLite transaction persistence.
 //! 2. Why it exists: Guarantees terminal immutability and audit-trail consistency.
 //! 3. Architectural boundaries: Pure domain state machine; zero async I/O.
-//! 4. Dependencies: `chrono`, `dreadnought-core`, `crate::BeaconError`.
+//! 4. Dependencies: `chrono`, `companion-core`, `crate::BeaconError`.
 //! 5. Relationships: Called by `BeaconService` before `BeaconRepository::transition_beacon_tx`.
 
 use chrono::{DateTime, Utc};
-use dreadnought_core::{Beacon, BeaconSeverity, BeaconState};
+use companion_core::{Beacon, BeaconSeverity, BeaconState};
 
 use crate::error::BeaconError;
 

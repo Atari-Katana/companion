@@ -5,7 +5,7 @@
 //! 1. Responsibility: Drafts internally, plans questions, checks evidence blindly, cross-checks, and revises.
 //! 2. Why it exists: Eliminates unverified factual claims while never exposing unverified drafts as final answers.
 //! 3. Architectural boundaries: Service crate orchestrating `DreadnoughtClient` and `EngramMemoryService`.
-//! 4. Dependencies: `dreadnought-{core,engine,memory}`, `serde_json`, `tokio`, `tokio-util`, `thiserror`.
+//! 4. Dependencies: `companion-{core,engine,memory}`, `serde_json`, `tokio`, `tokio-util`, `thiserror`.
 //! 5. Relationships: Invoked conditionally by `crates/app/src/turn_runner.rs`; reports stored via `VerifyRepository`.
 
 pub mod error;

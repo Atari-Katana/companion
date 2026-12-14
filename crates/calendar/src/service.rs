@@ -3,17 +3,17 @@
 //! 1. Responsibility: Manages scheduling CRUD, DAG validation, catch-up materialization, sync, and context formatting.
 //! 2. Why it exists: Centralizes schedule invariants and bridges storage to heartbeat, context, agents, and beacons.
 //! 3. Architectural boundaries: Service layer over `CalendarRepository`, `ChatRepository`, and `EventBus`.
-//! 4. Dependencies: `chrono`, `dreadnought-{core,storage}`, `uuid`.
+//! 4. Dependencies: `chrono`, `companion-{core,storage}`, `uuid`.
 //! 5. Relationships: Owned by `AppRuntime` and queried by `crates/{context,agents,beacons,ui}`.
 
 use std::collections::{HashSet, VecDeque};
 
 use chrono::{DateTime, Utc};
-use dreadnought_core::{
+use companion_core::{
     CalendarEvent, EventBus, EventId, EventStatus, ReminderRecord, RoutineId, RoutineRecord,
     RoutineTargetKind, SyncOrigin, TaskId, TaskPriority, TaskRecord, TaskStatus,
 };
-use dreadnought_storage::{CalendarRepository, ChatRepository};
+use companion_storage::{CalendarRepository, ChatRepository};
 
 use crate::error::CalendarError;
 use crate::recurrence::{expand_rrule_occurrences, parse_timezone, validate_rrule};
@@ -100,7 +100,7 @@ pub struct CalendarService {
 impl CalendarService {
     /// Creates a new [`CalendarService`] backed by SQLite repositories and `EventBus`.
     #[must_use]
-    pub fn new(db: &dreadnought_storage::Database, event_bus: EventBus) -> Self {
+    pub fn new(db: &companion_storage::Database, event_bus: EventBus) -> Self {
         Self {
             repo: CalendarRepository::new(db.clone()),
             chat_repo: ChatRepository::new(db.clone()),

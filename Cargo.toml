@@ -26,21 +26,21 @@ license = "Apache-2.0"
 rust-version = "1.99.1"
 
 [workspace.dependencies]
-dreadnought-core = { path = "crates/core" }
-dreadnought-storage = { path = "crates/storage" }
-dreadnought-engine = { path = "crates/engine" }
-dreadnought-heartbeat = { path = "crates/heartbeat" }
-dreadnought-progress = { path = "crates/progress" }
-dreadnought-emotion = { path = "crates/emotion" }
-dreadnought-memory = { path = "crates/memory" }
-dreadnought-persona = { path = "crates/persona" }
-dreadnought-library = { path = "crates/library" }
-dreadnought-context = { path = "crates/context" }
-dreadnought-verify = { path = "crates/verify" }
-dreadnought-calendar = { path = "crates/calendar" }
-dreadnought-agents = { path = "crates/agents" }
-dreadnought-beacons = { path = "crates/beacons" }
-dreadnought-ui = { path = "crates/ui" }
+companion-core = { path = "crates/core" }
+companion-storage = { path = "crates/storage" }
+companion-engine = { path = "crates/engine" }
+companion-heartbeat = { path = "crates/heartbeat" }
+companion-progress = { path = "crates/progress" }
+companion-emotion = { path = "crates/emotion" }
+companion-memory = { path = "crates/memory" }
+companion-persona = { path = "crates/persona" }
+companion-library = { path = "crates/library" }
+companion-context = { path = "crates/context" }
+companion-verify = { path = "crates/verify" }
+companion-calendar = { path = "crates/calendar" }
+companion-agents = { path = "crates/agents" }
+companion-beacons = { path = "crates/beacons" }
+companion-ui = { path = "crates/ui" }
 
 gpui = "=0.2.2"
 jamjet-engram = "=0.5.0"

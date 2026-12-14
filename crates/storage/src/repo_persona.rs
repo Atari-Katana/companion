@@ -3,13 +3,13 @@
 //! 1. Responsibility: Provides persona CRUD, safeguarded deletion, and emotion snapshot persistence.
 //! 2. Why it exists: Keeps persona profiles and affective snapshots transactional and leak-free.
 //! 3. Architectural boundaries: Infrastructure repository; maps SQLite rows to `PersonaRecord`.
-//! 4. Dependencies: `sqlx`, `serde_json`, `chrono`, `dreadnought-core`, `crate::{Database,StorageError}`.
+//! 4. Dependencies: `sqlx`, `serde_json`, `chrono`, `companion-core`, `crate::{Database,StorageError}`.
 //! 5. Relationships: Consumed by `crates/persona` and tested in `crates/storage/tests/`.
 
 use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
-use dreadnought_core::{PersonaId, PersonaRecord, VoiceMetadata};
+use companion_core::{PersonaId, PersonaRecord, VoiceMetadata};
 use sqlx::Row;
 
 use crate::error::StorageError;

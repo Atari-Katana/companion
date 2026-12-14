@@ -1,14 +1,14 @@
 [package]
-name = "dreadnought-context"
+name = "companion-context"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-dreadnought-core = { workspace = true }
-dreadnought-engine = { workspace = true }
-dreadnought-memory = { workspace = true }
+companion-core = { workspace = true }
+companion-engine = { workspace = true }
+companion-memory = { workspace = true }
 jamjet-engram = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -17,7 +17,7 @@ tracing = { workspace = true }
 [dev-dependencies]
 chrono = { workspace = true }
 criterion = { workspace = true }
-dreadnought-storage = { workspace = true }
+companion-storage = { workspace = true }
 tokio = { workspace = true }
 
 [[bench]]

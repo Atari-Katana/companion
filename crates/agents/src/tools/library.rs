@@ -3,11 +3,11 @@
 //! 1. Responsibility: Exposes library inspection/search/ingest tools strictly honoring declined-file locks.
 //! 2. Why it exists: Lets agents surface and ingest deferred `~/library` documents without overriding declines.
 //! 3. Architectural boundaries: Service tool adapter over `LibraryService`.
-//! 4. Dependencies: `rig-core`, `schemars`, `serde`, `dreadnought-{core,library}`.
+//! 4. Dependencies: `rig-core`, `schemars`, `serde`, `companion-{core,library}`.
 //! 5. Relationships: Registered by `crates/agents/src/runner.rs`.
 
-use dreadnought_core::{LibraryFileStatus, PersonaId};
-use dreadnought_library::{LibraryError, LibraryService};
+use companion_core::{LibraryFileStatus, PersonaId};
+use companion_library::{LibraryError, LibraryService};
 use rig_core::tool::{Tool, ToolContext, ToolExecutionError, args_schema};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

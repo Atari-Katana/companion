@@ -3,12 +3,12 @@
 //! 1. Responsibility: Atomically propagates completion/reopen status between linked events and tasks.
 //! 2. Why it exists: Guarantees event and task completions never diverge or trigger infinite loops.
 //! 3. Architectural boundaries: Service sync coordinator backed by `CalendarRepository`.
-//! 4. Dependencies: `chrono`, `dreadnought-{core,storage}`, `crate::error::CalendarError`.
+//! 4. Dependencies: `chrono`, `companion-{core,storage}`, `crate::error::CalendarError`.
 //! 5. Relationships: Called by `CalendarService` when UI or Rig tools update event/task status.
 
 use chrono::Utc;
-use dreadnought_core::{EventId, EventStatus, SyncOrigin, TaskId, TaskStatus};
-use dreadnought_storage::CalendarRepository;
+use companion_core::{EventId, EventStatus, SyncOrigin, TaskId, TaskStatus};
+use companion_storage::CalendarRepository;
 
 use crate::error::CalendarError;
 

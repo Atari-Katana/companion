@@ -1,14 +1,14 @@
 //! Integration tests verifying RFC 5545 recurrence, DST transitions, catch-up, DAG cycles, and bidirectional sync.
 
 use chrono::{NaiveDate, TimeZone, Utc};
-use dreadnought_calendar::{
+use companion_calendar::{
     CalendarError, CalendarService, CreateEventParams, CreateRoutineParams, CreateTaskParams,
     expand_rrule_occurrences, parse_timezone, resolve_local_datetime,
 };
-use dreadnought_core::{
+use companion_core::{
     EventBus, EventStatus, RoutineTargetKind, SyncOrigin, TaskPriority, TaskStatus,
 };
-use dreadnought_storage::Database;
+use companion_storage::Database;
 
 #[test]
 fn dst_spring_forward_and_fallback_resolve_deterministically() {

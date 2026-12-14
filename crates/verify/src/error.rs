@@ -3,7 +3,7 @@
 //! 1. Responsibility: Defines `VerifyError` for cancellation, transport failures, and budget errors.
 //! 2. Why it exists: Keeps CoV failures explicit and never leaks partial drafts as successes.
 //! 3. Architectural boundaries: Library error module.
-//! 4. Dependencies: `thiserror`, `dreadnought-{engine,memory}`.
+//! 4. Dependencies: `thiserror`, `companion-{engine,memory}`.
 //! 5. Relationships: Returned by `VerificationPipeline::verify_turn`.
 
 use thiserror::Error;
@@ -26,5 +26,5 @@ pub enum VerifyError {
 
     /// Evidence recall failed inside Engram.
     #[error("memory recall failed during CoV evidence gathering: {0}")]
-    Memory(#[from] dreadnought_memory::MemoryServiceError),
+    Memory(#[from] companion_memory::MemoryServiceError),
 }

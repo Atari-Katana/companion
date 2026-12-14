@@ -1,7 +1,7 @@
 //! GPUI view tests using `#[gpui::test]` verifying streaming, reasoning separation, and cancellation.
 
 use chrono::Utc;
-use dreadnought_core::{
+use companion_core::{
     Beacon, BeaconId, BeaconKind, BeaconRule, BeaconScope, BeaconSeverity, BeaconState,
     CalendarEvent, ConversationId, ConversationRecord, DiscrepancySeverity, EventBus, EventId,
     EventStatus, LibraryFileId, LibraryFileRecord, LibraryFileStatus, MessageId, MessageRecord,
@@ -10,18 +10,18 @@ use dreadnought_core::{
     TaskStatus, ToolExecutionId, ToolExecutionRecord, ToolExecutionStatus, TypographyConfig,
     VerificationDiscrepancy, VerificationQa, VerificationReport, VerifyStage, VoiceMetadata,
 };
-use dreadnought_emotion::EmotionInspectorState;
-use dreadnought_heartbeat::HeartbeatDiagnostics;
-use dreadnought_progress::ProgressSnapshot;
-use dreadnought_ui::beacons::BeaconFilterTab;
-use dreadnought_ui::calendar::CalendarTab;
-use dreadnought_ui::{ChatWorkspaceView, UiBridge, UiEvent};
+use companion_emotion::EmotionInspectorState;
+use companion_heartbeat::HeartbeatDiagnostics;
+use companion_progress::ProgressSnapshot;
+use companion_ui::beacons::BeaconFilterTab;
+use companion_ui::calendar::CalendarTab;
+use companion_ui::{ChatWorkspaceView, UiBridge, UiEvent};
 use gpui::TestAppContext;
 use tokio::sync::{mpsc, watch};
 
 fn make_test_bridge() -> (
     UiBridge,
-    mpsc::Receiver<dreadnought_ui::UiCommand>,
+    mpsc::Receiver<companion_ui::UiCommand>,
     mpsc::Sender<UiEvent>,
     watch::Sender<ProgressSnapshot>,
 ) {
@@ -30,7 +30,7 @@ fn make_test_bridge() -> (
     let (progress_tx, progress_rx) = watch::channel(ProgressSnapshot::default());
     let (_hb_tx, hb_rx) = watch::channel(HeartbeatDiagnostics::default());
     let typo = TypographyConfig {
-        fonts_dir: std::env::temp_dir().join("dreadnought-ui-test-fonts"),
+        fonts_dir: std::env::temp_dir().join("companion-ui-test-fonts"),
         ..Default::default()
     };
     let bridge = UiBridge {
@@ -58,7 +58,7 @@ async fn streaming_deltas_separate_reasoning_and_preserve_cancelled_partial(
 
     view.update(vcx, |view, cx| {
         view.apply_ui_event(UiEvent::Hydrated {
-            persona_name: "Dreadnought".to_owned(),
+            persona_name: "Companion".to_owned(),
             conversations: vec![ConversationRecord {
                 id: cid,
                 persona_id: pid,

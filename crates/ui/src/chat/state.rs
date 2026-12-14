@@ -3,21 +3,23 @@
 //! 1. Responsibility: Handles incoming `UiEvent` messages and provides state accessors/helpers.
 //! 2. Why it exists: Keeps `crates/ui/src/chat/view.rs` concise and well under the 500-line ceiling.
 //! 3. Architectural boundaries: Submodule of `chat::view`; mutates `ChatWorkspaceView` fields cleanly.
-//! 4. Dependencies: `dreadnought-{core,emotion}`, `crate::bridge::UiEvent`, `crate::chat::composer`.
+//! 4. Dependencies: `companion-{core,emotion}`, `crate::bridge::UiEvent`, `crate::chat::composer`.
 //! 5. Relationships: Methods defined here live on `super::view::ChatWorkspaceView`.
 
-use dreadnought_core::{
+use companion_core::{
     Beacon, BeaconSeverity, BeaconState, CalendarEvent, EngineHealthState, LibraryFileRecord,
     LibraryFileStatus, MessageId, MessageRecord, MessageStatus, PersonaRecord, QuietHoursConfig,
     RoutineRecord, TaskRecord, ToolExecutionRecord, VerificationReport,
 };
-use dreadnought_emotion::EmotionInspectorState;
+use companion_emotion::EmotionInspectorState;
 
 use crate::beacons::BeaconFilterTab;
 use crate::bridge::UiEvent;
 use crate::calendar::CalendarTab;
 use crate::chat::composer::ChatComposer;
 use crate::chat::view::ChatWorkspaceView;
+use crate::layout::InspectorPane;
+use crate::theme::ThemeMode;
 
 impl ChatWorkspaceView {
     /// Applies an inbound [`UiEvent`] cleanly to view state (also directly callable in GPUI tests).
@@ -337,18 +339,45 @@ impl ChatWorkspaceView {
         self.beacon_tab = tab;
     }
 
-    /// Returns true if the Beacon Drawer is currently open.
+    /// Returns true if the Attention Beacons Inspector pane is currently open.
     #[must_use]
-    pub const fn show_beacons(&self) -> bool {
-        self.show_beacons
+    pub fn show_beacons(&self) -> bool {
+        self.active_inspector == Some(InspectorPane::Beacons)
     }
 
     /// Toggles the Attention Beacon Drawer visibility.
     pub fn toggle_beacon_drawer(&mut self) {
-        self.show_beacons = !self.show_beacons;
-        if self.show_beacons {
+        self.toggle_inspector(InspectorPane::Beacons);
+    }
+
+    /// Returns the currently active single-slot right-hand [`InspectorPane`], if any.
+    #[must_use]
+    pub const fn active_inspector(&self) -> Option<InspectorPane> {
+        self.active_inspector
+    }
+
+    /// Explicitly opens or closes the single-slot Inspector Studio.
+    pub fn set_inspector(&mut self, pane: Option<InspectorPane>) {
+        self.active_inspector = pane;
+        if pane == Some(InspectorPane::Beacons) {
             self.beacon_pulse = false;
         }
+    }
+
+    /// Toggles a specific [`InspectorPane`] in the single-slot right-hand studio.
+    pub fn toggle_inspector(&mut self, pane: InspectorPane) {
+        let next = if self.active_inspector == Some(pane) {
+            None
+        } else {
+            Some(pane)
+        };
+        self.set_inspector(next);
+    }
+
+    /// Returns the currently selected workbench [`ThemeMode`].
+    #[must_use]
+    pub const fn theme_mode(&self) -> ThemeMode {
+        self.theme_mode
     }
 
     /// Returns the active transient toast beacon, if any.

@@ -1236,6 +1236,305 @@ dependencies = [
 ]
 
 [[package]]
+name = "companion"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "chrono",
+ "companion-agents",
+ "companion-beacons",
+ "companion-calendar",
+ "companion-context",
+ "companion-core",
+ "companion-emotion",
+ "companion-engine",
+ "companion-heartbeat",
+ "companion-library",
+ "companion-memory",
+ "companion-persona",
+ "companion-progress",
+ "companion-storage",
+ "companion-ui",
+ "companion-verify",
+ "futures",
+ "gpui",
+ "jamjet-engram",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "companion-agents"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "chrono",
+ "companion-beacons",
+ "companion-calendar",
+ "companion-core",
+ "companion-engine",
+ "companion-library",
+ "companion-memory",
+ "companion-progress",
+ "companion-storage",
+ "criterion",
+ "futures",
+ "http",
+ "jamjet-engram",
+ "reqwest",
+ "rig-agent",
+ "rig-core",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "companion-beacons"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "companion-core",
+ "companion-storage",
+ "criterion",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "companion-calendar"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "companion-core",
+ "companion-storage",
+ "criterion",
+ "rrule",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "companion-context"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "companion-core",
+ "companion-engine",
+ "companion-memory",
+ "companion-storage",
+ "criterion",
+ "jamjet-engram",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "companion-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "dirs 6.0.0",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml 0.8.23",
+ "uuid",
+]
+
+[[package]]
+name = "companion-emotion"
+version = "0.1.0"
+dependencies = [
+ "atrium-emotion",
+ "companion-core",
+ "criterion",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "companion-engine"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "companion-core",
+ "criterion",
+ "futures",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "companion-heartbeat"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "companion-core",
+ "criterion",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "companion-library"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "companion-core",
+ "companion-memory",
+ "companion-progress",
+ "companion-storage",
+ "criterion",
+ "hex",
+ "jamjet-engram",
+ "lopdf",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "companion-memory"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "companion-core",
+ "companion-engine",
+ "companion-storage",
+ "criterion",
+ "jamjet-engram",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "companion-persona"
+version = "0.1.0"
+dependencies = [
+ "companion-core",
+ "companion-emotion",
+ "companion-memory",
+ "companion-storage",
+ "jamjet-engram",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "companion-progress"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "companion-core",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "companion-storage"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "companion-core",
+ "criterion",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "companion-ui"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "companion-core",
+ "companion-emotion",
+ "companion-heartbeat",
+ "companion-progress",
+ "gpui",
+ "pulldown-cmark",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "ttf-parser 0.25.1",
+]
+
+[[package]]
+name = "companion-verify"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "companion-core",
+ "companion-engine",
+ "companion-memory",
+ "companion-storage",
+ "jamjet-engram",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "compression-codecs"
 version = "0.4.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1802,305 +2101,6 @@ name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
-
-[[package]]
-name = "dreadnought-agents"
-version = "0.1.0"
-dependencies = [
- "axum",
- "bytes",
- "chrono",
- "criterion",
- "dreadnought-beacons",
- "dreadnought-calendar",
- "dreadnought-core",
- "dreadnought-engine",
- "dreadnought-library",
- "dreadnought-memory",
- "dreadnought-progress",
- "dreadnought-storage",
- "futures",
- "http",
- "jamjet-engram",
- "reqwest",
- "rig-agent",
- "rig-core",
- "schemars",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-util",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "dreadnought-beacons"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "criterion",
- "dreadnought-core",
- "dreadnought-storage",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "dreadnought-calendar"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "chrono-tz",
- "criterion",
- "dreadnought-core",
- "dreadnought-storage",
- "rrule",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "dreadnought-chat"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "axum",
- "chrono",
- "dreadnought-agents",
- "dreadnought-beacons",
- "dreadnought-calendar",
- "dreadnought-context",
- "dreadnought-core",
- "dreadnought-emotion",
- "dreadnought-engine",
- "dreadnought-heartbeat",
- "dreadnought-library",
- "dreadnought-memory",
- "dreadnought-persona",
- "dreadnought-progress",
- "dreadnought-storage",
- "dreadnought-ui",
- "dreadnought-verify",
- "futures",
- "gpui",
- "jamjet-engram",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-util",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "dreadnought-context"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "criterion",
- "dreadnought-core",
- "dreadnought-engine",
- "dreadnought-memory",
- "dreadnought-storage",
- "jamjet-engram",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "dreadnought-core"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "dirs 6.0.0",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "toml 0.8.23",
- "uuid",
-]
-
-[[package]]
-name = "dreadnought-emotion"
-version = "0.1.0"
-dependencies = [
- "atrium-emotion",
- "criterion",
- "dreadnought-core",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "dreadnought-engine"
-version = "0.1.0"
-dependencies = [
- "axum",
- "criterion",
- "dreadnought-core",
- "futures",
- "reqwest",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tokio-util",
- "tracing",
-]
-
-[[package]]
-name = "dreadnought-heartbeat"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "criterion",
- "dreadnought-core",
- "thiserror 2.0.21",
- "tokio",
- "tokio-util",
- "tracing",
-]
-
-[[package]]
-name = "dreadnought-library"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "criterion",
- "dreadnought-core",
- "dreadnought-memory",
- "dreadnought-progress",
- "dreadnought-storage",
- "hex",
- "jamjet-engram",
- "lopdf",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "dreadnought-memory"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "criterion",
- "dreadnought-core",
- "dreadnought-engine",
- "dreadnought-storage",
- "jamjet-engram",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "dreadnought-persona"
-version = "0.1.0"
-dependencies = [
- "dreadnought-core",
- "dreadnought-emotion",
- "dreadnought-memory",
- "dreadnought-storage",
- "jamjet-engram",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "dreadnought-progress"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "dreadnought-core",
- "tokio",
- "tokio-util",
- "tracing",
-]
-
-[[package]]
-name = "dreadnought-storage"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "criterion",
- "dreadnought-core",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "dreadnought-ui"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "dreadnought-core",
- "dreadnought-emotion",
- "dreadnought-heartbeat",
- "dreadnought-progress",
- "gpui",
- "pulldown-cmark",
- "tempfile",
- "tokio",
- "tracing",
- "ttf-parser 0.25.1",
-]
-
-[[package]]
-name = "dreadnought-verify"
-version = "0.1.0"
-dependencies = [
- "axum",
- "chrono",
- "dreadnought-core",
- "dreadnought-engine",
- "dreadnought-memory",
- "dreadnought-storage",
- "jamjet-engram",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-util",
- "tracing",
-]
 
 [[package]]
 name = "dtor"

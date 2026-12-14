@@ -2,8 +2,8 @@
 //!
 //! 1. Responsibility: Implements `rig_core::http_client::HttpClientExt` and constructs `DynModel<Completion>`.
 //! 2. Why it exists: Keeps Rig agent calls on the single shared Dreadnought HTTP pool with clean mid-run cancellation.
-//! 3. Architectural boundaries: Service transport adapter; bridges `rig-core` to `dreadnought-engine`.
-//! 4. Dependencies: `rig-core`, `reqwest`, `http`, `bytes`, `futures`, `tokio`, `tokio-util`, `dreadnought-engine`.
+//! 3. Architectural boundaries: Service transport adapter; bridges `rig-core` to `companion-engine`.
+//! 4. Dependencies: `rig-core`, `reqwest`, `http`, `bytes`, `futures`, `tokio`, `tokio-util`, `companion-engine`.
 //! 5. Relationships: Called by `crates/agents/src/runner.rs`.
 
 use std::future::Future;
@@ -12,7 +12,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use bytes::Bytes;
-use dreadnought_engine::DreadnoughtClient;
+use companion_engine::DreadnoughtClient;
 use futures::StreamExt;
 use http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode};
 use reqwest::header::AUTHORIZATION;

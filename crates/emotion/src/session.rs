@@ -3,7 +3,7 @@
 //! 1. Responsibility: Wraps `atrium_emotion::EmotionEngine` per persona with snapshot save/restore.
 //! 2. Why it exists: Guarantees atomic isolation of emotional state across persona switches.
 //! 3. Architectural boundaries: Service state wrapper; exposes inspector DTOs and prompt prose.
-//! 4. Dependencies: `atrium-emotion`, `dreadnought-core`, `serde`, `serde_json`, `thiserror`.
+//! 4. Dependencies: `atrium-emotion`, `companion-core`, `serde`, `serde_json`, `thiserror`.
 //! 5. Relationships: Owned by `ActivePersonaSession` in `crates/persona`, updated by `heartbeat` and turns.
 
 use atrium_emotion::{
@@ -11,7 +11,7 @@ use atrium_emotion::{
     EmotionSnapshot, EmotionState, EmotionalInertia, LongingParams, LongingState, ReunionBurst,
     classify_compound, detect_mixed_emotion,
 };
-use dreadnought_core::PersonaId;
+use companion_core::PersonaId;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 

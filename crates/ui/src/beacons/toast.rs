@@ -3,10 +3,10 @@
 //! 1. Responsibility: Renders high-priority alert banners cleanly without obscuring chat input.
 //! 2. Why it exists: Ensures pressing operational or deadline signals remain visible unless suppressed.
 //! 3. Architectural boundaries: Stateless GPUI helper; triggers Open Drawer or Dismiss callbacks.
-//! 4. Dependencies: `gpui`, `dreadnought-core`, `crate::{beacons,theme,typography}`.
-//! 5. Relationships: Rendered inside `crates/ui/src/chat/panels.rs`.
+//! 4. Dependencies: `gpui`, `companion-core`, `crate::{beacons,theme,typography}`.
+//! 5. Relationships: Rendered inside `crates/ui/src/chat/stage.rs`.
 
-use dreadnought_core::{Beacon, BeaconId, FontRole};
+use companion_core::{Beacon, BeaconId, FontRole};
 use gpui::{Context, Div, div, prelude::*};
 
 use crate::beacons::severity_color;
@@ -34,6 +34,7 @@ pub fn render_beacon_toast<V: 'static>(
         .border_b_1()
         .border_color(col)
         .bg(theme.bg_panel)
+        .shadow(theme.card_shadow())
         .child(
             div()
                 .flex()
@@ -62,7 +63,8 @@ pub fn render_beacon_toast<V: 'static>(
                         .py_1()
                         .rounded_sm()
                         .bg(theme.accent)
-                        .text_color(theme.bg_code)
+                        .text_color(theme.text_on_accent)
+                        .hover(|s| s.bg(theme.accent_secondary))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             on_open_drawer(this);

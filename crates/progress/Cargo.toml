@@ -1,5 +1,5 @@
 [package]
-name = "dreadnought-progress"
+name = "companion-progress"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -7,7 +7,7 @@ rust-version.workspace = true
 
 [dependencies]
 chrono = { workspace = true }
-dreadnought-core = { workspace = true }
+companion-core = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }

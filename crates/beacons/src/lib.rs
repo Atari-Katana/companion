@@ -4,8 +4,8 @@
 //!
 //! 1. Responsibility: Manages beacon lifecycle, salience math, deduplication, cooldowns, Quiet Hours, and prompt context injection.
 //! 2. Why it exists: Bridges background subsystem signals to GPUI focus and persona awareness without popup spam.
-//! 3. Architectural boundaries: Pure service engine over `dreadnought-storage`; zero GPUI, HTTP, or Rig dependencies.
-//! 4. Dependencies: `chrono`, `dreadnought-{core,storage}`, `serde`, `serde_json`, `thiserror`, `tokio`, `tracing`.
+//! 3. Architectural boundaries: Pure service engine over `companion-storage`; zero GPUI, HTTP, or Rig dependencies.
+//! 4. Dependencies: `chrono`, `companion-{core,storage}`, `serde`, `serde_json`, `thiserror`, `tokio`, `tracing`.
 //! 5. Relationships: Triggered by `crates/app` heartbeat & `EventBus`; queried by `crates/agents` and `crates/ui/src/beacons`.
 
 pub mod engine;

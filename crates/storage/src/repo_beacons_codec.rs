@@ -3,11 +3,11 @@
 //! 1. Responsibility: Decodes `attention_beacons`, `beacon_events`, and `beacon_rules` rows into domain structs.
 //! 2. Why it exists: Keeps `repo_beacons.rs` concise and well under the 500-line ceiling.
 //! 3. Architectural boundaries: Private storage submodule.
-//! 4. Dependencies: `chrono`, `serde_json`, `sqlx`, `dreadnought-core`, `crate::StorageError`.
+//! 4. Dependencies: `chrono`, `serde_json`, `sqlx`, `companion-core`, `crate::StorageError`.
 //! 5. Relationships: Called solely by `crates/storage/src/repo_beacons.rs`.
 
 use chrono::{DateTime, Utc};
-use dreadnought_core::{
+use companion_core::{
     Beacon, BeaconEvent, BeaconId, BeaconKind, BeaconRule, BeaconScope, BeaconSeverity,
     BeaconState, SalienceScore, SourceRef,
 };

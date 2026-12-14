@@ -4,7 +4,7 @@
 //!
 //! 1. Responsibility: Manages Dreadnought health checks, model discovery, chat completions, streaming, and cancellation.
 //! 2. Why it exists: Centralizes wire protocol handling, auth, timeouts, and reasoning-token separation.
-//! 3. Architectural boundaries: Service/Transport layer; depends on `dreadnought-core`, `reqwest`, and `tokio`.
+//! 3. Architectural boundaries: Service/Transport layer; depends on `companion-core`, `reqwest`, and `tokio`.
 //! 4. Dependencies: `reqwest`, `tokio`, `tokio-util`, `futures`, `serde_json`, `thiserror`, `tracing`.
 //! 5. Relationships: Shared by `crates/app`, `crates/ui` (via `app` bridge), and future `agents`/`verify`/`memory`.
 

@@ -3,10 +3,10 @@
 //! 1. Responsibility: Parses assistant Markdown into structured blocks and renders them in GPUI.
 //! 2. Why it exists: Provides clean readable prose, headings, lists, and copyable code blocks.
 //! 3. Architectural boundaries: UI rendering helper; depends on `pulldown-cmark`, `gpui`, `crate::theme`.
-//! 4. Dependencies: `pulldown-cmark`, `gpui`, `dreadnought-core`.
+//! 4. Dependencies: `pulldown-cmark`, `gpui`, `companion-core`.
 //! 5. Relationships: Used by `chat/message_view.rs` for finalized and streaming assistant bodies.
 
-use dreadnought_core::FontRole;
+use companion_core::FontRole;
 use gpui::{AnyElement, App, ClipboardItem, Div, SharedString, div, prelude::*, px};
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
@@ -217,7 +217,7 @@ fn render_block(
                 .flex_col()
                 .rounded_md()
                 .border_1()
-                .border_color(theme.border)
+                .border_color(theme.border_strong)
                 .bg(theme.bg_code)
                 .overflow_hidden()
                 .child(
@@ -229,7 +229,7 @@ fn render_block(
                         .py_1()
                         .border_b_1()
                         .border_color(theme.border)
-                        .bg(theme.bg_panel)
+                        .bg(theme.bg_sheet)
                         .child(
                             apply_font_role(div(), fonts, FontRole::Monospace)
                                 .text_color(theme.text_muted)
@@ -241,11 +241,17 @@ fn render_block(
                                 .px_2()
                                 .py_0p5()
                                 .rounded_sm()
+                                .border_1()
+                                .border_color(theme.border)
                                 .bg(theme.bg_card)
-                                .hover(|s| s.bg(theme.accent))
-                                .cursor_pointer()
                                 .text_xs()
                                 .text_color(theme.text_primary)
+                                .hover(|s| {
+                                    s.bg(theme.accent_secondary)
+                                        .border_color(theme.accent_secondary)
+                                        .text_color(theme.text_on_accent)
+                                })
+                                .cursor_pointer()
                                 .on_click(move |_, _, cx: &mut App| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(
                                         copy_code.clone(),
@@ -257,7 +263,7 @@ fn render_block(
                 .child(
                     apply_font_role(div(), fonts, FontRole::CodeBlocks)
                         .p_3()
-                        .text_color(theme.text_primary)
+                        .text_color(theme.text_on_code)
                         .child(code),
                 )
                 .into_any_element()

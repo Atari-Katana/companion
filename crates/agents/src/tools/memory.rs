@@ -3,11 +3,11 @@
 //! 1. Responsibility: Exposes `memory_recall` and `memory_store` strictly bound to the active `PersonaId`.
 //! 2. Why it exists: Allows agents to query and store memories without ever crossing persona isolation boundaries.
 //! 3. Architectural boundaries: Service tool adapter over `EngramMemoryService`.
-//! 4. Dependencies: `rig-core`, `schemars`, `serde`, `dreadnought-{core,memory}`, `jamjet-engram`.
+//! 4. Dependencies: `rig-core`, `schemars`, `serde`, `companion-{core,memory}`, `jamjet-engram`.
 //! 5. Relationships: Registered by `crates/agents/src/runner.rs`.
 
-use dreadnought_core::PersonaId;
-use dreadnought_memory::EngramMemoryService;
+use companion_core::PersonaId;
+use companion_memory::EngramMemoryService;
 use engram::MemoryTier;
 use rig_core::tool::{Tool, ToolContext, ToolExecutionError, args_schema};
 use schemars::JsonSchema;

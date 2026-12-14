@@ -149,7 +149,7 @@ impl Default for EngineConfig {
 impl Default for StorageConfig {
     fn default() -> Self {
         Self {
-            database_path: default_data_dir().join("dreadnought-chat.db"),
+            database_path: default_data_dir().join("companion.db"),
             busy_timeout_ms: 5000,
         }
     }
@@ -354,13 +354,13 @@ impl AppConfig {
 fn default_config_dir() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("dreadnought-chat")
+        .join("companion")
 }
 
 fn default_data_dir() -> PathBuf {
     dirs::data_local_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("dreadnought-chat")
+        .join("companion")
 }
 
 fn default_library_dir() -> PathBuf {

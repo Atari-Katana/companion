@@ -1,18 +1,18 @@
-//! Visual message cards distinguishing User, Assistant, Reasoning, Error, and Generation states.
+//! Editorial message cards distinguishing User capsules, Assistant sheets, Reasoning, Tools, and Errors.
 //!
-//! 1. Responsibility: Renders individual `MessageRecord` entries with collapsible reasoning blocks.
-//! 2. Why it exists: Enforces visual separation between reasoning traces and final answers.
+//! 1. Responsibility: Renders individual `MessageRecord` entries within a centered editorial column.
+//! 2. Why it exists: Separates conversational voice, reasoning traces, tool logs, and CoV provenance.
 //! 3. Architectural boundaries: Pure stateless UI rendering helper.
-//! 4. Dependencies: `gpui`, `dreadnought-core`, `crate::{markdown,theme,typography}`.
-//! 5. Relationships: Called for each message in `ChatWorkspaceView`.
+//! 4. Dependencies: `gpui`, `companion-core`, `crate::{markdown,theme,tool_cards,typography,verify_panel}`.
+//! 5. Relationships: Called for each message in `ChatWorkspaceView::render`.
 
 use std::collections::HashSet;
 
-use dreadnought_core::{
+use companion_core::{
     FontRole, MessageId, MessageRecord, MessageRole, MessageStatus, ToolExecutionRecord,
     VerificationReport, VerifyStage,
 };
-use gpui::{AnyElement, Context, SharedString, div, prelude::*};
+use gpui::{AnyElement, Context, Div, FontWeight, SharedString, div, prelude::*, px};
 
 use crate::markdown::render_markdown;
 use crate::theme::{ThemeColors, apply_font_role};
@@ -46,7 +46,7 @@ pub struct MessageCardProps<'a> {
     pub theme: &'a ThemeColors,
 }
 
-/// Renders a single conversational message card.
+/// Renders a single conversational message inside a centered editorial column (`max_w 820px`).
 pub fn render_message_card<V: 'static>(
     props: MessageCardProps<'_>,
     cx: &mut Context<V>,
@@ -54,104 +54,63 @@ pub fn render_message_card<V: 'static>(
     on_toggle_verify: impl Fn(&mut V, MessageId) + Clone + 'static,
 ) -> AnyElement {
     let msg = props.msg;
-    let expanded_reasoning = props.expanded_reasoning;
-    let verify_ctx = props.verify;
     let fonts = props.fonts;
     let theme = props.theme;
     let msg_id = msg.id;
+
     let role_label = match msg.role {
         MessageRole::User => "You",
-        MessageRole::Assistant => "Dreadnought",
+        MessageRole::Assistant => "Companion",
         MessageRole::System => "System",
         MessageRole::Tool => "Tool",
     };
 
     let status_badge = match msg.status {
-        MessageStatus::Streaming => Some(("Streaming...", theme.accent)),
+        MessageStatus::Streaming => Some(("Streaming", theme.accent)),
         MessageStatus::Cancelled => Some(("Cancelled (partial)", theme.warning)),
         MessageStatus::Error => Some(("Error", theme.danger)),
-        MessageStatus::Completed => msg.token_count.map(|_| ("Completed", theme.success)),
+        MessageStatus::Completed => msg.token_count.map(|_| ("Settled", theme.success)),
     };
 
-    let card_bg = match msg.role {
-        MessageRole::User => theme.bg_user,
-        _ => theme.bg_card,
-    };
-
-    let mut card = div()
-        .id(SharedString::from(format!("msg-{msg_id}")))
+    let meta_row = div()
         .flex()
-        .flex_col()
+        .items_center()
+        .justify_between()
         .gap_2()
-        .p_3()
-        .rounded_lg()
-        .border_1()
-        .border_color(if msg.status == MessageStatus::Error {
-            theme.danger
-        } else {
-            theme.border
-        })
-        .bg(card_bg)
         .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(
-                    apply_font_role(div(), fonts, FontRole::GeneralUi)
-                        .text_color(theme.text_muted)
-                        .child(role_label),
-                )
-                .children(status_badge.map(|(label, color)| {
-                    let tok_text = msg
-                        .token_count
-                        .map(|t| format!("{label} · {t} tok"))
-                        .unwrap_or_else(|| label.to_owned());
-                    apply_font_role(div(), fonts, FontRole::Monospace)
-                        .text_color(color)
-                        .child(tok_text)
-                })),
-        );
+            apply_font_role(div(), fonts, FontRole::Monospace)
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if msg.role == MessageRole::User {
+                    theme.accent_secondary
+                } else {
+                    theme.text_muted
+                })
+                .child(role_label),
+        )
+        .children(status_badge.map(|(label, color)| {
+            let tok_text = msg
+                .token_count
+                .map(|t| format!("{label} · {t} tok"))
+                .unwrap_or_else(|| label.to_owned());
+            apply_font_role(div(), fonts, FontRole::Monospace)
+                .text_xs()
+                .text_color(color)
+                .child(tok_text)
+        }));
+
+    let mut inner = div().flex().flex_col().gap_2().child(meta_row);
 
     if let Some(reasoning) = msg.reasoning_content.as_deref().filter(|r| !r.is_empty()) {
-        let is_expanded = expanded_reasoning.contains(&msg_id);
-        let toggle_label = if is_expanded {
-            "▼ Reasoning / Thinking (click to collapse)"
-        } else {
-            "▶ Reasoning / Thinking (click to inspect)"
-        };
-        let on_toggle = on_toggle_reasoning.clone();
-        let mut reasoning_box = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .p_2()
-            .rounded_md()
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.bg_reasoning)
-            .child(
-                div()
-                    .id(SharedString::from(format!("toggle-reason-{msg_id}")))
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        on_toggle(this, msg_id);
-                        cx.notify();
-                    }))
-                    .child(
-                        apply_font_role(div(), fonts, FontRole::Monospace)
-                            .text_color(theme.text_muted)
-                            .child(toggle_label),
-                    ),
-            );
-        if is_expanded {
-            reasoning_box = reasoning_box.child(
-                apply_font_role(div(), fonts, FontRole::Monospace)
-                    .text_color(theme.text_muted)
-                    .child(reasoning.to_owned()),
-            );
-        }
-        card = card.child(reasoning_box);
+        inner = inner.child(render_reasoning_trace(
+            msg_id,
+            reasoning,
+            props.expanded_reasoning.contains(&msg_id),
+            fonts,
+            theme,
+            cx,
+            on_toggle_reasoning,
+        ));
     }
 
     if !msg.content.is_empty() {
@@ -162,33 +121,139 @@ pub fn render_message_card<V: 'static>(
                 .text_color(theme.text_primary)
                 .child(msg.content.clone())
         };
-        card = card.child(body);
+        inner = inner.child(body);
     } else if msg.status == MessageStatus::Streaming {
-        card = card.child(
+        inner = inner.child(
             apply_font_role(div(), fonts, FontRole::Monospace)
                 .text_color(theme.text_muted)
-                .child("Waiting for tokens..."),
+                .child("Drafting response..."),
         );
     }
 
     if let Some(tool_box) = render_tool_cards(props.tool_executions, fonts, theme) {
-        card = card.child(tool_box);
+        inner = inner.child(tool_box);
     }
 
     if let Some(verify_box) = render_verification_box(
         VerificationBoxProps {
             msg_id,
-            stage: verify_ctx.stage,
-            report: verify_ctx.report,
-            expanded: verify_ctx.expanded,
+            stage: props.verify.stage,
+            report: props.verify.report,
+            expanded: props.verify.expanded,
             fonts,
             theme,
         },
         cx,
         on_toggle_verify,
     ) {
-        card = card.child(verify_box);
+        inner = inner.child(verify_box);
     }
 
-    card.into_any_element()
+    let aligned_card = if msg.role == MessageRole::User {
+        div().w_full().flex().justify_end().child(
+            div()
+                .id(SharedString::from(format!("msg-{msg_id}")))
+                .w_full()
+                .max_w(px(620.0))
+                .rounded_xl()
+                .border_1()
+                .border_color(if msg.status == MessageStatus::Error {
+                    theme.danger
+                } else {
+                    theme.border_strong
+                })
+                .bg(theme.bg_user)
+                .shadow(theme.card_shadow())
+                .px_4()
+                .py_3()
+                .child(inner),
+        )
+    } else {
+        let accent_bar_color = match msg.status {
+            MessageStatus::Error => theme.danger,
+            MessageStatus::Streaming => theme.accent,
+            MessageStatus::Cancelled => theme.warning,
+            MessageStatus::Completed => theme.accent,
+        };
+        div().w_full().child(
+            div()
+                .id(SharedString::from(format!("msg-{msg_id}")))
+                .w_full()
+                .rounded_lg()
+                .border_1()
+                .border_color(if msg.status == MessageStatus::Error {
+                    theme.danger
+                } else {
+                    theme.border
+                })
+                .bg(theme.bg_sheet)
+                .shadow(theme.card_shadow())
+                .flex()
+                .flex_row()
+                .child(
+                    div()
+                        .w(px(3.0))
+                        .flex_shrink_0()
+                        .rounded_l_lg()
+                        .bg(accent_bar_color),
+                )
+                .child(div().flex_1().min_w_0().px_5().py_4().child(inner)),
+        )
+    };
+
+    div()
+        .w_full()
+        .flex()
+        .justify_center()
+        .child(div().w_full().max_w(px(820.0)).child(aligned_card))
+        .into_any_element()
+}
+
+fn render_reasoning_trace<V: 'static>(
+    msg_id: MessageId,
+    reasoning: &str,
+    is_expanded: bool,
+    fonts: &FontManager,
+    theme: &ThemeColors,
+    cx: &mut Context<V>,
+    on_toggle: impl Fn(&mut V, MessageId) + 'static,
+) -> Div {
+    let toggle_label = if is_expanded {
+        "▼ Reasoning trace (collapse)"
+    } else {
+        "▶ Reasoning trace (inspect)"
+    };
+    let mut box_div = div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .p_2()
+        .rounded_md()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.bg_reasoning)
+        .child(
+            div()
+                .id(SharedString::from(format!("toggle-reason-{msg_id}")))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    on_toggle(this, msg_id);
+                    cx.notify();
+                }))
+                .child(
+                    apply_font_role(div(), fonts, FontRole::Monospace)
+                        .text_xs()
+                        .text_color(theme.text_muted)
+                        .child(toggle_label),
+                ),
+        );
+    if is_expanded {
+        box_div = box_div.child(
+            apply_font_role(div(), fonts, FontRole::Monospace)
+                .text_xs()
+                .text_color(theme.text_muted)
+                .child(reasoning.to_owned()),
+        );
+    }
+    box_div
 }

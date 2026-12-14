@@ -1,8 +1,8 @@
 //! Integration tests verifying SQLite WAL mode, migrations, restart recovery, and cascades.
 
 use chrono::Utc;
-use dreadnought_core::{MessageId, MessageRecord, MessageRole, MessageStatus, VoiceMetadata};
-use dreadnought_storage::{ChatRepository, Database, PersonaRepository, StorageError};
+use companion_core::{MessageId, MessageRecord, MessageRole, MessageStatus, VoiceMetadata};
+use companion_storage::{ChatRepository, Database, PersonaRepository, StorageError};
 
 #[tokio::test]
 async fn wal_mode_restart_recovery_and_redundant_write_avoidance() {

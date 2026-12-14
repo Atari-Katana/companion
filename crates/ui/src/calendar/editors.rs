@@ -3,10 +3,10 @@
 //! 1. Responsibility: Renders CRUD creation controls emitting typed `UiCommand` payloads.
 //! 2. Why it exists: Keeps calendar editor widgets cleanly separated from timeline views.
 //! 3. Architectural boundaries: Pure stateless GPUI action bar helper.
-//! 4. Dependencies: `gpui`, `dreadnought-core`, `crate::{theme,typography}`.
+//! 4. Dependencies: `gpui`, `companion-core`, `crate::{theme,typography}`.
 //! 5. Relationships: Rendered inside `crates/ui/src/calendar/mod.rs`.
 
-use dreadnought_core::{FontRole, RoutineTargetKind, TaskPriority};
+use companion_core::{FontRole, RoutineTargetKind, TaskPriority};
 use gpui::{Context, Div, SharedString, Stateful, div, prelude::*};
 
 use crate::theme::{ThemeColors, apply_font_role};
@@ -54,7 +54,7 @@ pub(crate) fn render_quick_editors<V: 'static>(
             "cal-new-ev-btn",
             "+ Quick Event (+1h)",
             theme.accent,
-            theme.bg_code,
+            theme.text_on_accent,
             fonts,
             cx.listener(move |this, _, _, _| on_create_event(this, tz_ev.clone())),
         ))
@@ -62,7 +62,7 @@ pub(crate) fn render_quick_editors<V: 'static>(
             "cal-new-task-btn",
             "+ New Task",
             theme.accent,
-            theme.bg_code,
+            theme.text_on_accent,
             fonts,
             cx.listener(move |this, _, _, _| on_create_task(this, draft_priority)),
         ))

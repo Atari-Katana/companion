@@ -3,16 +3,16 @@
 //! 1. Responsibility: Dispatches Beacon actions/settings, streams `EventBus` domain events into `BeaconService`, and pushes `UiEvent::BeaconsUpdated`.
 //! 2. Why it exists: Keeps `commands.rs` and `runtime.rs` cleanly decomposed below the 500-line ceiling.
 //! 3. Architectural boundaries: Background Tokio runtime helpers; never touches GPUI threads.
-//! 4. Dependencies: `tokio`, `tokio-util`, `chrono`, `dreadnought-{core,beacons,heartbeat,persona,ui}`.
+//! 4. Dependencies: `tokio`, `tokio-util`, `chrono`, `companion-{core,beacons,heartbeat,persona,ui}`.
 //! 5. Relationships: Invoked from `commands.rs`, `commands_calendar.rs`, `agent_runner.rs`, and `runtime.rs`.
 
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use dreadnought_beacons::{BeaconService, TransitionAction, handle_domain_event};
-use dreadnought_core::{Beacon, EventBus, PersonaId};
-use dreadnought_persona::PersonaManager;
-use dreadnought_ui::{UiCommand, UiEvent};
+use companion_beacons::{BeaconService, TransitionAction, handle_domain_event};
+use companion_core::{Beacon, EventBus, PersonaId};
+use companion_persona::PersonaManager;
+use companion_ui::{UiCommand, UiEvent};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 

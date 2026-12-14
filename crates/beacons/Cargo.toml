@@ -1,5 +1,5 @@
 [package]
-name = "dreadnought-beacons"
+name = "companion-beacons"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -7,8 +7,8 @@ rust-version.workspace = true
 
 [dependencies]
 chrono = { workspace = true }
-dreadnought-core = { workspace = true }
-dreadnought-storage = { workspace = true }
+companion-core = { workspace = true }
+companion-storage = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

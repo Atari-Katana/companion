@@ -3,7 +3,7 @@
 //! 1. Responsibility: Defines `LibraryError` covering I/O, PDF extraction, declined-file guards, and persistence.
 //! 2. Why it exists: Surfaces exact extraction and permission failures to UI and agent tools.
 //! 3. Architectural boundaries: Library service error type.
-//! 4. Dependencies: `thiserror`, `dreadnought-{storage,memory}`.
+//! 4. Dependencies: `thiserror`, `companion-{storage,memory}`.
 //! 5. Relationships: Returned by `LibraryService`, `LibraryScanner`, and `LibraryIngestor`.
 
 use std::path::PathBuf;
@@ -25,11 +25,11 @@ pub enum LibraryError {
 
     /// SQLite persistence failure.
     #[error("library storage error: {0}")]
-    Storage(#[from] dreadnought_storage::StorageError),
+    Storage(#[from] companion_storage::StorageError),
 
     /// Engram indexing failure.
     #[error("library memory indexing error: {0}")]
-    Memory(#[from] dreadnought_memory::MemoryServiceError),
+    Memory(#[from] companion_memory::MemoryServiceError),
 
     /// Referenced file record does not exist in SQLite or on disk.
     #[error("library file not found: {0}")]

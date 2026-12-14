@@ -1,6 +1,6 @@
 # Benchmark Baselines & History
 
-Machine-readable benchmark records for `dreadnought-chat` are stored in this directory (`docs/benchmarks/<YYYYMMDD>-<phase>.json`).
+Machine-readable benchmark records for `companion` are stored in this directory (`docs/benchmarks/<YYYYMMDD>-<phase>.json`).
 
 ## Target Hardware Baseline Envelope
 - **CPU:** AMD Ryzen 9 5900X (12 cores / 24 threads)

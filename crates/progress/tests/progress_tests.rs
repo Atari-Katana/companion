@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use dreadnought_core::{DomainEvent, EventBus};
-use dreadnought_progress::{OperationKind, ProgressService};
+use companion_core::{DomainEvent, EventBus};
+use companion_progress::{OperationKind, ProgressService};
 use tokio_util::sync::CancellationToken;
 
 #[tokio::test]

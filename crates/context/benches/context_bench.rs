@@ -1,15 +1,15 @@
 //! Criterion benchmarks for deterministic persistence classification and prompt packing.
 
 use chrono::Utc;
-use criterion::{Criterion, black_box, criterion_group, criterion_main};
-use dreadnought_context::{
+use companion_context::{
     ContextAssembler, ContextBudgetConfig, ContextInputs, PersistenceClassifier,
 };
-use dreadnought_core::{
+use companion_core::{
     ConversationId, EventBus, MessageId, MessageRecord, MessageRole, MessageStatus, PersonaId,
 };
-use dreadnought_memory::EngramMemoryService;
-use dreadnought_storage::Database;
+use companion_memory::EngramMemoryService;
+use companion_storage::Database;
+use criterion::{Criterion, black_box, criterion_group, criterion_main};
 
 fn bench_context(c: &mut Criterion) {
     let clf = PersistenceClassifier;

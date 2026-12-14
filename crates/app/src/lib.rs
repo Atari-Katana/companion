@@ -2,7 +2,7 @@
 #![deny(missing_docs)]
 //! Application bootstrap library exposing the Tokio runtime orchestrator and GPUI launcher.
 //!
-//! 1. Responsibility: Exposes `AppRuntime` and GPUI desktop launcher for `dreadnought-chat`.
+//! 1. Responsibility: Exposes `AppRuntime` and GPUI desktop launcher for `Companion`.
 //! 2. Why it exists: Allows both the binary entrypoint and E2E integration tests to drive the full stack.
 //! 3. Architectural boundaries: Application composition root; wires Infrastructure, Services, and UI.
 //! 4. Dependencies: All Phase 1 workspace crates plus `gpui`, `gpui_platform`, `tokio`, `tracing`.

@@ -65,3 +65,20 @@ Never optimize speculatively without profiling evidence.
 - **Comparative Results vs Baselines:**
   - Zero regressions requiring code rollback: `context_assemble_40_turns` improved (`-5.78%`, `1.8568 us`), `beacons_compute_salience` improved (`-5.84%`, `11.603 ns`), `engram_scoped_vector_recall_1k` (`742.87 us`, `+2.64%`), `sqlite_wal_insert_message` (`82.154 us`, `+4.12%`), `calendar_format_upcoming_schedule` (`113.17 us`, `+2.84%`), `library_metadata_scan_50_files` (`2.1543 ms`, `+3.26%`), `context_classify_turn` (`172.53 ns`, `+10.19%` / `+16 ns` CPU noise).
 - **Decision:** Keep all implementations unchanged; sub-millisecond in-memory/vector latency and bounded WAL operations easily meet interactive GPUI 60–120 FPS targets.
+
+---
+
+### Live Companion-Served-by-Dreadnought Throughput & `json_object` Bottleneck Fix (`2026-12-14`)
+- **Bottleneck Hypothesis:** Live end-to-end throughput runs of Companion against `infernix-serve` (`Qwen3.5-9B-nvfp4.infernix` on RTX 5060 Ti) stalled at `~0.15–0.43 tok/s` (`1–2%` GPU util) immediately after the warmup turn completed, even when direct SSE baselines streamed at `~71–72 tok/s`.
+- **Profiling / Benchmark Evidence:**
+  - `/monitor` + `nvidia-smi` revealed `disambiguate_with_dreadnought` (`crates/context/src/llm_tier.rs`) and `EngramMemoryService::structured_output` (`crates/memory/src/llm_adapter.rs`) were sending `response_format: Some(json!({ "type": "json_object" }))` to Dreadnought (`max_completion_tokens: 128` / `1024`). On `Qwen3.5-9B` (248k vocab), Dreadnought's `OutputConstraint::JsonObject` grammar masking shifts generation to slow per-token CPU masking (`~0.15–0.43 tok/s`), queueing/stalling foreground turns.
+- **Before Measurement (with `json_object` enabled):**
+  - Clean Companion turn 0 (`request_id 14` sharing server with `json_object` extraction): `0.43 tok/s`, `2350.7 ms` TTFT, subsequent single-slot turns timed out after `90s`.
+- **Targeted Change:**
+  - Removed `response_format: json_object` from internal JSON callers (`crates/context/src/llm_tier.rs`, `crates/memory/src/llm_adapter.rs`, `crates/verify/src/pipeline.rs`) while adding fenced-JSON stripping in `llm_tier.rs` (matching `llm_adapter.rs`) and preserving `ChatRequest::response_format` in `crates/engine`.
+- **After Measurement (`cargo run --release -p companion --example throughput_bench -- --url http://127.0.0.1:1337 --output docs/benchmarks/20261214-dreadnought-throughput.json`):**
+  - Direct Dreadnought (`Qwen3.5-9B-nvfp4`, `temp=0`): `71.45 tok/s` (64 tok, `80.1 ms` TTFT), `71.62 tok/s` (128 tok, `80.3 ms` TTFT), `72.06 tok/s` (256 tok, `80.3 ms` TTFT).
+  - Companion Clean E2E (`AppRuntime` + SQLite WAL + Engram + Emotion + `UiBridge`, 6 turns): **`71.76 tok/s`** decode (**100.2%** of direct), **`67.25 tok/s`** e2e, **`133.8 ms`** TTFT (`+53.5 ms` Companion pipeline overhead), ITL `p50=13.76 ms` / `p95=14.25 ms`.
+  - Companion Back-to-Back rapid turns (overlapping background Engram extraction): **`54.00 tok/s`** mean decode (`71.90 tok/s` turn 0, `36.10 tok/s` turn 1 sharing GPU slot cleanly — ~84x faster than `0.43 tok/s`).
+  - Concurrent streams (4 slots, `max_context=2048`): **`68.90 tok/s`** aggregate (`N=2`, `161.5 ms` TTFT) and **`69.14 tok/s`** aggregate (`N=4`, `279.7 ms` TTFT); `34/34` completed (`0` failed/cancelled/rejected).
+- **Decision:** Keep changes permanently; Companion internal JSON tasks stay on Dreadnought's GPU fast-path while retaining strict `serde_json` validation and fallback.

@@ -3,11 +3,11 @@
 //! 1. Responsibility: Renders progress bars, elapsed timers, and Cancel buttons for slow operations.
 //! 2. Why it exists: Keeps long-running work transparent and cancellable without cluttering chat.
 //! 3. Architectural boundaries: Dedicated secondary GPUI window view.
-//! 4. Dependencies: `gpui`, `tokio::sync`, `dreadnought-{core,progress}`, `crate::{bridge,theme,typography}`.
+//! 4. Dependencies: `gpui`, `tokio::sync`, `companion-{core,progress}`, `crate::{bridge,theme,typography}`.
 //! 5. Relationships: Opened and auto-closed by `crates/app/src/gui.rs` via `ProgressSnapshot`.
 
-use dreadnought_core::{FontRole, TypographyConfig};
-use dreadnought_progress::{OperationProgress, ProgressSnapshot};
+use companion_core::{FontRole, TypographyConfig};
+use companion_progress::{OperationProgress, ProgressSnapshot};
 use gpui::{Context, SharedString, Window, div, prelude::*, relative};
 use tokio::sync::{mpsc, watch};
 
@@ -64,7 +64,7 @@ impl Render for ProgressWindowView {
             .flex_col()
             .gap_3()
             .p_4()
-            .bg(theme.bg_panel)
+            .bg(theme.bg_canvas)
             .text_color(theme.text_primary)
             .child(
                 apply_font_role(div(), &self.fonts, FontRole::Headings)
@@ -102,8 +102,9 @@ impl Render for ProgressWindowView {
                             .p_3()
                             .rounded_md()
                             .border_1()
-                            .border_color(theme.border)
+                            .border_color(theme.border_strong)
                             .bg(theme.bg_card)
+                            .shadow(theme.card_shadow())
                             .child(
                                 div()
                                     .flex()
@@ -124,7 +125,7 @@ impl Render for ProgressWindowView {
                                     .w_full()
                                     .h_2()
                                     .rounded_full()
-                                    .bg(theme.bg_code)
+                                    .bg(theme.border)
                                     .overflow_hidden()
                                     .child(div().h_full().w(relative(pct)).bg(theme.accent)),
                             )
@@ -137,7 +138,7 @@ impl Render for ProgressWindowView {
                                     .rounded_sm()
                                     .bg(theme.danger)
                                     .cursor_pointer()
-                                    .text_color(theme.bg_code)
+                                    .text_color(theme.text_on_accent)
                                     .on_click(cx.listener(move |this, _, _, _| {
                                         let _ = this.cmd_tx.try_send(UiCommand::CancelOperation {
                                             operation_id: op_id,

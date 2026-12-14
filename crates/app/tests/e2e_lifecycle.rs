@@ -10,9 +10,9 @@ use axum::extract::State;
 use axum::response::sse::{Event, Sse};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use dreadnought_chat::AppRuntime;
-use dreadnought_core::{AppConfig, EngineHealthState, MessageRole, MessageStatus};
-use dreadnought_ui::{UiCommand, UiEvent};
+use companion::AppRuntime;
+use companion_core::{AppConfig, EngineHealthState, MessageRole, MessageStatus};
+use companion_ui::{UiCommand, UiEvent};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 

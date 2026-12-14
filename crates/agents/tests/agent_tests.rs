@@ -10,21 +10,19 @@ use axum::extract::State;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
-use dreadnought_agents::{
-    AgentDefinition, AgentExecutionService, AgentServices, sanitize_args_json,
-};
-use dreadnought_beacons::BeaconService;
-use dreadnought_calendar::CalendarService;
-use dreadnought_core::{
+use companion_agents::{AgentDefinition, AgentExecutionService, AgentServices, sanitize_args_json};
+use companion_beacons::BeaconService;
+use companion_calendar::CalendarService;
+use companion_core::{
     ConversationId, EngineConfig, EventBus, LibraryFileRecord, LibraryFileStatus, MessageId,
     MessageRecord, MessageRole, MessageStatus, PersonaId, QuietHoursConfig, TaskStatus,
     VoiceMetadata,
 };
-use dreadnought_engine::DreadnoughtClient;
-use dreadnought_library::LibraryService;
-use dreadnought_memory::EngramMemoryService;
-use dreadnought_progress::ProgressService;
-use dreadnought_storage::{
+use companion_engine::DreadnoughtClient;
+use companion_library::LibraryService;
+use companion_memory::EngramMemoryService;
+use companion_progress::ProgressService;
+use companion_storage::{
     ChatRepository, Database, LibraryRepository, PersonaRepository, ToolRepository,
 };
 use serde_json::{Value, json};
@@ -330,7 +328,7 @@ async fn multi_turn_agent_mutates_sqlite_and_engram() {
         .expect("recall");
     assert!(!facts.is_empty());
 
-    let conv_id: ConversationId = dreadnought_storage::ChatRepository::new(h.db.clone())
+    let conv_id: ConversationId = companion_storage::ChatRepository::new(h.db.clone())
         .list_conversations(h.persona_id)
         .await
         .expect("convs")[0]
@@ -356,7 +354,7 @@ async fn agent_refuses_declined_library_ingestion_without_swallowing_error() {
     let now = Utc::now();
     h.lib_repo
         .upsert_file(&LibraryFileRecord {
-            id: dreadnought_core::LibraryFileId::new(),
+            id: companion_core::LibraryFileId::new(),
             rel_path: "secret_declined.txt".to_owned(),
             size_bytes: 42,
             mtime_ns: 1,
@@ -387,7 +385,7 @@ async fn agent_refuses_declined_library_ingestion_without_swallowing_error() {
     assert_eq!(res.tool_executions.len(), 1);
     assert_eq!(
         res.tool_executions[0].status,
-        dreadnought_core::ToolExecutionStatus::Denied
+        companion_core::ToolExecutionStatus::Denied
     );
     assert!(
         res.tool_executions[0]
@@ -431,7 +429,7 @@ async fn permission_hook_blocks_disallowed_tool_and_redacts_secrets() {
     assert_eq!(res.tool_executions.len(), 1);
     assert_eq!(
         res.tool_executions[0].status,
-        dreadnought_core::ToolExecutionStatus::Denied
+        companion_core::ToolExecutionStatus::Denied
     );
     assert!(h.calendar.list_tasks().await.expect("tasks").is_empty());
 }

@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use dreadnought_chat::AppRuntime;
-use dreadnought_core::{AppConfig, EngineHealthState, LibraryFileStatus};
-use dreadnought_ui::{UiCommand, UiEvent};
+use companion::AppRuntime;
+use companion_core::{AppConfig, EngineHealthState, LibraryFileStatus};
+use companion_ui::{UiCommand, UiEvent};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 

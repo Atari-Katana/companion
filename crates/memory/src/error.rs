@@ -1,4 +1,4 @@
-//! Typed errors for `dreadnought-memory`.
+//! Typed errors for `companion-memory`.
 //!
 //! 1. Responsibility: Wraps `engram::MemoryError`, `StorageError`, and JSON/serialization failures.
 //! 2. Why it exists: Preserves actionable diagnostics across embedded Engram operations.
@@ -8,7 +8,7 @@
 
 use thiserror::Error;
 
-/// Typed errors returned by `dreadnought-memory`.
+/// Typed errors returned by `companion-memory`.
 #[derive(Debug, Error)]
 pub enum MemoryServiceError {
     /// Error emitted by the underlying `jamjet-engram` library.

@@ -3,13 +3,12 @@
 //! 1. Responsibility: Bridges `jamjet-engram` extraction & consolidation calls to Dreadnought HTTP.
 //! 2. Why it exists: Reuses our single transport, auth, and timeout configuration for memory tasks.
 //! 3. Architectural boundaries: Service adapter implementing `engram::LlmClient`.
-//! 4. Dependencies: `async-trait`, `jamjet-engram`, `serde_json`, `dreadnought-engine`.
+//! 4. Dependencies: `async-trait`, `jamjet-engram`, `serde_json`, `companion-engine`.
 //! 5. Relationships: Passed into `EngramMemoryService` for Stages 5 & 7.
 
 use async_trait::async_trait;
-use dreadnought_engine::{ChatPromptMessage, ChatRequest, DreadnoughtClient};
+use companion_engine::{ChatPromptMessage, ChatRequest, DreadnoughtClient};
 use engram::{LlmClient, MemoryError};
-use serde_json::json;
 
 /// `engram::LlmClient` implementation backed by [`DreadnoughtClient`].
 #[derive(Debug, Clone)]
@@ -61,7 +60,6 @@ impl LlmClient for DreadnoughtLlmAdapter {
             model: self.model_id.clone(),
             temperature: Some(0.0),
             max_completion_tokens: Some(1024),
-            response_format: Some(json!({ "type": "json_object" })),
             ..ChatRequest::new(vec![
                 ChatPromptMessage {
                     role: "system".to_owned(),

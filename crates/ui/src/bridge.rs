@@ -3,19 +3,19 @@
 //! 1. Responsibility: Defines `UiCommand`, `UiEvent`, and `UiBridge` channel endpoints.
 //! 2. Why it exists: Ensures zero blocking I/O on the GPUI render/event thread.
 //! 3. Architectural boundaries: UI boundary contract; carries domain DTOs across thread pools.
-//! 4. Dependencies: `tokio::sync`, `dreadnought-core`, `dreadnought-heartbeat`, `dreadnought-progress`.
+//! 4. Dependencies: `tokio::sync`, `companion-core`, `companion-heartbeat`, `companion-progress`.
 //! 5. Relationships: Created in `crates/app` runtime and consumed by `ChatWorkspaceView`.
 
-use dreadnought_core::{
+use companion_core::{
     Beacon, BeaconId, BeaconRule, CalendarEvent, ConversationId, ConversationRecord,
     EngineHealthState, EventId, EventStatus, LibraryFileId, LibraryFileRecord, MessageId,
     MessageRecord, OperationId, PersonaId, PersonaRecord, QuietHoursConfig, RoutineRecord,
     RoutineTargetKind, TaskId, TaskPriority, TaskRecord, TaskStatus, ToolExecutionRecord,
     TypographyConfig, VerificationReport, VerifyStage,
 };
-use dreadnought_emotion::EmotionInspectorState;
-use dreadnought_heartbeat::HeartbeatDiagnostics;
-use dreadnought_progress::ProgressSnapshot;
+use companion_emotion::EmotionInspectorState;
+use companion_heartbeat::HeartbeatDiagnostics;
+use companion_progress::ProgressSnapshot;
 use tokio::sync::{mpsc, watch};
 
 /// Commands sent from the GPUI UI thread to the background Tokio runtime.

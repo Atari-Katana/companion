@@ -2,12 +2,12 @@
 //!
 //! 1. Responsibility: Persists and queries conversations, separated reasoning/content messages, and `app_state`.
 //! 2. Why it exists: Centralizes SQL queries and guarantees anti-redundant-write semantics.
-//! 3. Architectural boundaries: Infrastructure repository; maps SQLite rows to `dreadnought-core` domain records.
-//! 4. Dependencies: `sqlx`, `chrono`, `uuid`, `dreadnought-core`, `crate::Database`.
+//! 3. Architectural boundaries: Infrastructure repository; maps SQLite rows to `companion-core` domain records.
+//! 4. Dependencies: `sqlx`, `chrono`, `uuid`, `companion-core`, `crate::Database`.
 //! 5. Relationships: Called by `crates/app` runtime and verified by `persistence_tests`.
 
 use chrono::{DateTime, Utc};
-use dreadnought_core::{
+use companion_core::{
     ConversationId, ConversationRecord, MessageId, MessageRecord, MessageRole, MessageStatus,
     PersonaId,
 };
@@ -70,8 +70,8 @@ impl ChatRepository {
              VALUES (?1, 1, ?2, ?3, NULL, '{}', ?4, ?4);",
         )
         .bind(pid.to_string())
-        .bind("Dreadnought")
-        .bind("You are Dreadnought, a concise, accurate, local-first AI companion.")
+        .bind("Companion")
+        .bind("You are Companion, a concise, accurate, local-first AI assistant.")
         .bind(&now)
         .execute(&mut *tx)
         .await?;

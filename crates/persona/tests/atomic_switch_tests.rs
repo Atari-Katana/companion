@@ -1,9 +1,9 @@
 //! Integration tests verifying zero state bleed during atomic persona switching and restarts.
 
-use dreadnought_core::{EventBus, VoiceMetadata};
-use dreadnought_memory::EngramMemoryService;
-use dreadnought_persona::{PersonaCreateParams, PersonaManager};
-use dreadnought_storage::Database;
+use companion_core::{EventBus, VoiceMetadata};
+use companion_memory::EngramMemoryService;
+use companion_persona::{PersonaCreateParams, PersonaManager};
+use companion_storage::Database;
 use engram::MemoryTier;
 
 #[tokio::test]

@@ -3,11 +3,11 @@
 //! 1. Responsibility: Decodes `sqlx::sqlite::SqliteRow` values into typed calendar/task domain records.
 //! 2. Why it exists: Keeps `repo_calendar.rs` compact and comfortably under the 500-line ceiling.
 //! 3. Architectural boundaries: Internal helper module of `crates/storage`.
-//! 4. Dependencies: `sqlx`, `chrono`, `dreadnought-core`, `crate::error::StorageError`.
+//! 4. Dependencies: `sqlx`, `chrono`, `companion-core`, `crate::error::StorageError`.
 //! 5. Relationships: Called by `crates/storage/src/repo_calendar.rs`.
 
 use chrono::{DateTime, Utc};
-use dreadnought_core::{
+use companion_core::{
     CalendarEvent, EventId, EventStatus, ReminderRecord, RoutineId, RoutineRecord,
     RoutineTargetKind, TaskId, TaskPriority, TaskRecord, TaskStatus,
 };

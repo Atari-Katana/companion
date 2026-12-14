@@ -1,5 +1,5 @@
 [package]
-name = "dreadnought-verify"
+name = "companion-verify"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -7,9 +7,9 @@ rust-version.workspace = true
 
 [dependencies]
 chrono = { workspace = true }
-dreadnought-core = { workspace = true }
-dreadnought-engine = { workspace = true }
-dreadnought-memory = { workspace = true }
+companion-core = { workspace = true }
+companion-engine = { workspace = true }
+companion-memory = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -19,6 +19,6 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 axum = { workspace = true }
-dreadnought-storage = { workspace = true }
+companion-storage = { workspace = true }
 jamjet-engram = { workspace = true }
 tempfile = { workspace = true }

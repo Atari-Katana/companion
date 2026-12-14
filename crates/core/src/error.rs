@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
-/// Typed errors emitted by `dreadnought-core`.
+/// Typed errors emitted by `companion-core`.
 #[derive(Debug, Error)]
 pub enum CoreError {
     /// Failed to read or write a configuration or data path.

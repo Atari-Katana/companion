@@ -1,5 +1,5 @@
 [package]
-name = "dreadnought-memory"
+name = "companion-memory"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -8,9 +8,9 @@ rust-version.workspace = true
 [dependencies]
 async-trait = { workspace = true }
 chrono = { workspace = true }
-dreadnought-core = { workspace = true }
-dreadnought-engine = { workspace = true }
-dreadnought-storage = { workspace = true }
+companion-core = { workspace = true }
+companion-engine = { workspace = true }
+companion-storage = { workspace = true }
 jamjet-engram = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

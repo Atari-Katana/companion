@@ -3,15 +3,16 @@
 //! 1. Responsibility: Starts GPUI, opens main and threshold-triggered progress windows, and logs GPU specs.
 //! 2. Why it exists: Keeps GPUI lifecycle code separate from Tokio background orchestration.
 //! 3. Architectural boundaries: Application UI host (`crates/app`).
-//! 4. Dependencies: `gpui`, `dreadnought-ui`, `tracing`, `crate::AppRuntime`.
+//! 4. Dependencies: `gpui`, `companion-ui`, `tracing`, `crate::AppRuntime`.
 //! 5. Relationships: Called from `src/main.rs` after `AppRuntime::start`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use dreadnought_ui::{ChatWorkspaceView, ProgressWindowView, UiBridge};
+use companion_ui::{ChatWorkspaceView, ProgressWindowView, UiBridge};
 use gpui::{
-    AnyWindowHandle, App, Application, Bounds, WindowBounds, WindowOptions, prelude::*, px, size,
+    AnyWindowHandle, App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions,
+    prelude::*, px, size,
 };
 
 use crate::AppRuntime;
@@ -41,10 +42,15 @@ pub fn run_desktop(runtime: AppRuntime, bridge: UiBridge) {
             "Initialized GPUI platform backend"
         );
 
-        let bounds = Bounds::centered(None, size(px(1200.0), px(820.0)), cx);
+        let bounds = Bounds::centered(None, size(px(1360.0), px(860.0)), cx);
         let main_handle = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Companion".into()),
+                    ..Default::default()
+                }),
+                app_id: Some("companion".to_owned()),
                 ..Default::default()
             },
             |window, cx| {
@@ -85,6 +91,11 @@ pub fn run_desktop(runtime: AppRuntime, bridge: UiBridge) {
                         if let Ok(handle) = cx.open_window(
                             WindowOptions {
                                 window_bounds: Some(WindowBounds::Windowed(p_bounds)),
+                                titlebar: Some(TitlebarOptions {
+                                    title: Some("Companion — Operations".into()),
+                                    ..Default::default()
+                                }),
+                                app_id: Some("companion".to_owned()),
                                 ..Default::default()
                             },
                             |_, cx| cx.new(|cx| ProgressWindowView::new(p_typo, p_cmd, p_rx, cx)),

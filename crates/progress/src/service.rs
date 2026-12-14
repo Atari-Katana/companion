@@ -3,7 +3,7 @@
 //! 1. Responsibility: Manages concurrent tracked operations and visibility threshold transitions.
 //! 2. Why it exists: Automatically shows/hides the progress window and propagates failures cleanly.
 //! 3. Architectural boundaries: Background Tokio service; communicates via `watch` and `EventBus`.
-//! 4. Dependencies: `tokio`, `tokio-util`, `chrono`, `tracing`, `dreadnought-core`.
+//! 4. Dependencies: `tokio`, `tokio-util`, `chrono`, `tracing`, `companion-core`.
 //! 5. Relationships: Used across `crates/app` and future Phase 2-6 subsystems.
 
 use std::collections::HashMap;
@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
-use dreadnought_core::{DomainEvent, EventBus, OperationId};
+use companion_core::{DomainEvent, EventBus, OperationId};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 

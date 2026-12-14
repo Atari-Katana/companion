@@ -4,7 +4,7 @@
 //!
 //! 1. Responsibility: Wraps `rig-agent` and `rig-core` over `DreadnoughtClient` with bounded tool calls.
 //! 2. Why it exists: Provides verifiable multi-turn tool execution over Memory, Library, and Calendar services.
-//! 3. Architectural boundaries: Service orchestration crate; depends on `dreadnought-{core,engine,storage,memory,library,calendar}`.
+//! 3. Architectural boundaries: Service orchestration crate; depends on `companion-{core,engine,storage,memory,library,calendar}`.
 //! 4. Dependencies: `rig-agent`, `rig-core`, `reqwest`, `http`, `schemars`, `tokio`, `tokio-util`, `thiserror`.
 //! 5. Relationships: Called by `crates/app` when tool-enabled turns run, persisted via `ToolRepository`.
 

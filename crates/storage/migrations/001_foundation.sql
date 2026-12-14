@@ -1,4 +1,4 @@
--- Foundation schema for dreadnought-chat (Phase 1)
+-- Foundation schema for companion (Phase 1)
 
 CREATE TABLE IF NOT EXISTS app_state (
     key TEXT PRIMARY KEY,

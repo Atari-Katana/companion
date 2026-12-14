@@ -3,11 +3,11 @@
 //! 1. Responsibility: Provides atomic persistence and transactional bidirectional sync updates.
 //! 2. Why it exists: Ensures idempotent routine materialization and loop-free event/task completion sync.
 //! 3. Architectural boundaries: Infrastructure repository; only SQLite persistence logic.
-//! 4. Dependencies: `sqlx`, `chrono`, `dreadnought-core`, `crate::{error,pool,repo_calendar_codec}`.
+//! 4. Dependencies: `sqlx`, `chrono`, `companion-core`, `crate::{error,pool,repo_calendar_codec}`.
 //! 5. Relationships: Called by `crates/calendar`.
 
 use chrono::{DateTime, Utc};
-use dreadnought_core::{
+use companion_core::{
     CalendarEvent, EventId, EventStatus, ReminderRecord, RoutineId, RoutineRecord, TaskId,
     TaskRecord, TaskStatus,
 };

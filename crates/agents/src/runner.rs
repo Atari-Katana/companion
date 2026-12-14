@@ -3,19 +3,19 @@
 //! 1. Responsibility: Defines `AgentDefinition`, `AgentServices`, `AgentRunResult`, and `AgentExecutionService`.
 //! 2. Why it exists: Enforces tool permissions, turn depth caps, wall-clock timeouts, and cancellation over Dreadnought.
 //! 3. Architectural boundaries: Service orchestrator; connects `rig-agent`, `dreadnought_model`, `hook`, and `tools`.
-//! 4. Dependencies: `rig-agent`, `rig-core`, `tokio`, `tokio-util`, `dreadnought-{core,engine,memory,library,calendar,storage}`.
+//! 4. Dependencies: `rig-agent`, `rig-core`, `tokio`, `tokio-util`, `companion-{core,engine,memory,library,calendar,storage}`.
 //! 5. Relationships: Invoked by `crates/app/src/agent_runner.rs` and Phase 5 integration tests.
 
 use std::collections::HashSet;
 use std::time::Duration;
 
-use dreadnought_beacons::BeaconService;
-use dreadnought_calendar::CalendarService;
-use dreadnought_core::{MessageId, MessageRecord, MessageRole, PersonaId, ToolExecutionRecord};
-use dreadnought_engine::DreadnoughtClient;
-use dreadnought_library::LibraryService;
-use dreadnought_memory::EngramMemoryService;
-use dreadnought_storage::ToolRepository;
+use companion_beacons::BeaconService;
+use companion_calendar::CalendarService;
+use companion_core::{MessageId, MessageRecord, MessageRole, PersonaId, ToolExecutionRecord};
+use companion_engine::DreadnoughtClient;
+use companion_library::LibraryService;
+use companion_memory::EngramMemoryService;
+use companion_storage::ToolRepository;
 use rig_agent::AgentBuilder;
 use rig_core::message::Message as RigMessage;
 use tokio::sync::mpsc;
@@ -84,7 +84,7 @@ pub struct AgentDefinition {
 impl Default for AgentDefinition {
     fn default() -> Self {
         Self {
-            name: "dreadnought_assistant".to_owned(),
+            name: "companion_assistant".to_owned(),
             preamble: "You are a helpful local assistant with verified tools for persona memory, personal library documents, calendar events, tasks, and routines. Call tools only when helpful, respect declined library files, and report errors accurately.".to_owned(),
             allowed_tools: default_allowed_tools(),
             model_override: None,

@@ -3,13 +3,13 @@
 //! 1. Responsibility: Executes `/health`, `/v1/models`, and `/v1/chat/completions` (sync & SSE streaming).
 //! 2. Why it exists: Provides a single cancellation-aware async transport shared by all subsystems.
 //! 3. Architectural boundaries: Service transport layer; uses `reqwest` on Tokio, never blocks UI thread.
-//! 4. Dependencies: `reqwest`, `tokio`, `tokio-util`, `futures`, `serde_json`, `tracing`, `dreadnought-core`.
+//! 4. Dependencies: `reqwest`, `tokio`, `tokio-util`, `futures`, `serde_json`, `tracing`, `companion-core`.
 //! 5. Relationships: Wired into `crates/app` runtime and tested against the `axum` contract test server.
 
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
-use dreadnought_core::{EngineConfig, EngineHealthState};
+use companion_core::{EngineConfig, EngineHealthState};
 use futures::StreamExt;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::{Value, json};

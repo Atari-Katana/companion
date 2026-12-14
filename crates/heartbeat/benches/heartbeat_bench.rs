@@ -4,10 +4,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use criterion::{Criterion, criterion_group, criterion_main};
-use dreadnought_heartbeat::{
+use companion_heartbeat::{
     HeartbeatContext, HeartbeatService, HeartbeatSubscriber, SubscriberError,
 };
+use criterion::{Criterion, criterion_group, criterion_main};
 use tokio_util::sync::CancellationToken;
 
 struct NoopSub;

@@ -2,11 +2,11 @@
 
 use std::fs;
 
-use dreadnought_core::{EventBus, LibraryFileStatus};
-use dreadnought_library::{LibraryError, LibraryService};
-use dreadnought_memory::EngramMemoryService;
-use dreadnought_progress::ProgressService;
-use dreadnought_storage::{ChatRepository, Database};
+use companion_core::{EventBus, LibraryFileStatus};
+use companion_library::{LibraryError, LibraryService};
+use companion_memory::EngramMemoryService;
+use companion_progress::ProgressService;
+use companion_storage::{ChatRepository, Database};
 use lopdf::content::{Content, Operation};
 use lopdf::{Document, Object, Stream, dictionary};
 use tempfile::tempdir;

@@ -3,11 +3,11 @@
 //! 1. Responsibility: Implements `reconcile_startup`, `evaluate_tick`, and `format_context_block` on `BeaconService`.
 //! 2. Why it exists: Keeps `crates/beacons/src/engine.rs` concise and well under the 500-line ceiling.
 //! 3. Architectural boundaries: Service implementation module sharing `BeaconService` internals cleanly.
-//! 4. Dependencies: `chrono`, `dreadnought-{core,storage}`, `crate::{engine,error,lifecycle}`.
+//! 4. Dependencies: `chrono`, `companion-{core,storage}`, `crate::{engine,error,lifecycle}`.
 //! 5. Relationships: Invoked at boot (`runtime.rs`), every 5s (`BeaconEvaluatorSubscriber`), and per turn (`turn_runner.rs`).
 
 use chrono::{DateTime, Local, Utc};
-use dreadnought_core::{
+use companion_core::{
     BeaconKind, BeaconScope, BeaconSeverity, BeaconState, EventStatus, PersonaId, SourceRef,
     TaskPriority, TaskStatus,
 };

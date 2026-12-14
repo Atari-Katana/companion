@@ -1,7 +1,7 @@
 //! Criterion benchmarks for reasoning/content stream parsing throughput.
 
+use companion_engine::ReasoningStreamParser;
 use criterion::{Criterion, criterion_group, criterion_main};
-use dreadnought_engine::ReasoningStreamParser;
 
 fn bench_reasoning_parser(c: &mut Criterion) {
     let chunks = [

@@ -3,7 +3,7 @@
 //! 1. Responsibility: Gates `ToolDispatch`, strips secrets from displayed JSON args, and persists `ToolExecutionRecord`.
 //! 2. Why it exists: Guarantees bounded safe execution and real-time visibility without swallowing tool errors.
 //! 3. Architectural boundaries: Bridges Rig hook callbacks to `ToolRepository` and an async `mpsc::Sender`.
-//! 4. Dependencies: `rig-agent`, `rig-core`, `serde_json`, `chrono`, `tokio`, `dreadnought-{core,storage}`.
+//! 4. Dependencies: `rig-agent`, `rig-core`, `serde_json`, `chrono`, `tokio`, `companion-{core,storage}`.
 //! 5. Relationships: Attached to every `AgentBuilder` inside `crates/agents/src/runner.rs`.
 
 use std::collections::{HashMap, HashSet};
@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use chrono::Utc;
-use dreadnought_core::{MessageId, ToolExecutionId, ToolExecutionRecord, ToolExecutionStatus};
-use dreadnought_storage::ToolRepository;
+use companion_core::{MessageId, ToolExecutionId, ToolExecutionRecord, ToolExecutionStatus};
+use companion_storage::ToolRepository;
 use rig_agent::agent::{
     AgentHook, DispatchAction, DispatchEvent, HookContext, OutcomeAction, OutcomeEvent,
     StepEventKind,

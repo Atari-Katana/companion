@@ -3,10 +3,10 @@
 //! 1. Responsibility: Persists and retrieves `VerificationReport` rows tied to assistant messages.
 //! 2. Why it exists: Preserves questions, evidence sources, and discrepancies across app restarts.
 //! 3. Architectural boundaries: Infrastructure repository; only SQLite persistence logic.
-//! 4. Dependencies: `sqlx`, `serde_json`, `dreadnought-core`, `crate::{error,pool}`.
+//! 4. Dependencies: `sqlx`, `serde_json`, `companion-core`, `crate::{error,pool}`.
 //! 5. Relationships: Written in `crates/app` after CoV finishes; loaded on thread hydration.
 
-use dreadnought_core::{ConversationId, MessageId, VerificationReport};
+use companion_core::{ConversationId, MessageId, VerificationReport};
 use sqlx::Row;
 
 use crate::error::StorageError;

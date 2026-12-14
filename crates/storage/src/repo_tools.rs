@@ -3,11 +3,11 @@
 //! 1. Responsibility: Stores and lists `ToolExecutionRecord` rows in `tool_executions`.
 //! 2. Why it exists: Preserves full tool provenance, sanitized args, errors, and timings across restarts.
 //! 3. Architectural boundaries: Infrastructure repository; SQLite persistence only.
-//! 4. Dependencies: `sqlx`, `chrono`, `dreadnought-core`, `crate::{error,pool}`.
+//! 4. Dependencies: `sqlx`, `chrono`, `companion-core`, `crate::{error,pool}`.
 //! 5. Relationships: Called by `crates/app` during agent runs and thread hydration.
 
 use chrono::{DateTime, Utc};
-use dreadnought_core::{
+use companion_core::{
     ConversationId, MessageId, ToolExecutionId, ToolExecutionRecord, ToolExecutionStatus,
 };
 use sqlx::Row;

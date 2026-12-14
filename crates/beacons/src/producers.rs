@@ -3,11 +3,11 @@
 //! 1. Responsibility: Maps `DomainEvent` variants across 9 subsystems into typed `BeaconDraft` signals.
 //! 2. Why it exists: Decouples engine, verification, emotion, memory, library, calendar, and agents from beacon math.
 //! 3. Architectural boundaries: Service event adapter; feeds `BeaconService::emit_or_update`.
-//! 4. Dependencies: `chrono`, `dreadnought-core`, `crate::engine`.
+//! 4. Dependencies: `chrono`, `companion-core`, `crate::engine`.
 //! 5. Relationships: Driven by the runtime `EventBus` listener spawned in `crates/app/src/runtime.rs`.
 
 use chrono::{Duration, Utc};
-use dreadnought_core::{
+use companion_core::{
     BeaconKind, BeaconScope, BeaconSeverity, DomainEvent, EngineHealthState, PersonaId, SourceRef,
 };
 

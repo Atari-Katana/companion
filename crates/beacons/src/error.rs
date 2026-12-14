@@ -3,11 +3,11 @@
 //! 1. Responsibility: Defines `BeaconError` covering invalid state transitions, rate limits, and SQLite errors.
 //! 2. Why it exists: Prevents silent state corruption across UI, heartbeat, and Rig tool transitions.
 //! 3. Architectural boundaries: Service crate error enum; zero UI or HTTP dependencies.
-//! 4. Dependencies: `thiserror`, `dreadnought-{core,storage}`.
+//! 4. Dependencies: `thiserror`, `companion-{core,storage}`.
 //! 5. Relationships: Returned by `lifecycle`, `engine`, `crates/app`, and Beacon Rig tools.
 
-use dreadnought_core::BeaconId;
-use dreadnought_storage::StorageError;
+use companion_core::BeaconId;
+use companion_storage::StorageError;
 use thiserror::Error;
 
 /// Failure returned by Attention Beacon lifecycle and scheduling operations.

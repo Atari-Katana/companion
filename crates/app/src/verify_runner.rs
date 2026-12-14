@@ -3,18 +3,18 @@
 //! 1. Responsibility: Runs `VerificationPipeline`, forwards stage progress, and saves reports in SQLite.
 //! 2. Why it exists: Keeps `turn_runner.rs` well under 500 lines and isolates CoV execution cleanly.
 //! 3. Architectural boundaries: Background Tokio turn helper.
-//! 4. Dependencies: `tokio`, `tokio-util`, `dreadnought-{core,memory,storage,ui,verify}`.
+//! 4. Dependencies: `tokio`, `tokio-util`, `companion-{core,memory,storage,ui,verify}`.
 //! 5. Relationships: Invoked by `crates/app/src/turn_runner.rs` when `verify_enabled` is true.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use dreadnought_core::{ConversationId, MessageId, MessageStatus, PersonaId};
-use dreadnought_engine::ChatPromptMessage;
-use dreadnought_memory::EngramMemoryService;
-use dreadnought_storage::{ChatRepository, VerifyRepository};
-use dreadnought_ui::UiEvent;
-use dreadnought_verify::{VerificationPipeline, VerifyError, VerifyTurnRequest};
+use companion_core::{ConversationId, MessageId, MessageStatus, PersonaId};
+use companion_engine::ChatPromptMessage;
+use companion_memory::EngramMemoryService;
+use companion_storage::{ChatRepository, VerifyRepository};
+use companion_ui::UiEvent;
+use companion_verify::{VerificationPipeline, VerifyError, VerifyTurnRequest};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -32,7 +32,7 @@ pub(crate) struct VerifyTurnArgs {
     pub message_id: MessageId,
     pub model_id: Option<String>,
     pub prompt_messages: Vec<ChatPromptMessage>,
-    pub recent_history: Vec<dreadnought_core::MessageRecord>,
+    pub recent_history: Vec<companion_core::MessageRecord>,
     pub cancel: CancellationToken,
 }
 

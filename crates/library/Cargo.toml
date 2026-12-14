@@ -1,5 +1,5 @@
 [package]
-name = "dreadnought-library"
+name = "companion-library"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -7,10 +7,10 @@ rust-version.workspace = true
 
 [dependencies]
 chrono = { workspace = true }
-dreadnought-core = { workspace = true }
-dreadnought-memory = { workspace = true }
-dreadnought-progress = { workspace = true }
-dreadnought-storage = { workspace = true }
+companion-core = { workspace = true }
+companion-memory = { workspace = true }
+companion-progress = { workspace = true }
+companion-storage = { workspace = true }
 hex = { workspace = true }
 jamjet-engram = { workspace = true }
 lopdf = { workspace = true }

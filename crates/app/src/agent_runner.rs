@@ -3,26 +3,26 @@
 //! 1. Responsibility: Drives `AgentExecutionService::run_turn`, streams `ToolExecutionUpdated`, and persists results.
 //! 2. Why it exists: Keeps `turn_runner.rs` under the 500-line ceiling and isolates agent orchestration.
 //! 3. Architectural boundaries: Background Tokio worker; never blocks GPUI render thread.
-//! 4. Dependencies: `tokio`, `tokio-util`, `dreadnought-{core,agents,calendar,context,engine,library,memory,storage,ui}`.
+//! 4. Dependencies: `tokio`, `tokio-util`, `companion-{core,agents,calendar,context,engine,library,memory,storage,ui}`.
 //! 5. Relationships: Dispatched from `crates/app/src/turn_runner.rs` when `tools_enabled` is ON.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use dreadnought_agents::{
+use companion_agents::{
     AgentDefinition, AgentError, AgentExecutionService, AgentServices, to_rig_history,
 };
-use dreadnought_beacons::BeaconService;
-use dreadnought_calendar::CalendarService;
-use dreadnought_context::{ClassificationDecision, disambiguate_with_dreadnought};
-use dreadnought_core::{
+use companion_beacons::BeaconService;
+use companion_calendar::CalendarService;
+use companion_context::{ClassificationDecision, disambiguate_with_dreadnought};
+use companion_core::{
     ConversationId, MessageId, MessageRecord, MessageStatus, PersonaId, ToolExecutionRecord,
 };
-use dreadnought_engine::DreadnoughtClient;
-use dreadnought_library::LibraryService;
-use dreadnought_memory::EngramMemoryService;
-use dreadnought_storage::{ChatRepository, ToolRepository};
-use dreadnought_ui::UiEvent;
+use companion_engine::DreadnoughtClient;
+use companion_library::LibraryService;
+use companion_memory::EngramMemoryService;
+use companion_storage::{ChatRepository, ToolRepository};
+use companion_ui::UiEvent;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 

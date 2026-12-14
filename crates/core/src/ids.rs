@@ -1,4 +1,4 @@
-//! Typed identifier newtypes shared across `dreadnought-chat`.
+//! Typed identifier newtypes shared across `companion`.
 //!
 //! 1. Responsibility: Defines strongly typed UUID wrappers for every domain entity.
 //! 2. Why it exists: Prevents accidental mixing of IDs across personas, conversations, tasks, and beacons.

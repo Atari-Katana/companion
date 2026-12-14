@@ -2,12 +2,12 @@
 
 use std::fs;
 
+use companion_core::{EventBus, PersonaId};
+use companion_library::{LibraryService, chunk_document_text};
+use companion_memory::EngramMemoryService;
+use companion_progress::ProgressService;
+use companion_storage::Database;
 use criterion::{Criterion, black_box, criterion_group, criterion_main};
-use dreadnought_core::{EventBus, PersonaId};
-use dreadnought_library::{LibraryService, chunk_document_text};
-use dreadnought_memory::EngramMemoryService;
-use dreadnought_progress::ProgressService;
-use dreadnought_storage::Database;
 use tempfile::tempdir;
 
 fn bench_library(c: &mut Criterion) {

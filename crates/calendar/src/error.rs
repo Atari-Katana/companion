@@ -3,7 +3,7 @@
 //! 1. Responsibility: Defines `CalendarError` for timezone, RRULE, DAG cycle, and SQLite errors.
 //! 2. Why it exists: Keeps scheduling and sync errors strongly typed for UI and Rig agents.
 //! 3. Architectural boundaries: Service crate error type.
-//! 4. Dependencies: `thiserror`, `dreadnought-storage`.
+//! 4. Dependencies: `thiserror`, `companion-storage`.
 //! 5. Relationships: Returned by `CalendarService`, `recurrence`, and `sync`.
 
 use thiserror::Error;
@@ -13,7 +13,7 @@ use thiserror::Error;
 pub enum CalendarError {
     /// SQLite repository failure.
     #[error("calendar storage error: {0}")]
-    Storage(#[from] dreadnought_storage::StorageError),
+    Storage(#[from] companion_storage::StorageError),
 
     /// Unrecognized IANA timezone string.
     #[error("invalid IANA timezone '{0}'")]

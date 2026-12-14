@@ -3,10 +3,10 @@
 //! 1. Responsibility: Renders new-file ingestion prompts and full library file status controls.
 //! 2. Why it exists: Gives users Ingest Now / Defer / Decline controls and clear provenance visibility.
 //! 3. Architectural boundaries: Stateless GPUI view builder emitting `UiCommand`s.
-//! 4. Dependencies: `gpui`, `dreadnought-core`, `crate::{theme,typography}`.
+//! 4. Dependencies: `gpui`, `companion-core`, `crate::{theme,typography}`.
 //! 5. Relationships: Mounted in `ChatWorkspaceView` when `new_files` exist or `show_library` is toggled.
 
-use dreadnought_core::{FontRole, LibraryFileId, LibraryFileRecord, LibraryFileStatus};
+use companion_core::{FontRole, LibraryFileId, LibraryFileRecord, LibraryFileStatus};
 use gpui::{Context, Div, SharedString, div, prelude::*};
 
 use crate::theme::{ThemeColors, apply_font_role};
@@ -63,7 +63,7 @@ pub fn render_new_files_banner<V: 'static>(
                             SharedString::from(format!("lib-banner-ingest-{fid}")),
                             "Ingest Now",
                             theme.accent,
-                            theme.bg_code,
+                            theme.text_on_accent,
                             fonts,
                             cx.listener(move |this, _, _, _| ing(this, fid)),
                         ))
@@ -169,7 +169,7 @@ pub fn render_library_panel<V: 'static>(
                     "Ingest"
                 },
                 theme.accent,
-                theme.bg_code,
+                theme.text_on_accent,
                 fonts,
                 cx.listener(move |this, _, _, _| ing_cb(this, fid, is_declined)),
             ));

@@ -3,13 +3,13 @@
 //! 1. Responsibility: Defines `OperationKind`, `OperationProgress`, `OperationRecord`, and `ProgressSnapshot`.
 //! 2. Why it exists: Separates reactive progress telemetry from UI widget implementations.
 //! 3. Architectural boundaries: Pure snapshot structures.
-//! 4. Dependencies: `chrono`, `dreadnought-core`, `std::time::Instant`.
+//! 4. Dependencies: `chrono`, `companion-core`, `std::time::Instant`.
 //! 5. Relationships: Emitted by `ProgressService` and rendered by `crates/ui`.
 
 use std::time::Instant;
 
 use chrono::{DateTime, Utc};
-use dreadnought_core::OperationId;
+use companion_core::OperationId;
 
 /// Category of a tracked long-running operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

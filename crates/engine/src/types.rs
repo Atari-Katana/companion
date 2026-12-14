@@ -2,11 +2,11 @@
 //!
 //! 1. Responsibility: Defines `ChatRequest`, `ChatCompletion`, `ModelInfo`, `EngineHealthReport`, and `StreamEvent`.
 //! 2. Why it exists: Gives callers a typed contract insulated from raw JSON payloads.
-//! 3. Architectural boundaries: Transport layer types; references only `dreadnought-core` health enum.
-//! 4. Dependencies: `serde`, `dreadnought-core`.
+//! 3. Architectural boundaries: Transport layer types; references only `companion-core` health enum.
+//! 4. Dependencies: `serde`, `companion-core`.
 //! 5. Relationships: Produced and consumed by `DreadnoughtClient`.
 
-use dreadnought_core::EngineHealthState;
+use companion_core::EngineHealthState;
 use serde::{Deserialize, Serialize};
 
 /// Single message sent in a `/v1/chat/completions` request.

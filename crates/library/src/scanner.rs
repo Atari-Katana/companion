@@ -3,7 +3,7 @@
 //! 1. Responsibility: Walks `~/library` reading only OS metadata, hashing only after size/mtime stabilize.
 //! 2. Why it exists: Prevents wasted SHA-256 hashing of unstable downloads and strictly honors `Declined` files.
 //! 3. Architectural boundaries: Internal filesystem scanner coordinated by `LibraryService`.
-//! 4. Dependencies: `sha2`, `hex`, `chrono`, `dreadnought-{core,storage}`.
+//! 4. Dependencies: `sha2`, `hex`, `chrono`, `companion-{core,storage}`.
 //! 5. Relationships: Called on 10s heartbeat cadence by `LibraryScanSubscriber`.
 
 use std::collections::HashMap;
@@ -14,10 +14,8 @@ use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
 use chrono::{DateTime, Utc};
-use dreadnought_core::{
-    DomainEvent, EventBus, LibraryFileId, LibraryFileRecord, LibraryFileStatus,
-};
-use dreadnought_storage::LibraryRepository;
+use companion_core::{DomainEvent, EventBus, LibraryFileId, LibraryFileRecord, LibraryFileStatus};
+use companion_storage::LibraryRepository;
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex as AsyncMutex;
 

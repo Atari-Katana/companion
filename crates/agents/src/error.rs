@@ -2,8 +2,8 @@
 //!
 //! 1. Responsibility: Defines `AgentError` preserving exact causes across Rig, transport, and storage.
 //! 2. Why it exists: Enforces zero swallowed errors during bounded multi-turn tool execution.
-//! 3. Architectural boundaries: Service crate error enum; depends on `rig-agent`, `dreadnought-{engine,storage}`.
-//! 4. Dependencies: `thiserror`, `rig-agent`, `dreadnought-engine`, `dreadnought-storage`.
+//! 3. Architectural boundaries: Service crate error enum; depends on `rig-agent`, `companion-{engine,storage}`.
+//! 4. Dependencies: `thiserror`, `rig-agent`, `companion-engine`, `companion-storage`.
 //! 5. Relationships: Returned by `AgentExecutionService` and surfaced directly in chat error cards.
 
 use thiserror::Error;
@@ -15,13 +15,13 @@ pub enum AgentError {
     #[error("agent prompt failed: {0}")]
     Prompt(#[from] Box<rig_agent::completion::PromptError>),
 
-    /// Transport or model discovery error from [`dreadnought_engine::DreadnoughtClient`].
+    /// Transport or model discovery error from [`companion_engine::DreadnoughtClient`].
     #[error("dreadnought transport failed: {0}")]
-    Engine(#[from] dreadnought_engine::EngineError),
+    Engine(#[from] companion_engine::EngineError),
 
     /// SQLite persistence failure while recording tool provenance.
     #[error("tool persistence failed: {0}")]
-    Storage(#[from] dreadnought_storage::StorageError),
+    Storage(#[from] companion_storage::StorageError),
 
     /// Agent configuration failed validation (e.g., zero turn budget).
     #[error("invalid agent configuration: {0}")]

@@ -3,7 +3,7 @@
 //! 1. Responsibility: Runs health probes, state/emotion flushing, emotion ticking, and memory consolidation.
 //! 2. Why it exists: Keeps periodic background probe and persistence logic modular and <=500 lines.
 //! 3. Architectural boundaries: Application service subscribers registered on `HeartbeatService`.
-//! 4. Dependencies: `async-trait`, `tokio::sync`, `dreadnought-{core,engine,heartbeat,memory,persona,storage,ui}`.
+//! 4. Dependencies: `async-trait`, `tokio::sync`, `companion-{core,engine,heartbeat,memory,persona,storage,ui}`.
 //! 5. Relationships: Registered in `crates/app/src/runtime.rs` during `AppRuntime::start`.
 
 use std::sync::{Arc, Mutex};
@@ -11,16 +11,16 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::Utc;
-use dreadnought_beacons::BeaconService;
-use dreadnought_calendar::CalendarService;
-use dreadnought_core::{ConversationId, DomainEvent, EngineHealthState, EventBus};
-use dreadnought_engine::DreadnoughtClient;
-use dreadnought_heartbeat::{HeartbeatContext, HeartbeatSubscriber, SubscriberError};
-use dreadnought_library::LibraryService;
-use dreadnought_memory::{DreadnoughtLlmAdapter, EngramMemoryService};
-use dreadnought_persona::PersonaManager;
-use dreadnought_storage::ChatRepository;
-use dreadnought_ui::UiEvent;
+use companion_beacons::BeaconService;
+use companion_calendar::CalendarService;
+use companion_core::{ConversationId, DomainEvent, EngineHealthState, EventBus};
+use companion_engine::DreadnoughtClient;
+use companion_heartbeat::{HeartbeatContext, HeartbeatSubscriber, SubscriberError};
+use companion_library::LibraryService;
+use companion_memory::{DreadnoughtLlmAdapter, EngramMemoryService};
+use companion_persona::PersonaManager;
+use companion_storage::ChatRepository;
+use companion_ui::UiEvent;
 use engram::LlmClient;
 use tokio::sync::mpsc;
 

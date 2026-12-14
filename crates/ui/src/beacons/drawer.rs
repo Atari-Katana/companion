@@ -3,11 +3,11 @@
 //! 1. Responsibility: Renders filter tabs, salience-ranked Beacon cards, and quick lifecycle actions.
 //! 2. Why it exists: Enables rapid triage of background alerts cleanly without losing chat context.
 //! 3. Architectural boundaries: Stateless GPUI view component emitting actions via callbacks.
-//! 4. Dependencies: `chrono`, `gpui`, `dreadnought-core`, `crate::{beacons,theme,typography}`.
-//! 5. Relationships: Rendered inside `crates/ui/src/chat/panels.rs`.
+//! 4. Dependencies: `chrono`, `gpui`, `companion-core`, `crate::{beacons,theme,typography}`.
+//! 5. Relationships: Rendered inside `crates/ui/src/layout/inspector.rs`.
 
 use chrono::{Duration, Local, NaiveTime, TimeZone, Utc};
-use dreadnought_core::{Beacon, BeaconId, BeaconSeverity, BeaconState, FontRole, SourceRef};
+use companion_core::{Beacon, BeaconId, BeaconSeverity, BeaconState, FontRole, SourceRef};
 use gpui::{Context, Div, SharedString, div, prelude::*};
 
 use crate::beacons::severity_color;
@@ -130,7 +130,7 @@ pub fn render_beacon_drawer<V: 'static>(
             .rounded_sm()
             .bg(if active { theme.accent } else { theme.bg_card })
             .text_color(if active {
-                theme.bg_code
+                theme.text_on_accent
             } else {
                 theme.text_primary
             })
@@ -193,7 +193,7 @@ pub fn render_beacon_drawer<V: 'static>(
                             theme.bg_card
                         })
                         .text_color(if props.focus_mode {
-                            theme.bg_code
+                            theme.text_on_accent
                         } else {
                             theme.text_primary
                         })
@@ -222,7 +222,7 @@ pub fn render_beacon_drawer<V: 'static>(
                             theme.bg_card
                         })
                         .text_color(if props.show_settings {
-                            theme.bg_code
+                            theme.text_on_accent
                         } else {
                             theme.text_primary
                         })
@@ -235,13 +235,7 @@ pub fn render_beacon_drawer<V: 'static>(
                 ),
         );
 
-    let mut list = div()
-        .id("beacon-cards-scroll")
-        .flex()
-        .flex_col()
-        .gap_2()
-        .max_h(gpui::px(240.0))
-        .overflow_y_scroll();
+    let mut list = div().id("beacon-cards-scroll").flex().flex_col().gap_2();
 
     if filtered.is_empty() {
         list = list.child(

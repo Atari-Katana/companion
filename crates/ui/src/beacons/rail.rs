@@ -1,12 +1,12 @@
-//! Persistent low-noise Beacon Rail indicator pill rendered inside the top chrome bar.
+//! Persistent low-noise Beacon Rail indicator pill rendered inside the bottom telemetry strip.
 //!
 //! 1. Responsibility: Shows active beacon count, max severity color/badge, Focus Mode tag, and Drawer toggle.
 //! 2. Why it exists: Gives constant ambient situational awareness without modal interruption.
 //! 3. Architectural boundaries: Stateless GPUI helper; triggers callback on click.
-//! 4. Dependencies: `gpui`, `dreadnought-core`, `crate::{theme,typography}`.
-//! 5. Relationships: Rendered inside `crates/ui/src/chat/chrome.rs::render_header`.
+//! 4. Dependencies: `gpui`, `companion-core`, `crate::{theme,typography}`.
+//! 5. Relationships: Rendered inside `crates/ui/src/layout/status_footer.rs::render_status_footer`.
 
-use dreadnought_core::{BeaconSeverity, FontRole};
+use companion_core::{BeaconSeverity, FontRole};
 use gpui::{Context, Stateful, div, prelude::*};
 
 use crate::beacons::severity_color;
@@ -33,7 +33,7 @@ pub struct BeaconRailProps<'a> {
     pub theme: &'a ThemeColors,
 }
 
-/// Renders the Beacon Rail toggle pill for the top chrome bar (`Ctrl+Shift+B`).
+/// Renders the Beacon Rail toggle pill for the bottom telemetry strip (`Ctrl+Shift+B`).
 pub fn render_beacon_rail<V: 'static>(
     props: BeaconRailProps<'_>,
     cx: &mut Context<V>,
@@ -76,7 +76,7 @@ pub fn render_beacon_rail<V: 'static>(
         })
         .cursor_pointer()
         .text_color(if props.drawer_open {
-            theme.bg_code
+            theme.text_on_accent
         } else {
             theme.text_primary
         })

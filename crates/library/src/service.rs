@@ -3,17 +3,17 @@
 //! 1. Responsibility: Exposes async commands and search queries over indexed library files.
 //! 2. Why it exists: Centralizes `LibraryScanner`, `LibraryIngestor`, and `LibraryRepository` ownership.
 //! 3. Architectural boundaries: Service layer; injected into `crates/app` and `crates/agents`.
-//! 4. Dependencies: `tokio`, `chrono`, `dreadnought-{core,memory,progress,storage}`.
+//! 4. Dependencies: `tokio`, `chrono`, `companion-{core,memory,progress,storage}`.
 //! 5. Relationships: Triggered by heartbeat, UI actions, and Rig agent tools.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use chrono::Utc;
-use dreadnought_core::{EventBus, LibraryFileId, LibraryFileRecord, LibraryFileStatus, PersonaId};
-use dreadnought_memory::EngramMemoryService;
-use dreadnought_progress::ProgressService;
-use dreadnought_storage::{Database, LibraryRepository};
+use companion_core::{EventBus, LibraryFileId, LibraryFileRecord, LibraryFileStatus, PersonaId};
+use companion_memory::EngramMemoryService;
+use companion_progress::ProgressService;
+use companion_storage::{Database, LibraryRepository};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::error::LibraryError;

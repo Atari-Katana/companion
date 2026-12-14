@@ -3,12 +3,12 @@
 //! 1. Responsibility: Exposes the 5 Attention Beacon tools strictly scoped to the active `PersonaId` (plus `Global`).
 //! 2. Why it exists: Allows agents to inspect and act on operational/persona alerts cleanly via `BeaconService`.
 //! 3. Architectural boundaries: Service tool adapters over `BeaconService`.
-//! 4. Dependencies: `rig-core`, `schemars`, `serde`, `chrono`, `dreadnought-{core,beacons}`.
+//! 4. Dependencies: `rig-core`, `schemars`, `serde`, `chrono`, `companion-{core,beacons}`.
 //! 5. Relationships: Registered by `crates/agents/src/runner.rs`.
 
 use chrono::{Duration, Utc};
-use dreadnought_beacons::{BeaconService, TransitionAction};
-use dreadnought_core::{BeaconId, BeaconScope, BeaconSeverity, BeaconState, PersonaId};
+use companion_beacons::{BeaconService, TransitionAction};
+use companion_core::{BeaconId, BeaconScope, BeaconSeverity, BeaconState, PersonaId};
 use rig_core::tool::{Tool, ToolContext, ToolExecutionError, args_schema};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

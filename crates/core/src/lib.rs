@@ -6,7 +6,7 @@
 //! 2. Why it exists: Eliminates circular dependencies and keeps domain schemas pure.
 //! 3. Architectural boundaries: Domain Core layer; zero dependencies on GPUI, SQLite, or HTTP clients.
 //! 4. Dependencies: `uuid`, `chrono`, `serde`, `toml`, `thiserror`, `tokio::sync::broadcast`, `dirs`.
-//! 5. Relationships: Imported by every other crate in the `dreadnought-chat` workspace.
+//! 5. Relationships: Imported by every other crate in the `companion` workspace.
 
 pub mod beacon_rules;
 pub mod beacons;

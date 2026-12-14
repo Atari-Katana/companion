@@ -3,18 +3,17 @@
 //! 1. Responsibility: Runs Drafting -> Question Planning -> Blind Evidence QA -> Cross-Check -> Revision.
 //! 2. Why it exists: Ensures independent verification without confirmation bias from the initial draft.
 //! 3. Architectural boundaries: Service orchestration over `DreadnoughtClient` and `EngramMemoryService`.
-//! 4. Dependencies: `dreadnought-{core,engine,memory}`, `serde`, `serde_json`, `tokio`, `tokio-util`.
+//! 4. Dependencies: `companion-{core,engine,memory}`, `serde`, `serde_json`, `tokio`, `tokio-util`.
 //! 5. Relationships: Invoked by `crates/app` when per-turn verification is enabled.
 
 use chrono::Utc;
-use dreadnought_core::{
+use companion_core::{
     DiscrepancySeverity, DomainEvent, EventBus, MessageId, MessageRecord, PersonaId,
     VerificationDiscrepancy, VerificationQa, VerificationReport, VerifyConfig, VerifyStage,
 };
-use dreadnought_engine::{ChatPromptMessage, ChatRequest, DreadnoughtClient};
-use dreadnought_memory::EngramMemoryService;
+use companion_engine::{ChatPromptMessage, ChatRequest, DreadnoughtClient};
+use companion_memory::EngramMemoryService;
 use serde::Deserialize;
-use serde_json::json;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -414,11 +413,11 @@ impl VerificationPipeline {
         cancel: &CancellationToken,
     ) -> Result<String, VerifyError> {
         check_cancel(cancel)?;
+        let _ = json_mode;
         let req = ChatRequest {
             model: model_id,
             temperature: Some(0.1),
             max_completion_tokens: Some(self.config.max_tokens_per_step.max(128)),
-            response_format: json_mode.then(|| json!({ "type": "json_object" })),
             ..ChatRequest::new(messages)
         };
         let fut = self.client.chat_complete(req);

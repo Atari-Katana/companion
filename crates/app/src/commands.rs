@@ -3,25 +3,25 @@
 //! 1. Responsibility: Dispatches `UiCommand`s onto `PersonaManager`, `LibraryService`, `VerifyRepository`, and `turn_runner`.
 //! 2. Why it exists: Keeps `turn_runner.rs` and `runtime.rs` cleanly decomposed below 500 lines.
 //! 3. Architectural boundaries: Background Tokio worker logic; never touches GPUI threads.
-//! 4. Dependencies: `tokio`, `dreadnought-{core,context,engine,library,memory,persona,progress,storage,ui,verify}`.
+//! 4. Dependencies: `tokio`, `companion-{core,context,engine,library,memory,persona,progress,storage,ui,verify}`.
 //! 5. Relationships: Invoked from `crates/app/src/runtime.rs` command loop.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use dreadnought_beacons::BeaconService;
-use dreadnought_calendar::CalendarService;
-use dreadnought_context::{ContextAssembler, PersistenceClassifier};
-use dreadnought_core::{ConversationId, VoiceMetadata};
-use dreadnought_engine::DreadnoughtClient;
-use dreadnought_library::LibraryService;
-use dreadnought_memory::EngramMemoryService;
-use dreadnought_persona::{PersonaCreateParams, PersonaManager};
-use dreadnought_progress::ProgressService;
-use dreadnought_storage::{ChatRepository, ToolRepository, VerifyRepository};
-use dreadnought_ui::{UiCommand, UiEvent};
-use dreadnought_verify::VerificationPipeline;
+use companion_beacons::BeaconService;
+use companion_calendar::CalendarService;
+use companion_context::{ContextAssembler, PersistenceClassifier};
+use companion_core::{ConversationId, VoiceMetadata};
+use companion_engine::DreadnoughtClient;
+use companion_library::LibraryService;
+use companion_memory::EngramMemoryService;
+use companion_persona::{PersonaCreateParams, PersonaManager};
+use companion_progress::ProgressService;
+use companion_storage::{ChatRepository, ToolRepository, VerifyRepository};
+use companion_ui::{UiCommand, UiEvent};
+use companion_verify::VerificationPipeline;
 use tokio::sync::mpsc;
 
 use crate::commands_beacons::emit_beacons_state;
@@ -289,7 +289,7 @@ async fn handle_select_conversation(conversation_id: ConversationId, ctx: &Comma
     }
 }
 
-async fn handle_switch_persona(persona_id: dreadnought_core::PersonaId, ctx: &CommandContext) {
+async fn handle_switch_persona(persona_id: companion_core::PersonaId, ctx: &CommandContext) {
     if let Ok(mut map) = ctx.active_streams.lock() {
         for (_, stream) in map.drain() {
             stream.cancel.cancel();
@@ -319,7 +319,7 @@ async fn handle_switch_persona(persona_id: dreadnought_core::PersonaId, ctx: &Co
     }
 }
 
-async fn handle_delete_persona(persona_id: dreadnought_core::PersonaId, ctx: &CommandContext) {
+async fn handle_delete_persona(persona_id: companion_core::PersonaId, ctx: &CommandContext) {
     match ctx.persona_mgr.delete_persona(persona_id).await {
         Ok(snap) => {
             let cid = snap.active_conversation;

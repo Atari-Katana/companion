@@ -1,5 +1,5 @@
 [package]
-name = "dreadnought-agents"
+name = "companion-agents"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -8,13 +8,13 @@ rust-version.workspace = true
 [dependencies]
 bytes = "1"
 chrono = { workspace = true }
-dreadnought-beacons = { workspace = true }
-dreadnought-calendar = { workspace = true }
-dreadnought-core = { workspace = true }
-dreadnought-engine = { workspace = true }
-dreadnought-library = { workspace = true }
-dreadnought-memory = { workspace = true }
-dreadnought-storage = { workspace = true }
+companion-beacons = { workspace = true }
+companion-calendar = { workspace = true }
+companion-core = { workspace = true }
+companion-engine = { workspace = true }
+companion-library = { workspace = true }
+companion-memory = { workspace = true }
+companion-storage = { workspace = true }
 futures = { workspace = true }
 http = { workspace = true }
 jamjet-engram = { workspace = true }
@@ -33,7 +33,7 @@ uuid = { workspace = true }
 [dev-dependencies]
 axum = { workspace = true }
 criterion = { workspace = true }
-dreadnought-progress = { workspace = true }
+companion-progress = { workspace = true }
 tempfile = { workspace = true }
 
 [[bench]]

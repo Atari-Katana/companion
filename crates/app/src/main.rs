@@ -1,18 +1,18 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
-//! Binary entry point for `dreadnought-chat`.
+//! Binary entry point for `Companion`.
 //!
 //! 1. Responsibility: Parses CLI options, initializes structured logging and config, and launches GPUI.
 //! 2. Why it exists: Provides a single deterministic startup sequence for interactive and smoke modes.
 //! 3. Architectural boundaries: Binary entrypoint (`crates/app`).
-//! 4. Dependencies: `tracing-subscriber`, `dreadnought-core`, `dreadnought-chat` lib.
+//! 4. Dependencies: `tracing-subscriber`, `companion-core`, `companion` lib.
 //! 5. Relationships: Calls `AppRuntime::start` and `gui::run_desktop`.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use dreadnought_chat::{AppRuntime, gui};
-use dreadnought_core::AppConfig;
+use companion::{AppRuntime, gui};
+use companion_core::AppConfig;
 use tracing_subscriber::EnvFilter;
 
 struct CliArgs {
@@ -44,9 +44,7 @@ fn parse_args() -> Result<CliArgs, String> {
             }
             "--smoke-headless" => parsed.smoke_headless = true,
             "--help" | "-h" => {
-                println!(
-                    "dreadnought-chat [--config PATH] [--dreadnought-url URL] [--smoke-headless]"
-                );
+                println!("companion [--config PATH] [--dreadnought-url URL] [--smoke-headless]");
                 std::process::exit(0);
             }
             other => return Err(format!("unknown flag '{other}'")),

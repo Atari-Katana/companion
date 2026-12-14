@@ -3,11 +3,11 @@
 //! 1. Responsibility: Scores beacons in `[0.0, 1.0]` using severity, deadlines/decay, dismiss affinity, and PAD mood.
 //! 2. Why it exists: Ranks drawer cards and context-injected beacons consistently without opaque LLM guessing.
 //! 3. Architectural boundaries: Pure stateless math function; zero SQLite or UI coupling.
-//! 4. Dependencies: `chrono`, `dreadnought-core`.
+//! 4. Dependencies: `chrono`, `companion-core`.
 //! 5. Relationships: Called during creation, dedup updates, and periodic heartbeat evaluation in `engine.rs`.
 
 use chrono::{DateTime, Utc};
-use dreadnought_core::{BeaconKind, BeaconScope, BeaconSeverity, SalienceScore};
+use companion_core::{BeaconKind, BeaconScope, BeaconSeverity, SalienceScore};
 
 /// Inputs supplied to [`compute_salience`].
 #[derive(Debug, Clone)]

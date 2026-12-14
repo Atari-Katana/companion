@@ -1,5 +1,5 @@
 [package]
-name = "dreadnought-emotion"
+name = "companion-emotion"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -7,7 +7,7 @@ rust-version.workspace = true
 
 [dependencies]
 atrium-emotion = { workspace = true }
-dreadnought-core = { workspace = true }
+companion-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

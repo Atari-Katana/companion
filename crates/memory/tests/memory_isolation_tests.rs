@@ -1,8 +1,8 @@
 //! Integration tests verifying strict persona isolation, persistence, and consolidation in `EngramMemoryService`.
 
-use dreadnought_core::{EventBus, PersonaId};
-use dreadnought_memory::EngramMemoryService;
-use dreadnought_storage::Database;
+use companion_core::{EventBus, PersonaId};
+use companion_memory::EngramMemoryService;
+use companion_storage::Database;
 use engram::MemoryTier;
 
 #[tokio::test]

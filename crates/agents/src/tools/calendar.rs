@@ -3,11 +3,11 @@
 //! 1. Responsibility: Provides listing and creation tools for calendar events and recurring routines.
 //! 2. Why it exists: Keeps calendar/routine tools focused and well within the 500-line ceiling.
 //! 3. Architectural boundaries: Service tool adapters over `CalendarService`.
-//! 4. Dependencies: `rig-core`, `schemars`, `serde`, `chrono`, `dreadnought-calendar`.
+//! 4. Dependencies: `rig-core`, `schemars`, `serde`, `chrono`, `companion-calendar`.
 //! 5. Relationships: Registered alongside `tools::tasks` by `crates/agents/src/runner.rs`.
 
 use chrono::{DateTime, Duration, Utc};
-use dreadnought_calendar::{CalendarService, CreateEventParams};
+use companion_calendar::{CalendarService, CreateEventParams};
 use rig_core::tool::{Tool, ToolContext, ToolExecutionError, args_schema};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

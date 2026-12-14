@@ -3,7 +3,7 @@
 //! 1. Responsibility: Dispatches turns through `ContextAssembler`, `PersistenceClassifier`, streaming, or CoV.
 //! 2. Why it exists: Separates conversational turn execution cleanly from command routing.
 //! 3. Architectural boundaries: Background Tokio worker functions; never touches GPUI.
-//! 4. Dependencies: `tokio`, `tokio-util`, `chrono`, `tracing`, `dreadnought-*`.
+//! 4. Dependencies: `tokio`, `tokio-util`, `chrono`, `tracing`, `companion-*`.
 //! 5. Relationships: Invoked from `crates/app/src/commands.rs` and delegates CoV to `verify_runner.rs`.
 
 use std::collections::HashMap;
@@ -11,16 +11,16 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
-use dreadnought_context::{ContextInputs, disambiguate_with_dreadnought};
-use dreadnought_core::{
+use companion_context::{ContextInputs, disambiguate_with_dreadnought};
+use companion_core::{
     ConversationId, EngineHealthState, MessageId, MessageRecord, MessageRole, MessageStatus,
     PersonaId,
 };
-use dreadnought_engine::{ChatRequest, DreadnoughtClient, StreamEvent};
-use dreadnought_memory::EngramMemoryService;
-use dreadnought_progress::{OperationKind, ProgressService};
-use dreadnought_storage::ChatRepository;
-use dreadnought_ui::UiEvent;
+use companion_engine::{ChatRequest, DreadnoughtClient, StreamEvent};
+use companion_memory::EngramMemoryService;
+use companion_progress::{OperationKind, ProgressService};
+use companion_storage::ChatRepository;
+use companion_ui::UiEvent;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -254,7 +254,7 @@ struct TurnRunArgs {
     conversation_id: ConversationId,
     message_id: MessageId,
     user_text: String,
-    initial_class: dreadnought_context::ClassificationDecision,
+    initial_class: companion_context::ClassificationDecision,
     model_pref: Option<String>,
     req: ChatRequest,
     cancel: CancellationToken,
@@ -264,7 +264,7 @@ async fn run_streaming_turn(args: TurnRunArgs) {
     let mut rx = match args.client.chat_stream(args.req, args.cancel).await {
         Ok(rx) => rx,
         Err(err) => {
-            let status = if matches!(err, dreadnought_engine::EngineError::Cancelled) {
+            let status = if matches!(err, companion_engine::EngineError::Cancelled) {
                 MessageStatus::Cancelled
             } else {
                 MessageStatus::Error

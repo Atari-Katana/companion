@@ -3,11 +3,11 @@
 //! 1. Responsibility: Provides `task_list`, `task_create`, and `task_set_status` Rig tool adapters.
 //! 2. Why it exists: Keeps task CRUD tools cleanly separated from `calendar.rs` below 500 lines.
 //! 3. Architectural boundaries: Service tool adapters over `CalendarService`.
-//! 4. Dependencies: `rig-core`, `schemars`, `serde`, `dreadnought-{core,calendar}`.
+//! 4. Dependencies: `rig-core`, `schemars`, `serde`, `companion-{core,calendar}`.
 //! 5. Relationships: Registered by `crates/agents/src/runner.rs`.
 
-use dreadnought_calendar::{CalendarService, CreateTaskParams};
-use dreadnought_core::{SyncOrigin, TaskId, TaskPriority, TaskStatus};
+use companion_calendar::{CalendarService, CreateTaskParams};
+use companion_core::{SyncOrigin, TaskId, TaskPriority, TaskStatus};
 use rig_core::tool::{Tool, ToolContext, ToolExecutionError, args_schema};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

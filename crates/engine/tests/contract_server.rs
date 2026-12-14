@@ -12,8 +12,8 @@ use axum::response::sse::{Event, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use dreadnought_core::{EngineConfig, EngineHealthState};
-use dreadnought_engine::{
+use companion_core::{EngineConfig, EngineHealthState};
+use companion_engine::{
     ChatPromptMessage, ChatRequest, DreadnoughtClient, EngineError, StreamEvent,
 };
 use futures::StreamExt;

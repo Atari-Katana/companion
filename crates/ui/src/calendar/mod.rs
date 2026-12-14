@@ -3,13 +3,13 @@
 //! 1. Responsibility: Renders Day/Week/Agenda/Tasks/Routines views and emits CRUD commands.
 //! 2. Why it exists: Gives users interactive scheduling, subtask/dependency inspection, and sync controls.
 //! 3. Architectural boundaries: Stateless GPUI panel builder emitting `UiCommand`s.
-//! 4. Dependencies: `gpui`, `chrono`, `dreadnought-core`, `crate::{theme,typography}`.
-//! 5. Relationships: Mounted in `crates/ui/src/chat/panels.rs` when `show_calendar` is enabled.
+//! 4. Dependencies: `gpui`, `chrono`, `companion-core`, `crate::{theme,typography}`.
+//! 5. Relationships: Mounted in `crates/ui/src/layout/inspector.rs` when `InspectorPane::Schedule` is active.
 
 pub mod editors;
 pub mod views;
 
-use dreadnought_core::{
+use companion_core::{
     CalendarEvent, EventId, EventStatus, FontRole, RoutineRecord, RoutineTargetKind, TaskId,
     TaskPriority, TaskRecord, TaskStatus,
 };
@@ -146,7 +146,7 @@ pub fn render_calendar_panel<V: 'static>(
                 .cursor_pointer()
                 .bg(if active { theme.accent } else { theme.bg_card })
                 .text_color(if active {
-                    theme.bg_code
+                    theme.text_on_accent
                 } else {
                     theme.text_primary
                 })

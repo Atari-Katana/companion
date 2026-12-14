@@ -3,11 +3,11 @@
 //! 1. Responsibility: Stores metadata, stability hashes, deferrals, permanent declines, and ingestion provenance.
 //! 2. Why it exists: Guarantees declined files stay declined across restarts and avoids duplicate ingestion.
 //! 3. Architectural boundaries: Infrastructure repository; only SQLite persistence logic.
-//! 4. Dependencies: `sqlx`, `chrono`, `dreadnought-core`, `crate::{error,pool}`.
+//! 4. Dependencies: `sqlx`, `chrono`, `companion-core`, `crate::{error,pool}`.
 //! 5. Relationships: Called by `crates/library` scanner/ingestor and `crates/app`.
 
 use chrono::{DateTime, Utc};
-use dreadnought_core::{LibraryFileId, LibraryFileRecord, LibraryFileStatus};
+use companion_core::{LibraryFileId, LibraryFileRecord, LibraryFileStatus};
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 

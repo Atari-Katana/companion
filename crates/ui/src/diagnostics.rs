@@ -3,11 +3,11 @@
 //! 1. Responsibility: Renders live heartbeat subscriber metrics, 5-role font resolution, and GPU info.
 //! 2. Why it exists: Gives users and engineers immediate observability into background health.
 //! 3. Architectural boundaries: Stateless panel builder invoked from `ChatWorkspaceView`.
-//! 4. Dependencies: `gpui`, `dreadnought-{core,heartbeat}`, `crate::{theme,typography}`.
+//! 4. Dependencies: `gpui`, `companion-{core,heartbeat}`, `crate::{theme,typography}`.
 //! 5. Relationships: Toggled in `crates/ui/src/chat/view.rs`.
 
-use dreadnought_core::FontRole;
-use dreadnought_heartbeat::HeartbeatDiagnostics;
+use companion_core::FontRole;
+use companion_heartbeat::HeartbeatDiagnostics;
 use gpui::{Context, Div, GpuSpecs, div, prelude::*};
 
 use crate::theme::{ThemeColors, apply_font_role};

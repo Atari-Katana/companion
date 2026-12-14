@@ -4,7 +4,7 @@
 //!
 //! 1. Responsibility: Manages the SQLite connection pool, pragmas, integrity checks, and repositories.
 //! 2. Why it exists: Isolates SQLite driver details (`sqlx`) from domain and UI crates.
-//! 3. Architectural boundaries: Infrastructure layer; depends only on `dreadnought-core` and `sqlx`.
+//! 3. Architectural boundaries: Infrastructure layer; depends only on `companion-core` and `sqlx`.
 //! 4. Dependencies: `sqlx`, `tokio`, `chrono`, `uuid`, `thiserror`, `tracing`.
 //! 5. Relationships: Consumed by `crates/app` and domain service crates (`memory`, `persona`, `beacons`, etc.).
 

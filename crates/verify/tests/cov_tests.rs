@@ -6,13 +6,13 @@ use std::sync::{Arc, Mutex};
 use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
-use dreadnought_core::{
+use companion_core::{
     DiscrepancySeverity, EngineConfig, EventBus, MessageId, VerifyConfig, VerifyStage,
 };
-use dreadnought_engine::{ChatPromptMessage, DreadnoughtClient};
-use dreadnought_memory::EngramMemoryService;
-use dreadnought_storage::{ChatRepository, Database};
-use dreadnought_verify::{VerificationPipeline, VerifyTurnRequest};
+use companion_engine::{ChatPromptMessage, DreadnoughtClient};
+use companion_memory::EngramMemoryService;
+use companion_storage::{ChatRepository, Database};
+use companion_verify::{VerificationPipeline, VerifyTurnRequest};
 use engram::MemoryTier;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;

@@ -1,10 +1,10 @@
 //! Criterion benchmark for RFC 5545 RRULE expansion and schedule context assembly.
 
 use chrono::{Duration, TimeZone, Utc};
+use companion_calendar::{CalendarService, CreateEventParams, expand_rrule_occurrences};
+use companion_core::EventBus;
+use companion_storage::Database;
 use criterion::{Criterion, black_box, criterion_group, criterion_main};
-use dreadnought_calendar::{CalendarService, CreateEventParams, expand_rrule_occurrences};
-use dreadnought_core::EventBus;
-use dreadnought_storage::Database;
 
 fn bench_calendar(c: &mut Criterion) {
     let start = Utc.with_ymd_and_hms(2026, 1, 1, 9, 0, 0).unwrap();

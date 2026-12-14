@@ -3,12 +3,11 @@
 //! 1. Responsibility: Refines low-confidence `ClassificationDecision`s via shared `DreadnoughtClient`.
 //! 2. Why it exists: Handles ambiguous edge prompts cleanly without running any external classifier model.
 //! 3. Architectural boundaries: Async helper invoked only when `initial.uncertain == true`.
-//! 4. Dependencies: `serde`, `serde_json`, `tracing`, `dreadnought-engine`.
+//! 4. Dependencies: `serde`, `serde_json`, `tracing`, `companion-engine`.
 //! 5. Relationships: Complements `classifier.rs`; never required by Tier-1 deterministic unit tests.
 
-use dreadnought_engine::{ChatPromptMessage, ChatRequest, DreadnoughtClient};
+use companion_engine::{ChatPromptMessage, ChatRequest, DreadnoughtClient};
 use serde::Deserialize;
-use serde_json::json;
 
 use crate::classifier::{ClassificationDecision, PersistenceCategory};
 
@@ -38,7 +37,6 @@ pub async fn disambiguate_with_dreadnought(
         model: model_id,
         temperature: Some(0.0),
         max_completion_tokens: Some(128),
-        response_format: Some(json!({ "type": "json_object" })),
         ..ChatRequest::new(vec![
             ChatPromptMessage {
                 role: "system".to_owned(),
@@ -54,7 +52,12 @@ pub async fn disambiguate_with_dreadnought(
     let Ok(resp) = client.chat_complete(req).await else {
         return initial;
     };
-    let Ok(parsed) = serde_json::from_str::<LlmClassificationJson>(resp.content.trim()) else {
+    let raw = resp.content.trim();
+    let sliced = raw
+        .strip_prefix("```json")
+        .or_else(|| raw.strip_prefix("```"))
+        .map_or(raw, |s| s.trim().strip_suffix("```").unwrap_or(s).trim());
+    let Ok(parsed) = serde_json::from_str::<LlmClassificationJson>(sliced) else {
         tracing::debug!("Tier-2 classifier returned non-JSON; keeping Tier-1 decision");
         return initial;
     };

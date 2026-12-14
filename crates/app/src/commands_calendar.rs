@@ -3,15 +3,15 @@
 //! 1. Responsibility: Dispatches event/task/routine CRUD, completion sync, and catch-up refresh commands.
 //! 2. Why it exists: Keeps `crates/app/src/commands.rs` modular and well under 500 lines.
 //! 3. Architectural boundaries: Background Tokio command handler; never touches GPUI threads.
-//! 4. Dependencies: `chrono`, `dreadnought-{calendar,core,ui}`, `tokio::sync`.
+//! 4. Dependencies: `chrono`, `companion-{calendar,core,ui}`, `tokio::sync`.
 //! 5. Relationships: Delegated from `handle_ui_command` in `crates/app/src/commands.rs`.
 
 use chrono::{DateTime, Utc};
-use dreadnought_calendar::{
+use companion_calendar::{
     CalendarService, CreateEventParams, CreateRoutineParams, CreateTaskParams,
 };
-use dreadnought_core::{SyncOrigin, TaskPriority};
-use dreadnought_ui::{UiCommand, UiEvent};
+use companion_core::{SyncOrigin, TaskPriority};
+use companion_ui::{UiCommand, UiEvent};
 use tokio::sync::mpsc;
 
 use crate::commands::CommandContext;

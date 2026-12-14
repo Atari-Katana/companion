@@ -1,8 +1,8 @@
-# `dreadnought-chat` System Architecture
+# `companion` System Architecture
 
 ## 1. Architectural Principles & Layering
 
-`dreadnought-chat` enforces a strict unidirectional dependency DAG across 16 workspace crates:
+`companion` enforces a strict unidirectional dependency DAG across 16 workspace crates:
 
 `UI (app, ui)` -> `Services / Orchestration (engine, agents, context, verify, memory, persona, library, calendar, beacons, progress, heartbeat)` -> `Infrastructure (storage)` -> `Domain Core (core, emotion)`
 
@@ -16,7 +16,7 @@ Hard invariants across every crate:
 
 ```mermaid
 flowchart TD
-    app["crates/app (dreadnought-chat: bootstrap, composition root)"] --> ui["crates/ui (GPUI views, theme, fonts, beacons UI)"]
+    app["crates/app (companion: bootstrap, composition root)"] --> ui["crates/ui (GPUI views, theme, fonts, beacons UI)"]
     app --> engine["crates/engine (Dreadnought HTTP/SSE, streaming)"]
     app --> storage["crates/storage (SQLite WAL pool, 5 migrations, repos)"]
     app --> heartbeat["crates/heartbeat (1s Tokio scheduler, diagnostics)"]

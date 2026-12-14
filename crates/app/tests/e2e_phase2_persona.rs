@@ -9,9 +9,9 @@ use axum::extract::State;
 use axum::response::sse::{Event, Sse};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use dreadnought_chat::AppRuntime;
-use dreadnought_core::{AppConfig, EngineHealthState, PersonaId};
-use dreadnought_ui::{UiCommand, UiEvent};
+use companion::AppRuntime;
+use companion_core::{AppConfig, EngineHealthState, PersonaId};
+use companion_ui::{UiCommand, UiEvent};
 use engram::MemoryTier;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -74,10 +74,10 @@ use axum::response::IntoResponse;
 
 async fn recv_until_persona(
     rx: &mut tokio::sync::mpsc::Receiver<UiEvent>,
-    predicate: impl Fn(&[dreadnought_core::PersonaRecord], &dreadnought_core::PersonaRecord) -> bool,
+    predicate: impl Fn(&[companion_core::PersonaRecord], &companion_core::PersonaRecord) -> bool,
 ) -> (
-    Vec<dreadnought_core::PersonaRecord>,
-    dreadnought_core::PersonaRecord,
+    Vec<companion_core::PersonaRecord>,
+    companion_core::PersonaRecord,
 ) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while tokio::time::Instant::now() < deadline {
@@ -98,7 +98,7 @@ async fn recv_until_persona(
 async fn send_turn_and_wait(
     cmd_tx: &tokio::sync::mpsc::Sender<UiCommand>,
     rx: &mut tokio::sync::mpsc::Receiver<UiEvent>,
-    cid: dreadnought_core::ConversationId,
+    cid: companion_core::ConversationId,
     text: &str,
 ) {
     cmd_tx

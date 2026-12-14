@@ -3,12 +3,12 @@
 //! 1. Responsibility: Resolves `GeneralUi`, `ChatBody`, `Headings`, `Monospace`, and `CodeBlocks` styles.
 //! 2. Why it exists: Keeps typography independent per role with graceful fallback and visible warnings.
 //! 3. Architectural boundaries: UI typography state; delegates disk scan/validation to `loader.rs`.
-//! 4. Dependencies: `gpui::App`, `dreadnought-core`, `crate::typography::loader`.
+//! 4. Dependencies: `gpui::App`, `companion-core`, `crate::typography::loader`.
 //! 5. Relationships: Owned by `ChatWorkspaceView` and inspected in `diagnostics.rs`.
 
 use std::collections::{HashMap, HashSet};
 
-use dreadnought_core::{FontRole, TypographyConfig};
+use companion_core::{FontRole, TypographyConfig};
 use gpui::App;
 
 pub mod loader;

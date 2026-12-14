@@ -3,11 +3,11 @@
 //! 1. Responsibility: Persists `attention_beacons`, atomic `beacon_events` transitions, and `beacon_rules`.
 //! 2. Why it exists: Enforces unique open `dedup_key`, atomic audit trails, and scope-indexed queries.
 //! 3. Architectural boundaries: Infrastructure repository over `Database`; delegates decoding to `repo_beacons_codec`.
-//! 4. Dependencies: `sqlx`, `serde_json`, `chrono`, `uuid`, `dreadnought-core`, `crate::{Database,StorageError}`.
+//! 4. Dependencies: `sqlx`, `serde_json`, `chrono`, `uuid`, `companion-core`, `crate::{Database,StorageError}`.
 //! 5. Relationships: Owned by `BeaconService` in `crates/beacons`.
 
 use chrono::{DateTime, Utc};
-use dreadnought_core::{Beacon, BeaconEvent, BeaconId, BeaconRule, PersonaId};
+use companion_core::{Beacon, BeaconEvent, BeaconId, BeaconRule, PersonaId};
 use sqlx::Row;
 
 use crate::error::StorageError;

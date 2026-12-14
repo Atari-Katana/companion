@@ -3,7 +3,7 @@
 //! 1. Responsibility: Owns the Tokio runtime, SQLite pool, HTTP client, Engram memory, PersonaManager, Library, CoV, and heartbeat.
 //! 2. Why it exists: Strictly isolates all async I/O and persistence from the GPUI main/render thread.
 //! 3. Architectural boundaries: Application service orchestrator; delegates commands to `commands.rs` and turns to `turn_runner.rs`.
-//! 4. Dependencies: `tokio`, `tokio-util`, `dreadnought-{core,context,engine,heartbeat,library,memory,persona,progress,storage,ui,verify}`.
+//! 4. Dependencies: `tokio`, `tokio-util`, `companion-{core,context,engine,heartbeat,library,memory,persona,progress,storage,ui,verify}`.
 //! 5. Relationships: Created in `main.rs` and tests; passes `UiBridge` to `gui.rs`.
 
 use std::collections::HashMap;
@@ -11,19 +11,19 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use dreadnought_beacons::BeaconService;
-use dreadnought_calendar::CalendarService;
-use dreadnought_context::{ContextAssembler, PersistenceClassifier};
-use dreadnought_core::{AppConfig, ConversationId, EngineHealthState, EventBus};
-use dreadnought_engine::DreadnoughtClient;
-use dreadnought_heartbeat::HeartbeatService;
-use dreadnought_library::LibraryService;
-use dreadnought_memory::EngramMemoryService;
-use dreadnought_persona::PersonaManager;
-use dreadnought_progress::ProgressService;
-use dreadnought_storage::{ChatRepository, Database, ToolRepository, VerifyRepository};
-use dreadnought_ui::{UiBridge, UiCommand, UiEvent};
-use dreadnought_verify::VerificationPipeline;
+use companion_beacons::BeaconService;
+use companion_calendar::CalendarService;
+use companion_context::{ContextAssembler, PersistenceClassifier};
+use companion_core::{AppConfig, ConversationId, EngineHealthState, EventBus};
+use companion_engine::DreadnoughtClient;
+use companion_heartbeat::HeartbeatService;
+use companion_library::LibraryService;
+use companion_memory::EngramMemoryService;
+use companion_persona::PersonaManager;
+use companion_progress::ProgressService;
+use companion_storage::{ChatRepository, Database, ToolRepository, VerifyRepository};
+use companion_ui::{UiBridge, UiCommand, UiEvent};
+use companion_verify::VerificationPipeline;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -70,7 +70,7 @@ impl AppRuntime {
         let tokio_rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(4)
             .enable_all()
-            .thread_name("dreadnought-tokio")
+            .thread_name("companion-tokio")
             .build()
             .map_err(|e| format!("failed to start Tokio runtime: {e}"))?;
 

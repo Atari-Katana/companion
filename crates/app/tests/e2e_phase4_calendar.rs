@@ -10,11 +10,11 @@ use axum::response::sse::{Event, Sse};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{Duration as ChronoDuration, Utc};
-use dreadnought_chat::AppRuntime;
-use dreadnought_core::{
+use companion::AppRuntime;
+use companion_core::{
     AppConfig, EngineHealthState, EventStatus, RoutineTargetKind, TaskPriority, TaskStatus,
 };
-use dreadnought_ui::{UiCommand, UiEvent};
+use companion_ui::{UiCommand, UiEvent};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 

@@ -1,8 +1,8 @@
 //! Criterion microbenchmarks for Rig agent tool schema generation and argument sanitization.
 
+use companion_agents::sanitize_args_json;
+use companion_agents::tools::tasks::TaskCreateArgs;
 use criterion::{Criterion, black_box, criterion_group, criterion_main};
-use dreadnought_agents::sanitize_args_json;
-use dreadnought_agents::tools::tasks::TaskCreateArgs;
 use rig_core::tool::args_schema;
 
 fn bench_agent_overhead(c: &mut Criterion) {

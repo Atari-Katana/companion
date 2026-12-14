@@ -1,12 +1,12 @@
 [package]
-name = "dreadnought-engine"
+name = "companion-engine"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-dreadnought-core = { workspace = true }
+companion-core = { workspace = true }
 futures = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }

@@ -1,9 +1,9 @@
 //! Criterion benchmark for `ScopedSqliteVectorStore` cosine recall across 1,000 facts.
 
+use companion_core::{EventBus, PersonaId};
+use companion_memory::EngramMemoryService;
+use companion_storage::Database;
 use criterion::{Criterion, criterion_group, criterion_main};
-use dreadnought_core::{EventBus, PersonaId};
-use dreadnought_memory::EngramMemoryService;
-use dreadnought_storage::Database;
 use engram::MemoryTier;
 
 fn bench_vector_recall_1k(c: &mut Criterion) {
