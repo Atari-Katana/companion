@@ -1,0 +1,50 @@
+[
+  {
+    "timestamp": "2026-12-14T04:25:56Z",
+    "git_commit": "uncommitted-phase3",
+    "subsystem": "library",
+    "benchmark_name": "library_metadata_scan_50_files",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "50 markdown files in temp library after stability warmup; SQLite WAL lookup without re-hashing unchanged mtime/size, 20 samples",
+    "measurement": { "value": 2.0863, "unit": "ms" },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-14T04:25:56Z",
+    "git_commit": "uncommitted-phase3",
+    "subsystem": "library",
+    "benchmark_name": "library_chunk_10k_chars",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Sentence/line-aware 1200-char chunker with 150-char overlap on ~10k-char document, 20 samples",
+    "measurement": { "value": 16.752, "unit": "us" },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-14T04:25:56Z",
+    "git_commit": "uncommitted-phase3",
+    "subsystem": "context",
+    "benchmark_name": "context_classify_turn",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Tier-1 deterministic 7-category classifier, 20 samples / 13M iterations",
+    "measurement": { "value": 156.57, "unit": "ns" },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-14T04:25:56Z",
+    "git_commit": "uncommitted-phase3",
+    "subsystem": "context",
+    "benchmark_name": "context_assemble_40_turns",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Token-budgeted ContextAssembler packing 40 turns newest-first under 8192 window, 20 samples",
+    "measurement": { "value": 1.9708, "unit": "us" },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  }
+]

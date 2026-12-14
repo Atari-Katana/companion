@@ -1,0 +1,19 @@
+[package]
+name = "dreadnought-persona"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+dreadnought-core = { workspace = true }
+dreadnought-emotion = { workspace = true }
+dreadnought-memory = { workspace = true }
+dreadnought-storage = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+jamjet-engram = { workspace = true }
+tempfile = { workspace = true }

@@ -1,0 +1,310 @@
+//! 1-second heartbeat scheduler with non-overlapping guards, timeouts, and panic isolation.
+//!
+//! 1. Responsibility: Dispatches registered `HeartbeatSubscriber`s cleanly on a Tokio interval.
+//! 2. Why it exists: Keeps periodic tasks synchronized, observable, and isolated from faults.
+//! 3. Architectural boundaries: Background Tokio service; never touches GPUI main thread.
+//! 4. Dependencies: `tokio`, `tokio-util`, `async-trait`, `chrono`, `tracing`.
+//! 5. Relationships: Instantiated in `crates/app` and inspected by `crates/ui`.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use tokio::sync::watch;
+use tokio::time::MissedTickBehavior;
+use tokio_util::sync::CancellationToken;
+
+use crate::diagnostics::{HeartbeatDiagnostics, SubscriberStats};
+use crate::error::SubscriberError;
+
+/// Context passed into each subscriber invocation.
+#[derive(Debug, Clone)]
+pub struct HeartbeatContext {
+    /// Current global tick sequence number.
+    pub tick_seq: u64,
+    /// UTC timestamp when the tick fired.
+    pub now: DateTime<Utc>,
+    /// Cancellation token linked to scheduler shutdown.
+    pub cancel: CancellationToken,
+}
+
+/// Trait implemented by any periodic background subsystem subscriber.
+#[async_trait]
+pub trait HeartbeatSubscriber: Send + Sync {
+    /// Stable human-readable identifier (e.g., `"engine_health_probe"`).
+    fn id(&self) -> &'static str;
+
+    /// Desired interval between runs (rounded up to whole ticks, minimum 1 tick).
+    fn cadence(&self) -> Duration;
+
+    /// Maximum allowed runtime before cancellation/timeout telemetry triggers.
+    fn timeout(&self) -> Duration;
+
+    /// Executes one isolated tick cycle.
+    async fn on_tick(&self, ctx: HeartbeatContext) -> Result<(), SubscriberError>;
+}
+
+struct RegisteredSubscriber {
+    subscriber: Arc<dyn HeartbeatSubscriber>,
+    in_flight: Arc<AtomicBool>,
+    last_dispatched_at: Option<Instant>,
+    stats: Arc<Mutex<SubscriberStats>>,
+}
+
+struct RunningGuard {
+    flag: Arc<AtomicBool>,
+    stats: Arc<Mutex<SubscriberStats>>,
+}
+
+impl Drop for RunningGuard {
+    fn drop(&mut self) {
+        self.flag.store(false, Ordering::Release);
+        if let Ok(mut st) = self.stats.lock() {
+            st.currently_running = false;
+        }
+    }
+}
+
+/// Centralized 1-second heartbeat scheduler.
+pub struct HeartbeatService {
+    tick_period: Duration,
+    subscribers: Arc<Mutex<Vec<RegisteredSubscriber>>>,
+    diag_tx: watch::Sender<HeartbeatDiagnostics>,
+    diag_rx: watch::Receiver<HeartbeatDiagnostics>,
+    cancel: CancellationToken,
+}
+
+impl HeartbeatService {
+    /// Creates a new `HeartbeatService` with the standard 1-second tick period.
+    #[must_use]
+    pub fn new(cancel: CancellationToken) -> Self {
+        Self::with_tick_period(Duration::from_secs(1), cancel)
+    }
+
+    /// Creates a `HeartbeatService` with an explicit tick period (useful for deterministic fast tests).
+    #[must_use]
+    pub fn with_tick_period(tick_period: Duration, cancel: CancellationToken) -> Self {
+        let (diag_tx, diag_rx) = watch::channel(HeartbeatDiagnostics::default());
+        Self {
+            tick_period: tick_period.max(Duration::from_millis(10)),
+            subscribers: Arc::new(Mutex::new(Vec::new())),
+            diag_tx,
+            diag_rx,
+            cancel,
+        }
+    }
+
+    /// Registers a subscriber before or during execution.
+    pub fn register(&self, subscriber: Arc<dyn HeartbeatSubscriber>) {
+        let stats = SubscriberStats {
+            id: subscriber.id().to_owned(),
+            cadence_ms: u64::try_from(subscriber.cadence().as_millis()).unwrap_or(u64::MAX),
+            timeout_ms: u64::try_from(subscriber.timeout().as_millis()).unwrap_or(u64::MAX),
+            currently_running: false,
+            last_run_at: None,
+            last_duration_ms: None,
+            avg_duration_ms: 0.0,
+            run_count: 0,
+            error_count: 0,
+            timeout_count: 0,
+            panic_count: 0,
+            overlap_skip_count: 0,
+            last_error: None,
+        };
+        if let Ok(mut subs) = self.subscribers.lock() {
+            subs.push(RegisteredSubscriber {
+                subscriber,
+                in_flight: Arc::new(AtomicBool::new(false)),
+                last_dispatched_at: None,
+                stats: Arc::new(Mutex::new(stats)),
+            });
+        }
+        self.publish_snapshot(0, None);
+    }
+
+    /// Returns a live watch receiver for UI diagnostics.
+    #[must_use]
+    pub fn diagnostics(&self) -> watch::Receiver<HeartbeatDiagnostics> {
+        self.diag_rx.clone()
+    }
+
+    /// Spawns the scheduler loop onto the current Tokio runtime and returns its handle.
+    pub fn spawn(&self) -> tokio::task::JoinHandle<()> {
+        let tick_period = self.tick_period;
+        let subscribers = Arc::clone(&self.subscribers);
+        let diag_tx = self.diag_tx.clone();
+        let cancel = self.cancel.clone();
+
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(tick_period);
+            interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
+            let mut tick_seq: u64 = 0;
+
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => {
+                        tracing::info!("HeartbeatService shutting down cleanly");
+                        break;
+                    }
+                    _ = interval.tick() => {
+                        tick_seq = tick_seq.saturating_add(1);
+                        let now_utc = Utc::now();
+                        let now_inst = Instant::now();
+                        dispatch_tick(tick_seq, now_utc, now_inst, &subscribers, &diag_tx, &cancel);
+                    }
+                }
+            }
+        })
+    }
+
+    fn publish_snapshot(&self, tick_seq: u64, last_tick_at: Option<DateTime<Utc>>) {
+        let snap = build_diagnostics(tick_seq, last_tick_at, &self.subscribers);
+        let _ = self.diag_tx.send(snap);
+    }
+}
+
+fn dispatch_tick(
+    tick_seq: u64,
+    now_utc: DateTime<Utc>,
+    now_inst: Instant,
+    subscribers: &Arc<Mutex<Vec<RegisteredSubscriber>>>,
+    diag_tx: &watch::Sender<HeartbeatDiagnostics>,
+    cancel: &CancellationToken,
+) {
+    let mut to_spawn = Vec::new();
+    if let Ok(mut subs) = subscribers.lock() {
+        for entry in subs.iter_mut() {
+            let cadence = entry.subscriber.cadence();
+            let due = entry
+                .last_dispatched_at
+                .is_none_or(|prev| now_inst.duration_since(prev) >= cadence);
+            if !due {
+                continue;
+            }
+
+            if entry
+                .in_flight
+                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                .is_err()
+            {
+                if let Ok(mut st) = entry.stats.lock() {
+                    st.overlap_skip_count = st.overlap_skip_count.saturating_add(1);
+                }
+                continue;
+            }
+
+            entry.last_dispatched_at = Some(now_inst);
+            if let Ok(mut st) = entry.stats.lock() {
+                st.currently_running = true;
+            }
+            to_spawn.push((
+                Arc::clone(&entry.subscriber),
+                Arc::clone(&entry.in_flight),
+                Arc::clone(&entry.stats),
+            ));
+        }
+    }
+
+    let _ = diag_tx.send(build_diagnostics(tick_seq, Some(now_utc), subscribers));
+
+    for (sub, in_flight, stats) in to_spawn {
+        let subs_ref = Arc::clone(subscribers);
+        let diag_ref = diag_tx.clone();
+        let ctx = HeartbeatContext {
+            tick_seq,
+            now: now_utc,
+            cancel: cancel.clone(),
+        };
+        tokio::spawn(async move {
+            run_isolated_subscriber(sub, in_flight, stats, ctx).await;
+            let _ = diag_ref.send(build_diagnostics(tick_seq, Some(Utc::now()), &subs_ref));
+        });
+    }
+}
+
+async fn run_isolated_subscriber(
+    sub: Arc<dyn HeartbeatSubscriber>,
+    in_flight: Arc<AtomicBool>,
+    stats: Arc<Mutex<SubscriberStats>>,
+    ctx: HeartbeatContext,
+) {
+    let _guard = RunningGuard {
+        flag: in_flight,
+        stats: Arc::clone(&stats),
+    };
+    let id = sub.id();
+    let timeout_dur = sub.timeout().max(Duration::from_millis(10));
+    let started = Instant::now();
+
+    let handle = tokio::spawn(async move { sub.on_tick(ctx).await });
+    let abort_handle = handle.abort_handle();
+
+    let outcome = tokio::time::timeout(timeout_dur, handle).await;
+    let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+
+    if let Ok(mut st) = stats.lock() {
+        st.last_run_at = Some(Utc::now());
+        st.last_duration_ms = Some(duration_ms);
+        st.run_count = st.run_count.saturating_add(1);
+        let n = st.run_count as f64;
+        st.avg_duration_ms = if st.run_count == 1 {
+            duration_ms as f64
+        } else {
+            ((st.avg_duration_ms * (n - 1.0)) + duration_ms as f64) / n
+        };
+
+        match outcome {
+            Ok(Ok(Ok(()))) => {
+                st.last_error = None;
+            }
+            Ok(Ok(Err(err))) => {
+                st.error_count = st.error_count.saturating_add(1);
+                st.last_error = Some(err.to_string());
+                tracing::warn!(subscriber = id, error = %err, "Heartbeat subscriber error");
+            }
+            Ok(Err(join_err)) => {
+                if join_err.is_panic() {
+                    st.panic_count = st.panic_count.saturating_add(1);
+                    st.last_error = Some(format!("subscriber panicked: {join_err}"));
+                    tracing::error!(subscriber = id, error = %join_err, "Heartbeat subscriber panicked (isolated)");
+                } else {
+                    st.error_count = st.error_count.saturating_add(1);
+                    st.last_error = Some(format!("task aborted: {join_err}"));
+                }
+            }
+            Err(_) => {
+                abort_handle.abort();
+                st.timeout_count = st.timeout_count.saturating_add(1);
+                st.last_error = Some(format!("timed out after {}ms", timeout_dur.as_millis()));
+                tracing::warn!(
+                    subscriber = id,
+                    timeout_ms = timeout_dur.as_millis(),
+                    "Heartbeat subscriber timed out"
+                );
+            }
+        }
+    }
+}
+
+fn build_diagnostics(
+    tick_seq: u64,
+    last_tick_at: Option<DateTime<Utc>>,
+    subscribers: &Arc<Mutex<Vec<RegisteredSubscriber>>>,
+) -> HeartbeatDiagnostics {
+    let list = subscribers
+        .lock()
+        .map(|subs| {
+            subs.iter()
+                .filter_map(|s| s.stats.lock().ok().map(|g| g.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    HeartbeatDiagnostics {
+        tick_seq,
+        last_tick_at,
+        subscribers: list,
+    }
+}

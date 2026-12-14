@@ -1,0 +1,29 @@
+[package]
+name = "dreadnought-memory"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+async-trait = { workspace = true }
+chrono = { workspace = true }
+dreadnought-core = { workspace = true }
+dreadnought-engine = { workspace = true }
+dreadnought-storage = { workspace = true }
+jamjet-engram = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true }
+
+[[bench]]
+name = "vector_bench"
+harness = false

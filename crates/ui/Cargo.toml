@@ -1,0 +1,22 @@
+[package]
+name = "dreadnought-ui"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+chrono = { workspace = true }
+dreadnought-core = { workspace = true }
+dreadnought-emotion = { workspace = true }
+dreadnought-heartbeat = { workspace = true }
+dreadnought-progress = { workspace = true }
+gpui = { workspace = true }
+pulldown-cmark = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+ttf-parser = { workspace = true }
+
+[dev-dependencies]
+gpui = { version = "=0.2.2", features = ["test-support"] }
+tempfile = { workspace = true }

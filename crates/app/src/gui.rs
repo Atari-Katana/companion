@@ -1,0 +1,111 @@
+//! GPUI desktop window launcher, GPU backend telemetry logger, and progress window manager.
+//!
+//! 1. Responsibility: Starts GPUI, opens main and threshold-triggered progress windows, and logs GPU specs.
+//! 2. Why it exists: Keeps GPUI lifecycle code separate from Tokio background orchestration.
+//! 3. Architectural boundaries: Application UI host (`crates/app`).
+//! 4. Dependencies: `gpui`, `dreadnought-ui`, `tracing`, `crate::AppRuntime`.
+//! 5. Relationships: Called from `src/main.rs` after `AppRuntime::start`.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use dreadnought_ui::{ChatWorkspaceView, ProgressWindowView, UiBridge};
+use gpui::{
+    AnyWindowHandle, App, Application, Bounds, WindowBounds, WindowOptions, prelude::*, px, size,
+};
+
+use crate::AppRuntime;
+
+fn detect_platform_label() -> String {
+    let os = std::env::consts::OS;
+    let display = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        "wayland"
+    } else if std::env::var_os("DISPLAY").is_some() {
+        "x11"
+    } else {
+        "headless"
+    };
+    format!("{os}/{display}")
+}
+
+/// Launches the GPUI desktop event loop and shuts down `runtime` when the app exits.
+pub fn run_desktop(runtime: AppRuntime, bridge: UiBridge) {
+    let typography = bridge.typography.clone();
+    let cmd_tx = bridge.cmd_tx.clone();
+    let progress_rx = bridge.progress_rx.clone();
+
+    Application::new().run(move |cx: &mut App| {
+        let platform_label = detect_platform_label();
+        tracing::info!(
+            platform = %platform_label,
+            "Initialized GPUI platform backend"
+        );
+
+        let bounds = Bounds::centered(None, size(px(1200.0), px(820.0)), cx);
+        let main_handle = cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            },
+            |window, cx| {
+                let gpu_specs = window.gpu_specs();
+                match &gpu_specs {
+                    Some(specs) => tracing::info!(
+                        device = %specs.device_name,
+                        driver = %specs.driver_name,
+                        driver_info = %specs.driver_info,
+                        software_emulated = specs.is_software_emulated,
+                        "Active GPUI hardware-accelerated rendering backend"
+                    ),
+                    None => tracing::warn!(
+                        "GPUI window.gpu_specs() returned None (headless/software fallback)"
+                    ),
+                }
+                cx.new(|cx| ChatWorkspaceView::new(bridge, gpu_specs, platform_label, cx))
+            },
+        );
+        if let Err(err) = main_handle {
+            tracing::error!(error = %err, "Failed to open primary GPUI window");
+            return;
+        }
+
+        // Threshold-triggered secondary Progress Window
+        let progress_win: Rc<RefCell<Option<AnyWindowHandle>>> = Rc::new(RefCell::new(None));
+        let mut prog_rx = progress_rx.clone();
+        cx.spawn(async move |cx| {
+            while prog_rx.changed().await.is_ok() {
+                let should_show = prog_rx.borrow().should_show_window;
+                let res = cx.update(|cx| {
+                    let mut slot = progress_win.borrow_mut();
+                    if should_show && slot.is_none() {
+                        let p_bounds = Bounds::centered(None, size(px(460.0), px(280.0)), cx);
+                        let p_typo = typography.clone();
+                        let p_cmd = cmd_tx.clone();
+                        let p_rx = progress_rx.clone();
+                        if let Ok(handle) = cx.open_window(
+                            WindowOptions {
+                                window_bounds: Some(WindowBounds::Windowed(p_bounds)),
+                                ..Default::default()
+                            },
+                            |_, cx| cx.new(|cx| ProgressWindowView::new(p_typo, p_cmd, p_rx, cx)),
+                        ) {
+                            *slot = Some(handle.into());
+                        }
+                    } else if !should_show && let Some(handle) = slot.take() {
+                        let _ = handle.update(cx, |_, window, _| {
+                            window.remove_window();
+                        });
+                    }
+                });
+                if res.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        cx.activate(true);
+    });
+
+    runtime.shutdown();
+}

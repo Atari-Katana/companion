@@ -1,0 +1,26 @@
+[
+  {
+    "timestamp": "2026-12-14T04:39:22Z",
+    "git_commit": "uncommitted-phase4",
+    "subsystem": "calendar",
+    "benchmark_name": "calendar_rrule_expand_30_days",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "rrule 0.14.0 + chrono-tz 0.10.4 America/New_York daily expansion across 30 days, 20 samples / 320k iterations",
+    "measurement": { "value": 6.2487, "unit": "us" },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-14T04:39:22Z",
+    "git_commit": "uncommitted-phase4",
+    "subsystem": "calendar",
+    "benchmark_name": "calendar_format_upcoming_schedule",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "SQLite WAL calendar query + 24h [UPCOMING SCHEDULE] formatter over 20 scheduled events, 20 samples / 18k iterations",
+    "measurement": { "value": 110.05, "unit": "us" },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  }
+]

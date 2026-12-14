@@ -1,0 +1,38 @@
+[
+  {
+    "timestamp": "2026-12-14T04:13:34Z",
+    "git_commit": "uncommitted-phase2",
+    "subsystem": "emotion",
+    "benchmark_name": "emotion_tick",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "atrium-emotion 0.4.0 PersonaEmotionSession::tick() + English prose projection, 20 samples / 1.1M iterations",
+    "measurement": { "value": 1.8816, "unit": "us" },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-14T04:13:34Z",
+    "git_commit": "uncommitted-phase2",
+    "subsystem": "emotion",
+    "benchmark_name": "emotion_snapshot_serialize",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "atrium-emotion EmotionSnapshot serde_json round-trip serialization, 20 samples / 75k iterations",
+    "measurement": { "value": 26.604, "unit": "us" },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-14T04:13:34Z",
+    "git_commit": "uncommitted-phase2",
+    "subsystem": "memory",
+    "benchmark_name": "engram_scoped_vector_recall_1k",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "ScopedSqliteVectorStore search over 1,000 indexed 384-dim f32 vectors partitioned by scope_key, 20 samples / 2730 iterations",
+    "measurement": { "value": 723.75, "unit": "us" },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  }
+]

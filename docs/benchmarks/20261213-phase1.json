@@ -1,0 +1,50 @@
+[
+  {
+    "timestamp": "2026-12-13T21:59:30Z",
+    "git_commit": "uncommitted-phase1",
+    "subsystem": "storage",
+    "benchmark_name": "sqlite_wal_insert_message",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "SQLite WAL mode, synchronous=NORMAL, 20 samples / 27k iterations",
+    "measurement": { "value": 78.906, "unit": "us" },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-13T21:59:30Z",
+    "git_commit": "uncommitted-phase1",
+    "subsystem": "storage",
+    "benchmark_name": "sqlite_wal_list_messages",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "SQLite WAL mode, ~27k accumulated rows in thread after insert bench, 20 samples",
+    "measurement": { "value": 96.322, "unit": "ms" },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-13T21:59:30Z",
+    "git_commit": "uncommitted-phase1",
+    "subsystem": "engine",
+    "benchmark_name": "reasoning_stream_parser_turn",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "7 chunks with <think>...</think> split, 20 samples / 4.5M iterations",
+    "measurement": { "value": 433.45, "unit": "ns" },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-13T21:59:30Z",
+    "git_commit": "uncommitted-phase1",
+    "subsystem": "heartbeat",
+    "benchmark_name": "heartbeat_diagnostics_snapshot_read",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "watch::Receiver::borrow().clone() with 8 subscribers, 20 samples / 15M iterations",
+    "measurement": { "value": 128.31, "unit": "ns" },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  }
+]

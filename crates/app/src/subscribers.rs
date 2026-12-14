@@ -1,0 +1,341 @@
+//! Background HeartbeatService subscribers owned by the application runtime.
+//!
+//! 1. Responsibility: Runs health probes, state/emotion flushing, emotion ticking, and memory consolidation.
+//! 2. Why it exists: Keeps periodic background probe and persistence logic modular and <=500 lines.
+//! 3. Architectural boundaries: Application service subscribers registered on `HeartbeatService`.
+//! 4. Dependencies: `async-trait`, `tokio::sync`, `dreadnought-{core,engine,heartbeat,memory,persona,storage,ui}`.
+//! 5. Relationships: Registered in `crates/app/src/runtime.rs` during `AppRuntime::start`.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use chrono::Utc;
+use dreadnought_beacons::BeaconService;
+use dreadnought_calendar::CalendarService;
+use dreadnought_core::{ConversationId, DomainEvent, EngineHealthState, EventBus};
+use dreadnought_engine::DreadnoughtClient;
+use dreadnought_heartbeat::{HeartbeatContext, HeartbeatSubscriber, SubscriberError};
+use dreadnought_library::LibraryService;
+use dreadnought_memory::{DreadnoughtLlmAdapter, EngramMemoryService};
+use dreadnought_persona::PersonaManager;
+use dreadnought_storage::ChatRepository;
+use dreadnought_ui::UiEvent;
+use engram::LlmClient;
+use tokio::sync::mpsc;
+
+/// Periodic Dreadnought `/health` and `/v1/models` probe subscriber.
+pub(crate) struct EngineHealthProbeSubscriber {
+    pub client: DreadnoughtClient,
+    pub event_bus: EventBus,
+    pub event_tx: mpsc::Sender<UiEvent>,
+    pub preferred_model: Option<String>,
+    pub last_state: Mutex<EngineHealthState>,
+}
+
+#[async_trait]
+impl HeartbeatSubscriber for EngineHealthProbeSubscriber {
+    fn id(&self) -> &'static str {
+        "engine_health_probe"
+    }
+
+    fn cadence(&self) -> Duration {
+        Duration::from_secs(15)
+    }
+
+    fn timeout(&self) -> Duration {
+        Duration::from_secs(3)
+    }
+
+    async fn on_tick(&self, ctx: HeartbeatContext) -> Result<(), SubscriberError> {
+        let report = self.client.health().await;
+        let model_id = if report.state == EngineHealthState::Healthy {
+            self.client
+                .list_models()
+                .await
+                .ok()
+                .and_then(|v| v.into_iter().next().map(|m| m.id))
+                .or_else(|| self.preferred_model.clone())
+        } else {
+            self.preferred_model.clone()
+        };
+
+        let changed = self
+            .last_state
+            .lock()
+            .map(|mut prev| {
+                if *prev != report.state {
+                    *prev = report.state.clone();
+                    true
+                } else {
+                    false
+                }
+            })
+            .unwrap_or(true);
+
+        if changed {
+            self.event_bus.publish(DomainEvent::EngineHealthChanged {
+                state: report.state.clone(),
+                latency_ms: report.latency_ms,
+                error_summary: report.error_summary.clone(),
+                observed_at: ctx.now,
+            });
+        }
+
+        let _ = self
+            .event_tx
+            .send(UiEvent::EngineStatus {
+                state: report.state,
+                model_id,
+                latency_ms: report.latency_ms,
+                error_summary: report.error_summary,
+            })
+            .await;
+        Ok(())
+    }
+}
+
+/// Periodic SQLite state & dirty emotion snapshot flush subscriber (skips writes when unchanged).
+pub(crate) struct StateFlushSubscriber {
+    pub repo: ChatRepository,
+    pub persona_mgr: Arc<PersonaManager>,
+    pub active_conv: Arc<Mutex<ConversationId>>,
+}
+
+#[async_trait]
+impl HeartbeatSubscriber for StateFlushSubscriber {
+    fn id(&self) -> &'static str {
+        "storage_state_flush"
+    }
+
+    fn cadence(&self) -> Duration {
+        Duration::from_secs(5)
+    }
+
+    fn timeout(&self) -> Duration {
+        Duration::from_secs(2)
+    }
+
+    async fn on_tick(&self, _ctx: HeartbeatContext) -> Result<(), SubscriberError> {
+        let cid = self.active_conv.lock().ok().map(|g| *g);
+        if let Some(id) = cid {
+            let _ = self
+                .repo
+                .set_app_state("active_conversation_id", &format!("\"{id}\""))
+                .await
+                .map_err(|e| SubscriberError::Failed(e.to_string()))?;
+        }
+        let _ = self
+            .persona_mgr
+            .flush_active_emotion_if_dirty()
+            .await
+            .map_err(|e| SubscriberError::Failed(e.to_string()))?;
+        Ok(())
+    }
+}
+
+/// 1-second subscriber advancing the active persona's affective PAD state and updating the inspector.
+pub(crate) struct EmotionTickSubscriber {
+    pub persona_mgr: Arc<PersonaManager>,
+    pub event_tx: mpsc::Sender<UiEvent>,
+}
+
+#[async_trait]
+impl HeartbeatSubscriber for EmotionTickSubscriber {
+    fn id(&self) -> &'static str {
+        "emotion_tick"
+    }
+
+    fn cadence(&self) -> Duration {
+        Duration::from_secs(1)
+    }
+
+    fn timeout(&self) -> Duration {
+        Duration::from_secs(2)
+    }
+
+    async fn on_tick(&self, _ctx: HeartbeatContext) -> Result<(), SubscriberError> {
+        let state = self.persona_mgr.tick_active_emotion();
+        let _ = self.event_tx.try_send(UiEvent::EmotionStateUpdated(state));
+        Ok(())
+    }
+}
+
+/// 5-minute subscriber consolidating the active persona's Engram memory scope (Stage 7).
+pub(crate) struct MemoryConsolidationSubscriber {
+    pub persona_mgr: Arc<PersonaManager>,
+    pub memory: EngramMemoryService,
+    pub client: DreadnoughtClient,
+    pub preferred_model: Option<String>,
+    pub event_tx: mpsc::Sender<UiEvent>,
+}
+
+#[async_trait]
+impl HeartbeatSubscriber for MemoryConsolidationSubscriber {
+    fn id(&self) -> &'static str {
+        "memory_consolidation"
+    }
+
+    fn cadence(&self) -> Duration {
+        Duration::from_secs(300)
+    }
+
+    fn timeout(&self) -> Duration {
+        Duration::from_secs(30)
+    }
+
+    async fn on_tick(&self, _ctx: HeartbeatContext) -> Result<(), SubscriberError> {
+        let pid = self.persona_mgr.active_snapshot().persona.id;
+        let llm = DreadnoughtLlmAdapter::new(self.client.clone(), self.preferred_model.clone());
+        let llm_ref: Option<&dyn LlmClient> =
+            if self.client.health().await.state == EngineHealthState::Healthy {
+                Some(&llm)
+            } else {
+                None
+            };
+        let _res = self
+            .memory
+            .consolidate_persona(pid, llm_ref)
+            .await
+            .map_err(|e| SubscriberError::Failed(e.to_string()))?;
+        if let Ok(facts) = self.memory.list_persona_facts(pid).await {
+            let _ = self.event_tx.try_send(UiEvent::MemoryFactsUpdated {
+                persona_id: pid,
+                fact_count: facts.len(),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// 10-second metadata & 2-tick stability scanner for `~/library`.
+pub(crate) struct LibraryScanSubscriber {
+    pub library: LibraryService,
+    pub event_tx: mpsc::Sender<UiEvent>,
+}
+
+#[async_trait]
+impl HeartbeatSubscriber for LibraryScanSubscriber {
+    fn id(&self) -> &'static str {
+        "library_metadata_scan"
+    }
+
+    fn cadence(&self) -> Duration {
+        Duration::from_secs(10)
+    }
+
+    fn timeout(&self) -> Duration {
+        Duration::from_secs(5)
+    }
+
+    async fn on_tick(&self, _ctx: HeartbeatContext) -> Result<(), SubscriberError> {
+        let newly_ready = self
+            .library
+            .scan_once()
+            .await
+            .map_err(|e| SubscriberError::Failed(e.to_string()))?;
+        if !newly_ready.is_empty()
+            && let Ok(all) = self.library.list_files(None).await
+        {
+            let _ = self.event_tx.try_send(UiEvent::LibraryFilesUpdated(all));
+        }
+        Ok(())
+    }
+}
+
+/// 5-minute scheduler running catch-up routine materialization, reminders, and overdue checks.
+pub(crate) struct CalendarProcessorSubscriber {
+    pub calendar: CalendarService,
+    pub event_tx: mpsc::Sender<UiEvent>,
+}
+
+#[async_trait]
+impl HeartbeatSubscriber for CalendarProcessorSubscriber {
+    fn id(&self) -> &'static str {
+        "calendar_processor"
+    }
+
+    fn cadence(&self) -> Duration {
+        Duration::from_secs(300)
+    }
+
+    fn timeout(&self) -> Duration {
+        Duration::from_secs(15)
+    }
+
+    async fn on_tick(&self, _ctx: HeartbeatContext) -> Result<(), SubscriberError> {
+        let _summary = self
+            .calendar
+            .run_catchup_tick(Utc::now())
+            .await
+            .map_err(|e| SubscriberError::Failed(e.to_string()))?;
+        let events = self.calendar.list_all_events().await.unwrap_or_default();
+        let tasks = self.calendar.list_tasks().await.unwrap_or_default();
+        let routines = self.calendar.list_routines().await.unwrap_or_default();
+        let _ = self.event_tx.try_send(UiEvent::CalendarUpdated {
+            events,
+            tasks,
+            routines,
+        });
+        Ok(())
+    }
+}
+
+/// 5-second Attention Beacons evaluator checking calendar escalations, overdue tasks, snoozes, and TTL expiry.
+pub(crate) struct BeaconEvaluatorSubscriber {
+    pub beacons: BeaconService,
+    pub persona_mgr: Arc<PersonaManager>,
+    pub event_tx: mpsc::Sender<UiEvent>,
+}
+
+#[async_trait]
+impl HeartbeatSubscriber for BeaconEvaluatorSubscriber {
+    fn id(&self) -> &'static str {
+        "beacon_evaluator"
+    }
+
+    fn cadence(&self) -> Duration {
+        Duration::from_secs(5)
+    }
+
+    fn timeout(&self) -> Duration {
+        Duration::from_secs(5)
+    }
+
+    async fn on_tick(&self, _ctx: HeartbeatContext) -> Result<(), SubscriberError> {
+        let snap = self.persona_mgr.active_snapshot();
+        let active_pad = Some((
+            snap.persona.id,
+            snap.emotion_inspector.pad[1],
+            snap.emotion_inspector.pad[0],
+        ));
+        let summary = self
+            .beacons
+            .evaluate_tick(Utc::now(), active_pad)
+            .await
+            .map_err(|e| SubscriberError::Failed(e.to_string()))?;
+
+        if summary.changed_count > 0 || !summary.toast_candidates.is_empty() {
+            let pid = snap.persona.id;
+            let items = self
+                .beacons
+                .list_for_persona(pid, true)
+                .await
+                .unwrap_or_default();
+            let rules = self
+                .beacons
+                .list_rules_with_defaults()
+                .await
+                .unwrap_or_default();
+            let quiet_config = self.beacons.quiet_config();
+            let toast_beacon = summary.toast_candidates.into_iter().next().map(Box::new);
+            let _ = self.event_tx.try_send(UiEvent::BeaconsUpdated {
+                beacons: items,
+                rules,
+                quiet_config,
+                toast_beacon,
+            });
+        }
+        Ok(())
+    }
+}

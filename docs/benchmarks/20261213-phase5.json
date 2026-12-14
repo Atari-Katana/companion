@@ -1,0 +1,26 @@
+[
+  {
+    "timestamp": "2026-12-14T05:07:12Z",
+    "git_commit": "uncommitted-phase5",
+    "subsystem": "agents",
+    "benchmark_name": "agents_sanitize_args_json",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "JSON parse + recursive sensitive key redaction + char truncation, 20 samples / 1.7M iterations",
+    "measurement": { "value": 1.1534, "unit": "us" },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-14T05:07:12Z",
+    "git_commit": "uncommitted-phase5",
+    "subsystem": "agents",
+    "benchmark_name": "agents_tool_schema_generate",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "rig_core::tool::args_schema::<TaskCreateArgs>() JSON Schema generation, 20 samples / 568k iterations",
+    "measurement": { "value": 3.5122, "unit": "us" },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  }
+]

@@ -1,0 +1,325 @@
+//! Persistent, strictly scope-partitioned `VectorStore` backed by SQLite `engram_vectors` (ADR-004).
+//!
+//! 1. Responsibility: Stores, hydrates, searches, and deletes embeddings partitioned by `Scope`.
+//! 2. Why it exists: Resolves `EmbeddedVectorStore`'s lack of persistence and cross-scope leakage.
+//! 3. Architectural boundaries: Infrastructure/Service adapter implementing `engram::VectorStore`.
+//! 4. Dependencies: `sqlx`, `async-trait`, `chrono`, `serde_json`, `jamjet-engram`.
+//! 5. Relationships: Passed into `engram::Memory::new` inside `EngramMemoryService`.
+
+use std::collections::HashMap;
+use std::sync::RwLock;
+
+use async_trait::async_trait;
+use chrono::Utc;
+use engram::{FactId, MemoryError, Scope, VectorFilter, VectorMatch, VectorStore};
+use sqlx::{Row, SqlitePool};
+
+struct StoredVector {
+    id: FactId,
+    embedding: Vec<f32>,
+    norm: f32,
+    metadata: serde_json::Value,
+}
+
+/// Persistent SQLite-backed `VectorStore` with strict per-scope partitioning.
+pub struct ScopedSqliteVectorStore {
+    dimensions: usize,
+    pool: SqlitePool,
+    partitions: RwLock<HashMap<String, HashMap<FactId, StoredVector>>>,
+}
+
+impl ScopedSqliteVectorStore {
+    /// Opens the vector store and hydrates existing persisted vectors from `engram_vectors`.
+    pub async fn open(pool: SqlitePool, dimensions: usize) -> Result<Self, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT fact_id, scope_key, embedding_blob, norm, metadata_json FROM engram_vectors;",
+        )
+        .fetch_all(&pool)
+        .await?;
+
+        let mut map: HashMap<String, HashMap<FactId, StoredVector>> = HashMap::new();
+        for row in rows {
+            let fid_str: String = row.try_get("fact_id")?;
+            let Ok(fact_id) = fid_str.parse::<FactId>() else {
+                continue;
+            };
+            let scope_key: String = row.try_get("scope_key")?;
+            let blob: Vec<u8> = row.try_get("embedding_blob")?;
+            let norm_f64: f64 = row.try_get("norm")?;
+            let meta_str: String = row.try_get("metadata_json")?;
+            let embedding = decode_f32_blob(&blob);
+            if embedding.len() != dimensions {
+                continue;
+            }
+            let metadata: serde_json::Value =
+                serde_json::from_str(&meta_str).unwrap_or_else(|_| serde_json::json!({}));
+            map.entry(scope_key).or_default().insert(
+                fact_id,
+                StoredVector {
+                    id: fact_id,
+                    embedding,
+                    norm: norm_f64 as f32,
+                    metadata,
+                },
+            );
+        }
+
+        Ok(Self {
+            dimensions,
+            pool,
+            partitions: RwLock::new(map),
+        })
+    }
+
+    async fn resolve_scope_for_fact(
+        &self,
+        id: FactId,
+        metadata: &serde_json::Value,
+    ) -> Result<(String, String, Option<String>), MemoryError> {
+        if let Some(sk) = metadata
+            .get("scope_key")
+            .and_then(serde_json::Value::as_str)
+        {
+            let mut parts = sk.splitn(2, ':');
+            let org = parts.next().unwrap_or("default").to_owned();
+            let user = parts.next().filter(|u| !u.is_empty()).map(str::to_owned);
+            return Ok((sk.to_owned(), org, user));
+        }
+
+        let row = sqlx::query("SELECT org_id, user_id FROM facts WHERE id = ?1;")
+            .bind(id.to_string())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| MemoryError::Database(e.to_string()))?;
+
+        if let Some(r) = row {
+            let org_id: String = r
+                .try_get("org_id")
+                .map_err(|e| MemoryError::Database(e.to_string()))?;
+            let user_id: Option<String> = r
+                .try_get("user_id")
+                .map_err(|e| MemoryError::Database(e.to_string()))?;
+            let sk = format_scope_key(&org_id, user_id.as_deref());
+            Ok((sk, org_id, user_id))
+        } else {
+            Ok((
+                format_scope_key("default", None),
+                "default".to_owned(),
+                None,
+            ))
+        }
+    }
+}
+
+/// Computes canonical partition key for an Engram [`Scope`].
+#[must_use]
+pub fn scope_partition_key(scope: &Scope) -> String {
+    format_scope_key(&scope.org_id, scope.user_id.as_deref())
+}
+
+fn format_scope_key(org_id: &str, user_id: Option<&str>) -> String {
+    match user_id {
+        Some(u) if !u.is_empty() => format!("{org_id}:{u}"),
+        _ => format!("{org_id}:"),
+    }
+}
+
+fn encode_f32_blob(vec: &[f32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(vec.len() * 4);
+    for &x in vec {
+        out.extend_from_slice(&x.to_le_bytes());
+    }
+    out
+}
+
+fn decode_f32_blob(blob: &[u8]) -> Vec<f32> {
+    blob.as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(f32::from_le_bytes)
+        .collect()
+}
+
+fn compute_norm(v: &[f32]) -> f32 {
+    v.iter().map(|x| x * x).sum::<f32>().sqrt()
+}
+
+fn cosine_similarity(a: &[f32], a_norm: f32, b: &[f32], b_norm: f32) -> f32 {
+    if a_norm == 0.0 || b_norm == 0.0 {
+        return 0.0;
+    }
+    let dot: f32 = a.iter().zip(b.iter()).map(|(x, y)| x * y).sum();
+    dot / (a_norm * b_norm)
+}
+
+#[async_trait]
+impl VectorStore for ScopedSqliteVectorStore {
+    async fn upsert(
+        &self,
+        id: FactId,
+        embedding: Vec<f32>,
+        metadata: serde_json::Value,
+    ) -> Result<(), MemoryError> {
+        if embedding.len() != self.dimensions {
+            return Err(MemoryError::Embedding(format!(
+                "dimension mismatch: expected {}, got {}",
+                self.dimensions,
+                embedding.len()
+            )));
+        }
+        let norm = compute_norm(&embedding);
+        let (sk, org_id, user_id) = self.resolve_scope_for_fact(id, &metadata).await?;
+        let blob = encode_f32_blob(&embedding);
+        let meta_json = serde_json::to_string(&metadata).unwrap_or_else(|_| "{}".to_owned());
+        let now_str = Utc::now().to_rfc3339();
+
+        sqlx::query(
+            "INSERT INTO engram_vectors (fact_id, scope_key, org_id, user_id, embedding_blob, norm, metadata_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(fact_id) DO UPDATE SET
+               scope_key = excluded.scope_key,
+               embedding_blob = excluded.embedding_blob,
+               norm = excluded.norm,
+               metadata_json = excluded.metadata_json,
+               updated_at = excluded.updated_at;",
+        )
+        .bind(id.to_string())
+        .bind(&sk)
+        .bind(&org_id)
+        .bind(user_id.as_deref())
+        .bind(blob)
+        .bind(f64::from(norm))
+        .bind(meta_json)
+        .bind(now_str)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| MemoryError::Database(e.to_string()))?;
+
+        let mut guard = self
+            .partitions
+            .write()
+            .map_err(|e| MemoryError::Database(format!("vector lock poisoned: {e}")))?;
+        guard.entry(sk).or_default().insert(
+            id,
+            StoredVector {
+                id,
+                embedding,
+                norm,
+                metadata,
+            },
+        );
+        Ok(())
+    }
+
+    async fn search(
+        &self,
+        query: &[f32],
+        filter: &VectorFilter,
+        top_k: usize,
+    ) -> Result<Vec<VectorMatch>, MemoryError> {
+        if query.len() != self.dimensions {
+            return Err(MemoryError::Embedding(format!(
+                "query dimension mismatch: expected {}, got {}",
+                self.dimensions,
+                query.len()
+            )));
+        }
+        let q_norm = compute_norm(query);
+        let min_score = filter.min_score.unwrap_or(f32::NEG_INFINITY);
+
+        let guard = self
+            .partitions
+            .read()
+            .map_err(|e| MemoryError::Database(format!("vector lock poisoned: {e}")))?;
+
+        let mut matches = Vec::new();
+        let scan_bucket = |bucket: &HashMap<FactId, StoredVector>, out: &mut Vec<VectorMatch>| {
+            for entry in bucket.values() {
+                let score = cosine_similarity(query, q_norm, &entry.embedding, entry.norm);
+                if score >= min_score {
+                    out.push(VectorMatch {
+                        id: entry.id,
+                        score,
+                        metadata: entry.metadata.clone(),
+                    });
+                }
+            }
+        };
+
+        if let Some(scope) = &filter.scope {
+            if scope.user_id.is_some() {
+                let key = scope_partition_key(scope);
+                if let Some(bucket) = guard.get(&key) {
+                    scan_bucket(bucket, &mut matches);
+                }
+            } else {
+                let org_prefix = format!("{}:", scope.org_id);
+                for (k, bucket) in guard.iter() {
+                    if k.starts_with(&org_prefix) {
+                        scan_bucket(bucket, &mut matches);
+                    }
+                }
+            }
+        } else {
+            for bucket in guard.values() {
+                scan_bucket(bucket, &mut matches);
+            }
+        }
+
+        matches.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        matches.truncate(top_k);
+        Ok(matches)
+    }
+
+    async fn delete(&self, id: FactId) -> Result<(), MemoryError> {
+        sqlx::query("DELETE FROM engram_vectors WHERE fact_id = ?1;")
+            .bind(id.to_string())
+            .execute(&self.pool)
+            .await
+            .map_err(|e| MemoryError::Database(e.to_string()))?;
+
+        let mut guard = self
+            .partitions
+            .write()
+            .map_err(|e| MemoryError::Database(format!("vector lock poisoned: {e}")))?;
+        for bucket in guard.values_mut() {
+            bucket.remove(&id);
+        }
+        Ok(())
+    }
+
+    async fn delete_by_scope(&self, scope: &Scope) -> Result<u64, MemoryError> {
+        let key = scope_partition_key(scope);
+        let res = if scope.user_id.is_some() {
+            sqlx::query("DELETE FROM engram_vectors WHERE scope_key = ?1;")
+                .bind(&key)
+                .execute(&self.pool)
+                .await
+        } else {
+            sqlx::query("DELETE FROM engram_vectors WHERE org_id = ?1;")
+                .bind(&scope.org_id)
+                .execute(&self.pool)
+                .await
+        }
+        .map_err(|e| MemoryError::Database(e.to_string()))?;
+
+        let mut guard = self
+            .partitions
+            .write()
+            .map_err(|e| MemoryError::Database(format!("vector lock poisoned: {e}")))?;
+        if scope.user_id.is_some() {
+            guard.remove(&key);
+        } else {
+            let prefix = format!("{}:", scope.org_id);
+            guard.retain(|k, _| !k.starts_with(&prefix));
+        }
+
+        Ok(res.rows_affected())
+    }
+}

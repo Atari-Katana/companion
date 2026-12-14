@@ -1,0 +1,224 @@
+//! Attention Beacon Rules, Quiet Hours, Reduced Motion & Salience Inspector panel (§4.14F).
+//!
+//! 1. Responsibility: Renders Quiet Hours schedule toggles, per-kind rules, and live salience breakdown.
+//! 2. Why it exists: Exposes full anti-fatigue configuration and salience debugging inside GPUI.
+//! 3. Architectural boundaries: Stateless GPUI panel component emitting rule/config update callbacks.
+//! 4. Dependencies: `gpui`, `dreadnought-core`, `crate::{theme,typography}`.
+//! 5. Relationships: Rendered inside `crates/ui/src/chat/panels.rs` when `show_beacon_settings` is open.
+
+use dreadnought_core::{Beacon, BeaconRule, FontRole, QuietHoursConfig};
+use gpui::{Context, Div, SharedString, div, prelude::*};
+
+use crate::theme::{ThemeColors, apply_font_role};
+use crate::typography::FontManager;
+
+/// View properties driving [`render_beacon_settings`].
+pub struct BeaconSettingsProps<'a> {
+    /// Active Quiet Hours / Focus Mode / Reduced Motion settings.
+    pub quiet_cfg: &'a QuietHoursConfig,
+    /// Per-kind rule entries sorted alphabetically.
+    pub rules: &'a [BeaconRule],
+    /// Open beacons inspected for live salience weights.
+    pub beacons: &'a [Beacon],
+    /// Active typography manager.
+    pub fonts: &'a FontManager,
+    /// Active theme palette.
+    pub theme: &'a ThemeColors,
+}
+
+/// Mutation callbacks wired to `UiCommand::UpdateQuietHours` and `UiCommand::UpdateBeaconRule`.
+pub struct BeaconSettingsCallbacks<FQ, FR> {
+    /// Persist updated [`QuietHoursConfig`].
+    pub on_update_quiet: FQ,
+    /// Persist updated [`BeaconRule`].
+    pub on_update_rule: FR,
+}
+
+/// Renders the Beacon Rules & Salience Inspector panel.
+pub fn render_beacon_settings<V: 'static>(
+    props: BeaconSettingsProps<'_>,
+    callbacks: BeaconSettingsCallbacks<
+        impl Fn(&mut V, QuietHoursConfig) + Clone + 'static,
+        impl Fn(&mut V, BeaconRule) + Clone + 'static,
+    >,
+    cx: &mut Context<V>,
+) -> Div {
+    let theme = props.theme;
+    let fonts = props.fonts;
+    let q = props.quiet_cfg;
+
+    let mut toggle_qh = q.clone();
+    toggle_qh.enabled = !toggle_qh.enabled;
+    let mut toggle_motion = q.clone();
+    toggle_motion.reduced_motion = !toggle_motion.reduced_motion;
+
+    let on_q1 = callbacks.on_update_quiet.clone();
+    let on_q2 = callbacks.on_update_quiet;
+
+    let global_bar = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(
+            div()
+                .id("qh-enable-btn")
+                .px_2()
+                .py_0p5()
+                .rounded_sm()
+                .bg(if q.enabled {
+                    theme.accent
+                } else {
+                    theme.bg_card
+                })
+                .text_color(if q.enabled {
+                    theme.bg_code
+                } else {
+                    theme.text_primary
+                })
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    on_q1(this, toggle_qh.clone());
+                    cx.notify();
+                }))
+                .child(
+                    apply_font_role(div(), fonts, FontRole::Monospace).child(format!(
+                        "Quiet Hours ({:02}:{:02}-{:02}:{:02}): {}",
+                        q.start_hour,
+                        q.start_minute,
+                        q.end_hour,
+                        q.end_minute,
+                        if q.enabled { "ON" } else { "OFF" }
+                    )),
+                ),
+        )
+        .child(
+            div()
+                .id("qh-motion-btn")
+                .px_2()
+                .py_0p5()
+                .rounded_sm()
+                .bg(if q.reduced_motion {
+                    theme.accent
+                } else {
+                    theme.bg_card
+                })
+                .text_color(if q.reduced_motion {
+                    theme.bg_code
+                } else {
+                    theme.text_primary
+                })
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    on_q2(this, toggle_motion.clone());
+                    cx.notify();
+                }))
+                .child(
+                    apply_font_role(div(), fonts, FontRole::Monospace).child(format!(
+                        "Reduced Motion: {}",
+                        if q.reduced_motion { "ON" } else { "OFF" }
+                    )),
+                ),
+        );
+
+    let mut rules_list = div().flex().flex_col().gap_1();
+    for rule in props.rules {
+        let mut flipped_enabled = rule.clone();
+        flipped_enabled.enabled = !flipped_enabled.enabled;
+        let mut flipped_ctx = rule.clone();
+        flipped_ctx.inject_into_context = !flipped_ctx.inject_into_context;
+        let on_r1 = callbacks.on_update_rule.clone();
+        let on_r2 = callbacks.on_update_rule.clone();
+
+        rules_list = rules_list.child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    apply_font_role(div(), fonts, FontRole::Monospace)
+                        .text_color(theme.text_primary)
+                        .child(format!(
+                            "{} (cd {}s, bypass:{})",
+                            rule.kind_key, rule.cooldown_secs, rule.quiet_hours_bypass
+                        )),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("rule-en-{}", rule.kind_key)))
+                                .px_1p5()
+                                .py_0p5()
+                                .rounded_sm()
+                                .bg(theme.bg_card)
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    on_r1(this, flipped_enabled.clone());
+                                    cx.notify();
+                                }))
+                                .child(
+                                    apply_font_role(div(), fonts, FontRole::Monospace)
+                                        .child(if rule.enabled { "Enabled" } else { "Muted" }),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("rule-ctx-{}", rule.kind_key)))
+                                .px_1p5()
+                                .py_0p5()
+                                .rounded_sm()
+                                .bg(theme.bg_card)
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    on_r2(this, flipped_ctx.clone());
+                                    cx.notify();
+                                }))
+                                .child(apply_font_role(div(), fonts, FontRole::Monospace).child(
+                                    if rule.inject_into_context {
+                                        "Ctx:ON"
+                                    } else {
+                                        "Ctx:OFF"
+                                    },
+                                )),
+                        ),
+                ),
+        );
+    }
+
+    let salience_preview = props
+        .beacons
+        .iter()
+        .take(3)
+        .map(|b| format!("{}={:.2}", b.kind.kind_key(), b.salience.value()))
+        .collect::<Vec<_>>()
+        .join(", ");
+
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .px_4()
+        .py_2()
+        .border_b_1()
+        .border_color(theme.border)
+        .bg(theme.bg_code)
+        .child(
+            apply_font_role(div(), fonts, FontRole::GeneralUi)
+                .text_color(theme.text_primary)
+                .child(format!(
+                    "Beacon Rules & Salience Inspector{}",
+                    if salience_preview.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" · Top: {salience_preview}")
+                    }
+                )),
+        )
+        .child(global_bar)
+        .child(rules_list)
+}

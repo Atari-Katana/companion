@@ -1,0 +1,77 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/storage",
+    "crates/engine",
+    "crates/heartbeat",
+    "crates/progress",
+    "crates/emotion",
+    "crates/memory",
+    "crates/persona",
+    "crates/library",
+    "crates/context",
+    "crates/verify",
+    "crates/calendar",
+    "crates/agents",
+    "crates/beacons",
+    "crates/ui",
+    "crates/app",
+]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "Apache-2.0"
+rust-version = "1.99.1"
+
+[workspace.dependencies]
+dreadnought-core = { path = "crates/core" }
+dreadnought-storage = { path = "crates/storage" }
+dreadnought-engine = { path = "crates/engine" }
+dreadnought-heartbeat = { path = "crates/heartbeat" }
+dreadnought-progress = { path = "crates/progress" }
+dreadnought-emotion = { path = "crates/emotion" }
+dreadnought-memory = { path = "crates/memory" }
+dreadnought-persona = { path = "crates/persona" }
+dreadnought-library = { path = "crates/library" }
+dreadnought-context = { path = "crates/context" }
+dreadnought-verify = { path = "crates/verify" }
+dreadnought-calendar = { path = "crates/calendar" }
+dreadnought-agents = { path = "crates/agents" }
+dreadnought-beacons = { path = "crates/beacons" }
+dreadnought-ui = { path = "crates/ui" }
+
+gpui = "=0.2.2"
+jamjet-engram = "=0.5.0"
+atrium-emotion = "=0.4.0"
+sqlx = { version = "=0.8.6", default-features = false, features = ["runtime-tokio", "sqlite", "uuid", "chrono", "json"] }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "time", "macros", "fs", "signal"] }
+tokio-util = "=0.7.20"
+reqwest = { version = "=0.12.28", default-features = false, features = ["json", "stream", "rustls-tls"] }
+futures = "=0.3.34"
+async-trait = "=0.1.92"
+serde = { version = "=1.0.228", features = ["derive", "rc"] }
+serde_json = { version = "=1.0.149", features = ["preserve_order", "raw_value"] }
+toml = "=0.8.23"
+thiserror = "=2.0.21"
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", features = ["env-filter", "fmt", "json"] }
+uuid = { version = "=1.29.3", features = ["v4", "v7", "serde"] }
+chrono = { version = "=0.4.46", features = ["serde"] }
+chrono-tz = "=0.10.4"
+rrule = "=0.14.0"
+pulldown-cmark = "=0.13.6"
+ttf-parser = "=0.25.1"
+dirs = "=6.0.0"
+sha2 = "=0.10.9"
+hex = "=0.4.3"
+lopdf = { version = "=0.47.0", default-features = false }
+unicode-segmentation = "1.12"
+axum = "=0.8.9"
+criterion = { version = "=0.5.1", features = ["async_tokio"] }
+rig-core = { version = "=0.47.2", default-features = false, features = ["derive"] }
+rig-agent = { version = "=0.47.2", default-features = false, features = ["derive"] }
+schemars = { version = "=1.0.4", features = ["derive"] }
+http = "=1.4.0"
+tempfile = "=3.27.0"

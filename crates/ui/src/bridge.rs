@@ -1,0 +1,330 @@
+//! Non-blocking channel bridge between GPUI main thread and Tokio background runtime.
+//!
+//! 1. Responsibility: Defines `UiCommand`, `UiEvent`, and `UiBridge` channel endpoints.
+//! 2. Why it exists: Ensures zero blocking I/O on the GPUI render/event thread.
+//! 3. Architectural boundaries: UI boundary contract; carries domain DTOs across thread pools.
+//! 4. Dependencies: `tokio::sync`, `dreadnought-core`, `dreadnought-heartbeat`, `dreadnought-progress`.
+//! 5. Relationships: Created in `crates/app` runtime and consumed by `ChatWorkspaceView`.
+
+use dreadnought_core::{
+    Beacon, BeaconId, BeaconRule, CalendarEvent, ConversationId, ConversationRecord,
+    EngineHealthState, EventId, EventStatus, LibraryFileId, LibraryFileRecord, MessageId,
+    MessageRecord, OperationId, PersonaId, PersonaRecord, QuietHoursConfig, RoutineRecord,
+    RoutineTargetKind, TaskId, TaskPriority, TaskRecord, TaskStatus, ToolExecutionRecord,
+    TypographyConfig, VerificationReport, VerifyStage,
+};
+use dreadnought_emotion::EmotionInspectorState;
+use dreadnought_heartbeat::HeartbeatDiagnostics;
+use dreadnought_progress::ProgressSnapshot;
+use tokio::sync::{mpsc, watch};
+
+/// Commands sent from the GPUI UI thread to the background Tokio runtime.
+#[derive(Debug, Clone)]
+pub enum UiCommand {
+    /// Submit a new user prompt in `conversation_id`.
+    SendMessage {
+        /// Target conversation.
+        conversation_id: ConversationId,
+        /// User prompt text.
+        text: String,
+    },
+    /// Abort the currently streaming assistant turn.
+    CancelGeneration {
+        /// Target conversation.
+        conversation_id: ConversationId,
+    },
+    /// Create and select a new conversation.
+    NewConversation,
+    /// Load messages for an existing conversation.
+    SelectConversation {
+        /// Selected conversation.
+        conversation_id: ConversationId,
+    },
+    /// Request cancellation of a long-running tracked operation.
+    CancelOperation {
+        /// Operation to cancel.
+        operation_id: OperationId,
+    },
+    /// Dismiss a surfaced operation error banner.
+    DismissProgressError {
+        /// Failed operation ID.
+        operation_id: OperationId,
+    },
+    /// Request an immediate Dreadnought health & model refresh.
+    RefreshEngine,
+    /// Atomically switch active persona.
+    SwitchPersona {
+        /// Target persona ID.
+        persona_id: PersonaId,
+    },
+    /// Create a new persona profile.
+    CreatePersona {
+        /// Display name.
+        name: String,
+        /// System prompt.
+        system_prompt: String,
+        /// Voice provider metadata label.
+        voice_provider: String,
+        /// Voice ID metadata label.
+        voice_id: String,
+    },
+    /// Update an existing persona profile (including voice metadata & prompt).
+    UpdatePersona(PersonaRecord),
+    /// Safeguarded delete of a persona profile.
+    DeletePersona {
+        /// Persona ID to remove.
+        persona_id: PersonaId,
+    },
+    /// Enable or disable Chain of Verification for upcoming user turns.
+    SetVerificationEnabled(bool),
+    /// Trigger an immediate `~/library` metadata/stability scan.
+    ScanLibraryNow,
+    /// Ingest a discovered/deferred (or explicitly overridden declined) library file.
+    IngestLibraryFile {
+        /// File record ID.
+        file_id: LibraryFileId,
+        /// Explicit user override when re-ingesting a declined file.
+        allow_declined: bool,
+    },
+    /// Defer prompting for `file_id` for 24 hours.
+    DeferLibraryFile {
+        /// File record ID.
+        file_id: LibraryFileId,
+    },
+    /// Permanently decline `file_id` so it is never re-prompted or auto-ingested.
+    DeclineLibraryFile {
+        /// File record ID.
+        file_id: LibraryFileId,
+    },
+    /// Create a calendar event.
+    CreateEvent {
+        /// Title.
+        title: String,
+        /// Start timestamp (RFC 3339).
+        starts_at_rfc3339: String,
+        /// End timestamp (RFC 3339).
+        ends_at_rfc3339: String,
+        /// IANA timezone.
+        timezone: String,
+        /// Optional RFC 5545 RRULE.
+        rrule: Option<String>,
+    },
+    /// Update event status (triggers transactional task sync).
+    SetEventStatus {
+        /// Event ID.
+        event_id: EventId,
+        /// Target status.
+        status: EventStatus,
+    },
+    /// Delete a calendar event.
+    DeleteEvent {
+        /// Event ID.
+        event_id: EventId,
+    },
+    /// Create a task.
+    CreateTask {
+        /// Title.
+        title: String,
+        /// Priority tier.
+        priority: TaskPriority,
+        /// Optional due date (RFC 3339).
+        due_at_rfc3339: Option<String>,
+    },
+    /// Update task status (triggers transactional event sync).
+    SetTaskStatus {
+        /// Task ID.
+        task_id: TaskId,
+        /// Target status.
+        status: TaskStatus,
+    },
+    /// Delete a task.
+    DeleteTask {
+        /// Task ID.
+        task_id: TaskId,
+    },
+    /// Create a recurring routine.
+    CreateRoutine {
+        /// Title.
+        title: String,
+        /// IANA timezone.
+        timezone: String,
+        /// RFC 5545 RRULE string.
+        rrule: String,
+        /// Materialization target kind.
+        target_kind: RoutineTargetKind,
+    },
+    /// Refresh calendar/tasks/routines and trigger immediate catch-up processing.
+    RefreshCalendar,
+    /// Enable or disable Rig agent tool calls for subsequent turns.
+    SetToolsEnabled(bool),
+    /// Acknowledge an active Attention Beacon.
+    AcknowledgeBeacon {
+        /// Target beacon ID.
+        beacon_id: BeaconId,
+    },
+    /// Snooze an active Attention Beacon until an RFC 3339 timestamp.
+    SnoozeBeacon {
+        /// Target beacon ID.
+        beacon_id: BeaconId,
+        /// Target wake timestamp (RFC 3339).
+        until_rfc3339: String,
+    },
+    /// Resolve an open Attention Beacon.
+    ResolveBeacon {
+        /// Target beacon ID.
+        beacon_id: BeaconId,
+        /// Optional resolution note.
+        note: Option<String>,
+    },
+    /// Dismiss an open Attention Beacon.
+    DismissBeacon {
+        /// Target beacon ID.
+        beacon_id: BeaconId,
+    },
+    /// Toggle manual Focus Mode suppression.
+    SetFocusMode(bool),
+    /// Persist an updated per-kind Attention Beacon rule.
+    UpdateBeaconRule(BeaconRule),
+    /// Persist updated Quiet Hours / Reduced Motion / Focus settings.
+    UpdateQuietHours(QuietHoursConfig),
+    /// Request immediate Attention Beacons refresh for the active persona.
+    RefreshBeacons,
+}
+
+/// Events pushed from the Tokio runtime to the GPUI UI thread.
+#[derive(Debug, Clone)]
+pub enum UiEvent {
+    /// Initial or refreshed conversation list and selected thread messages.
+    Hydrated {
+        /// Active persona display name.
+        persona_name: String,
+        /// Conversations owned by the active persona.
+        conversations: Vec<ConversationRecord>,
+        /// Currently selected conversation.
+        active_conversation: ConversationId,
+        /// Chronological messages in `active_conversation`.
+        messages: Vec<MessageRecord>,
+    },
+    /// A new message was committed or initialized (e.g., user prompt or streaming placeholder).
+    MessageAdded(MessageRecord),
+    /// Incremental visible content delta for a streaming assistant message.
+    StreamContentDelta {
+        /// Message being streamed.
+        message_id: MessageId,
+        /// Text chunk to append.
+        delta: String,
+    },
+    /// Incremental reasoning delta for a streaming assistant message.
+    StreamReasoningDelta {
+        /// Message being streamed.
+        message_id: MessageId,
+        /// Reasoning chunk to append.
+        delta: String,
+    },
+    /// Streaming generation finished normally.
+    StreamFinished {
+        /// Completed message ID.
+        message_id: MessageId,
+        /// Final completion token count if reported.
+        token_count: Option<u32>,
+    },
+    /// Streaming generation was cancelled mid-stream (partial content preserved).
+    StreamCancelled {
+        /// Cancelled message ID.
+        message_id: MessageId,
+    },
+    /// Streaming or engine command failed with an explicit error.
+    StreamError {
+        /// Associated message ID, if a placeholder message was created.
+        message_id: Option<MessageId>,
+        /// Exact error description.
+        error: String,
+    },
+    /// Dreadnought engine health and active model changed.
+    EngineStatus {
+        /// Current health state.
+        state: EngineHealthState,
+        /// Discovered or configured model identifier.
+        model_id: Option<String>,
+        /// Probe latency in ms.
+        latency_ms: Option<u64>,
+        /// Error detail when unavailable/unreachable.
+        error_summary: Option<String>,
+    },
+    /// Persona roster, active persona, emotion inspector, and memory count updated.
+    PersonasUpdated {
+        /// All available personas.
+        personas: Vec<PersonaRecord>,
+        /// Currently active persona (boxed to keep `UiEvent` compact).
+        active_persona: Box<PersonaRecord>,
+        /// Current affective inspector state for `active_persona`.
+        emotion: EmotionInspectorState,
+        /// Scoped Engram fact count for `active_persona`.
+        fact_count: usize,
+    },
+    /// Live heartbeat or stimulus update for the active persona's emotion state.
+    EmotionStateUpdated(EmotionInspectorState),
+    /// Scoped Engram memory fact count updated.
+    MemoryFactsUpdated {
+        /// Owning persona ID.
+        persona_id: PersonaId,
+        /// Valid stored fact count in scope.
+        fact_count: usize,
+    },
+    /// Tracked `~/library` file roster updated.
+    LibraryFilesUpdated(Vec<LibraryFileRecord>),
+    /// Active Chain of Verification toggle state updated.
+    VerificationSettingChanged(bool),
+    /// Live Chain of Verification stage progression for a turn.
+    VerificationProgress {
+        /// Assistant message being verified.
+        message_id: MessageId,
+        /// Current CoV step.
+        stage: VerifyStage,
+    },
+    /// Completed Chain of Verification provenance report ready for UI inspection.
+    VerificationReportReady {
+        /// Verified assistant message ID.
+        message_id: MessageId,
+        /// Structured provenance report.
+        report: Box<VerificationReport>,
+    },
+    /// Calendar events, tasks, and routines snapshot updated.
+    CalendarUpdated {
+        /// Current calendar events.
+        events: Vec<CalendarEvent>,
+        /// Current tasks.
+        tasks: Vec<TaskRecord>,
+        /// Configured recurring routines.
+        routines: Vec<RoutineRecord>,
+    },
+    /// Active Rig agent tools toggle state updated.
+    ToolsSettingChanged(bool),
+    /// Live or hydrated tool invocation execution card updated.
+    ToolExecutionUpdated(ToolExecutionRecord),
+    /// Scoped Attention Beacons, per-kind rules, Quiet Hours config, and optional toast updated.
+    BeaconsUpdated {
+        /// Beacons visible to the currently active persona (`Global | Persona(active)`).
+        beacons: Vec<Beacon>,
+        /// Effective per-kind rules across all 10 beacon kinds.
+        rules: Vec<BeaconRule>,
+        /// Active Quiet Hours / Focus Mode / Reduced Motion settings.
+        quiet_config: QuietHoursConfig,
+        /// Newly arrived non-suppressed Urgent/Critical toast candidate, if any.
+        toast_beacon: Option<Box<Beacon>>,
+    },
+}
+
+/// Shared UI bridge passed to GPUI views.
+pub struct UiBridge {
+    /// Outbound command sender to Tokio runtime.
+    pub cmd_tx: mpsc::Sender<UiCommand>,
+    /// Inbound UI event receiver drained inside GPUI `cx.spawn`.
+    pub event_rx: Option<mpsc::Receiver<UiEvent>>,
+    /// Live watch receiver for centralized progress tracking.
+    pub progress_rx: watch::Receiver<ProgressSnapshot>,
+    /// Live watch receiver for centralized 1s heartbeat diagnostics.
+    pub heartbeat_rx: watch::Receiver<HeartbeatDiagnostics>,
+    /// Initial typography configuration.
+    pub typography: TypographyConfig,
+}
