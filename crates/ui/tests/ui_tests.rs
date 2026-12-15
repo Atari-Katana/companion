@@ -380,6 +380,30 @@ async fn tool_execution_cards_track_live_lifecycle(cx: &mut TestAppContext) {
     };
 
     view.update(vcx, |view, cx| {
+        let cid = ConversationId::new();
+        let pid = PersonaId::new();
+        view.apply_ui_event(UiEvent::Hydrated {
+            persona_name: "Companion".to_owned(),
+            conversations: vec![ConversationRecord {
+                id: cid,
+                persona_id: pid,
+                title: "Test".to_owned(),
+                created_at: Utc::now(),
+                updated_at: Utc::now(),
+            }],
+            active_conversation: cid,
+            messages: vec![MessageRecord {
+                id: msg_id,
+                conversation_id: cid,
+                persona_id: pid,
+                role: MessageRole::Assistant,
+                content: String::new(),
+                reasoning_content: None,
+                status: MessageStatus::Streaming,
+                token_count: None,
+                created_at: Utc::now(),
+            }],
+        });
         view.apply_ui_event(UiEvent::ToolsSettingChanged(true));
         view.apply_ui_event(UiEvent::ToolExecutionUpdated(running));
         view.apply_ui_event(UiEvent::ToolExecutionUpdated(completed));
@@ -425,6 +449,7 @@ async fn attention_beacons_rail_drawer_tabs_toast_and_persona_filter_work(cx: &m
         inject_into_context: true,
     };
 
+    let b1_id = b1.id;
     view.update(vcx, |view, cx| {
         view.apply_ui_event(UiEvent::BeaconsUpdated {
             beacons: vec![b1.clone()],
@@ -433,8 +458,9 @@ async fn attention_beacons_rail_drawer_tabs_toast_and_persona_filter_work(cx: &m
                 focus_mode: true,
                 ..QuietHoursConfig::default()
             },
-            toast_beacon: Some(Box::new(b1.clone())),
+            toast_beacon: Some(Box::new(b1)),
         });
+        assert_eq!(view.toast_beacon().map(|b| b.id), Some(b1_id));
         view.set_beacon_tab(BeaconFilterTab::ActionablePlus);
         view.toggle_beacon_drawer();
         cx.notify();
@@ -445,6 +471,6 @@ async fn attention_beacons_rail_drawer_tabs_toast_and_persona_filter_work(cx: &m
         assert_eq!(view.beacon_tab(), BeaconFilterTab::ActionablePlus);
         assert!(view.show_beacons());
         assert!(view.quiet_config().focus_mode);
-        assert_eq!(view.toast_beacon().map(|b| b.id), Some(b1.id));
+        assert!(view.toast_beacon().is_none());
     });
 }

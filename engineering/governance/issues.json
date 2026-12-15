@@ -1,6 +1,6 @@
 {
   "baseline_commit": "8b60b5a",
-  "updated_at": "2026-12-15T04:20:00Z",
+  "updated_at": "2026-12-15T05:28:00Z",
   "issues": [
     {
       "id": "ISS-001",
@@ -1224,13 +1224,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Focus composer on window creation, implement char-cursor editing & focus border & max_h scroll, validate active_conversation before take_submit_text.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R2)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R2)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W4",
+          "timestamp": "2026-12-15T05:27:34Z",
+          "proposal": "engineering/proposals/wave4-ui-composer-state.md",
+          "verification": "engineering/verification/regression/wave4.md"
+        }
+      ],
       "acceptance_criteria": "GPUI tests verify cursor editing, Ctrl+A/Left/Delete/Shift+Enter, Ctrl+Enter ignored, and pre-hydration draft preservation.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates; mutation spot-checks 3/3 killed (wave4.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-027",
@@ -1272,13 +1279,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Refactor cramped inspector rows into stacked/flex_wrap rows with min_w_0, remove nested max_h_48 scroll containers, add min_h_0 to progress-ops-scroll.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R2)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R2)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W4",
+          "timestamp": "2026-12-15T05:27:34Z",
+          "proposal": "engineering/proposals/wave4-ui-editors-layout.md",
+          "verification": "engineering/verification/regression/wave4.md"
+        }
+      ],
       "acceptance_criteria": "GPUI render tests + code audit confirm all inspector controls fit within 390px.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates; mutation spot-checks 3/3 killed (wave4.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-028",
@@ -1325,13 +1339,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Add reusable UiTextInput component; wire interactive editors for Personas, Calendar/Tasks/Routines, Threads, and Beacon Settings + RefreshBeacons + delete confirmations + local Day/Agenda tasks.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R2)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R2)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W4",
+          "timestamp": "2026-12-15T05:27:34Z",
+          "proposal": "engineering/proposals/wave4-ui-editors-layout.md",
+          "verification": "engineering/verification/regression/wave4.md"
+        }
+      ],
       "acceptance_criteria": "GPUI tests verify interactive text input editing and command dispatch for Persona, Calendar, Thread, and Beacon settings.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates; mutation spot-checks 3/3 killed (wave4.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-029",
@@ -1363,13 +1384,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Split error banners, sanitize Hydrated/EmotionStateUpdated/VerificationReportReady/ToolExecutionUpdated/beacon_pulse state transitions, add cx.notify() to Calendar click handlers.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R2)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R2)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W4",
+          "timestamp": "2026-12-15T05:27:34Z",
+          "proposal": "engineering/proposals/wave4-ui-composer-state.md",
+          "verification": "engineering/verification/regression/wave4.md"
+        }
+      ],
       "acceptance_criteria": "GPUI tests verify error persistence across healthy probes, clean Hydrated reset, emotion persona guard, and toast/pulse state.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates; mutation spot-checks 3/3 killed (wave4.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-030",
@@ -1398,13 +1426,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Implement structured table block parsing, list depth counter, paragraph spacing in quotes/lists, visible link URLs, ordered list numbering, and copy feedback.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R2)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R2)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W4",
+          "timestamp": "2026-12-15T05:27:34Z",
+          "proposal": "engineering/proposals/wave4-ui-composer-state.md",
+          "verification": "engineering/verification/regression/wave4.md"
+        }
+      ],
       "acceptance_criteria": "Unit tests cover tables, nested lists+code, multi-para blockquotes, ordered lists, and link URLs.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates; mutation spot-checks 3/3 killed (wave4.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-031",
@@ -1441,13 +1476,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Handle progress window close lifecycle, fix Decline text_on_accent contrast, deduplicate font registration & validate all .ttc faces & case-insensitive match, log send_cmd errors.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R2)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R2)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W4",
+          "timestamp": "2026-12-15T05:27:34Z",
+          "proposal": "engineering/proposals/wave4-ui-composer-state.md",
+          "verification": "engineering/verification/regression/wave4.md"
+        }
+      ],
       "acceptance_criteria": "Typography, contrast, and cancel feedback unit/GPUI tests pass.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates; mutation spot-checks 3/3 killed (wave4.md).",
+      "final_disposition": "resolved"
     }
   ]
 }

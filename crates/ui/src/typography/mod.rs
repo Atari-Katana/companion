@@ -6,12 +6,18 @@
 //! 4. Dependencies: `gpui::App`, `companion-core`, `crate::typography::loader`.
 //! 5. Relationships: Owned by `ChatWorkspaceView` and inspected in `diagnostics.rs`.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use companion_core::{FontRole, TypographyConfig};
-use gpui::App;
+use gpui::{App, Global};
 
 pub mod loader;
+
+#[derive(Default)]
+struct RegisteredUserFonts(HashSet<(u64, usize)>);
+
+impl Global for RegisteredUserFonts {}
 
 /// Effective resolved font settings for a single [`FontRole`].
 #[derive(Debug, Clone, PartialEq)]
@@ -49,16 +55,62 @@ impl FontManager {
         mgr
     }
 
-    /// Scans `fonts_dir`, loads valid fonts into GPUI `cx.text_system()`, and refreshes warnings.
-    pub fn reload_in_gpui(&mut self, cx: &App) {
+    /// Scans `fonts_dir`, deduplicates against `RegisteredUserFonts`, loads new fonts into GPUI, and refreshes warnings.
+    pub fn reload_in_gpui(&mut self, cx: &mut App) {
         let scan = loader::scan_and_validate_fonts(&self.config.fonts_dir);
-        self.loaded_user_files = scan.loaded_files;
-        let mut warnings = scan.warnings;
+        self.register_dedup_fonts(scan.valid_fonts, scan.loaded_files, scan.warnings, cx);
+    }
 
-        if !scan.valid_fonts.is_empty()
-            && let Err(err) = cx.text_system().add_fonts(scan.valid_fonts)
-        {
-            warnings.push(format!("GPUI font registration warning: {err}"));
+    /// Applies pre-loaded [`TypographyConfig`] and validated font blobs from Tokio with zero disk I/O.
+    pub fn apply_preloaded(
+        &mut self,
+        config: TypographyConfig,
+        font_blobs: Vec<Vec<u8>>,
+        warnings: Vec<String>,
+        cx: &mut App,
+    ) {
+        self.config = config;
+        let loaded_files = font_blobs.len();
+        let cows = font_blobs.into_iter().map(Cow::Owned).collect();
+        self.register_dedup_fonts(cows, loaded_files, warnings, cx);
+    }
+
+    /// Resolves font roles against currently registered GPUI system fonts without disk I/O or buffer re-registration.
+    pub fn refresh_resolved_from_system(&mut self, cx: &App) {
+        let available: HashSet<String> = cx.text_system().all_font_names().into_iter().collect();
+        self.warnings.clear();
+        self.recompute_resolved(&available);
+    }
+
+    fn register_dedup_fonts(
+        &mut self,
+        fonts: Vec<Cow<'static, [u8]>>,
+        loaded_files: usize,
+        mut warnings: Vec<String>,
+        cx: &mut App,
+    ) {
+        type FontEntry = (Cow<'static, [u8]>, (u64, usize));
+        self.loaded_user_files = loaded_files;
+        let newly_loaded: Vec<FontEntry> = {
+            let reg = cx.default_global::<RegisteredUserFonts>();
+            fonts
+                .into_iter()
+                .filter_map(|blob| {
+                    let key = loader::font_blob_key(&blob);
+                    (!reg.0.contains(&key)).then_some((blob, key))
+                })
+                .collect()
+        };
+
+        if !newly_loaded.is_empty() {
+            let (blobs, keys): (Vec<_>, Vec<_>) = newly_loaded.into_iter().unzip();
+            match cx.text_system().add_fonts(blobs) {
+                Ok(()) => {
+                    let reg = cx.default_global::<RegisteredUserFonts>();
+                    reg.0.extend(keys);
+                }
+                Err(err) => warnings.push(format!("GPUI font registration warning: {err}")),
+            }
         }
 
         let available: HashSet<String> = cx.text_system().all_font_names().into_iter().collect();

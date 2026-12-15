@@ -358,6 +358,26 @@ impl CalendarService {
         Ok(self.repo.list_routines().await?)
     }
 
+    /// Deletes a recurring routine by ID, clearing `routine_id` references on materialized items.
+    pub async fn delete_routine(&self, id: RoutineId) -> Result<(), CalendarError> {
+        if !self.repo.delete_routine(id).await? {
+            return Err(CalendarError::NotFound(format!("routine {id}")));
+        }
+        Ok(())
+    }
+
+    /// Activates or pauses a recurring routine by ID.
+    pub async fn set_routine_active(
+        &self,
+        id: RoutineId,
+        active: bool,
+    ) -> Result<(), CalendarError> {
+        if !self.repo.set_routine_active(id, active, Utc::now()).await? {
+            return Err(CalendarError::NotFound(format!("routine {id}")));
+        }
+        Ok(())
+    }
+
     /// Creates a reminder tied to an event or task.
     pub async fn create_reminder(
         &self,

@@ -19,6 +19,8 @@ pub mod markdown;
 pub mod persona_panel;
 pub mod primitives;
 pub mod progress_window;
+pub mod text_edit;
+pub mod text_input;
 pub mod theme;
 pub mod tool_cards;
 pub mod typography;

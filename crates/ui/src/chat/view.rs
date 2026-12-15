@@ -3,15 +3,15 @@
 //! 1. Responsibility: Manages conversation state, theme mode, single-slot inspector, and 4-region layout.
 //! 2. Why it exists: Serves as the root interactive GPUI view of Companion.
 //! 3. Architectural boundaries: GPUI view layer; sends `UiCommand` and receives `UiEvent`/`watch` snapshots.
-//! 4. Dependencies: `gpui`, `tokio`, `companion-{core,heartbeat,progress}`, `crate::{beacons,bridge,chat,layout,library_panel,theme,typography}`.
+//! 4. Dependencies: `gpui`, `tokio`, `companion-{core,heartbeat,progress}`, `crate::{beacons,bridge,chat,layout,library_panel,text_input,theme,typography}`.
 //! 5. Relationships: Created by `crates/app/src/gui.rs` and tested in `crates/ui/tests/`.
 
 use std::collections::{HashMap, HashSet};
 
 use companion_core::{
     Beacon, BeaconRule, BeaconState, CalendarEvent, ConversationId, ConversationRecord,
-    EngineHealthState, LibraryFileRecord, MessageId, MessageRecord, MessageStatus, PersonaRecord,
-    QuietHoursConfig, RoutineRecord, TaskPriority, TaskRecord, ToolExecutionRecord,
+    EngineHealthState, LibraryFileRecord, MessageId, MessageRecord, MessageStatus, PersonaId,
+    PersonaRecord, QuietHoursConfig, RoutineRecord, TaskPriority, TaskRecord, ToolExecutionRecord,
     VerificationReport, VerifyStage,
 };
 use companion_emotion::EmotionInspectorState;
@@ -21,13 +21,14 @@ use gpui::{Context, FocusHandle, Focusable, GpuSpecs, ScrollHandle, Window, div,
 use tokio::sync::{mpsc, watch};
 
 use crate::beacons::BeaconFilterTab;
-use crate::bridge::{UiBridge, UiCommand};
+use crate::bridge::{UiBridge, UiCommand, UiEvent};
 use crate::calendar::CalendarTab;
 use crate::chat::composer::ChatComposer;
 use crate::layout::{
     ActivityRailCallbacks, ActivityRailProps, InspectorPane, StatusFooterProps,
     render_activity_rail, render_status_footer,
 };
+use crate::text_input::UiTextInput;
 use crate::theme::{ThemeColors, ThemeMode};
 use crate::typography::FontManager;
 
@@ -49,6 +50,7 @@ pub struct ChatWorkspaceView {
     pub(crate) messages: Vec<MessageRecord>,
     pub(crate) expanded_reasoning: HashSet<MessageId>,
     pub(crate) expanded_verifications: HashSet<MessageId>,
+    pub(crate) copied_code_id: Option<String>,
     pub(crate) verify_enabled: bool,
     pub(crate) tools_enabled: bool,
     pub(crate) verify_stages: HashMap<MessageId, VerifyStage>,
@@ -61,12 +63,23 @@ pub struct ChatWorkspaceView {
     pub(crate) calendar_tab: CalendarTab,
     pub(crate) draft_task_priority: TaskPriority,
     pub(crate) draft_timezone: String,
+    pub(crate) cal_title_input: UiTextInput,
+    pub(crate) cal_when_input: UiTextInput,
+    pub(crate) cal_rrule_input: UiTextInput,
+    pub(crate) persona_name_input: UiTextInput,
+    pub(crate) persona_prompt_input: UiTextInput,
+    pub(crate) persona_voice_provider_input: UiTextInput,
+    pub(crate) persona_voice_id_input: UiTextInput,
+    pub(crate) pending_delete_persona: Option<PersonaId>,
+    pub(crate) thread_rename_input: UiTextInput,
+    pub(crate) renaming_conversation: Option<ConversationId>,
     pub(crate) composer: ChatComposer,
     pub(crate) scroll_handle: ScrollHandle,
     pub(crate) engine_state: EngineHealthState,
     pub(crate) engine_model: Option<String>,
     pub(crate) engine_latency_ms: Option<u64>,
-    pub(crate) banner_error: Option<String>,
+    pub(crate) engine_banner_error: Option<String>,
+    pub(crate) action_banner_error: Option<String>,
     pub(crate) active_inspector: Option<InspectorPane>,
     pub(crate) show_beacon_settings: bool,
     pub(crate) beacon_pulse: bool,
@@ -95,7 +108,7 @@ impl ChatWorkspaceView {
                 while let Some(ev) = event_rx.recv().await {
                     let ok = this
                         .update(cx, |view, cx| {
-                            view.apply_ui_event(ev);
+                            view.apply_ui_event_in_cx(ev, cx);
                             cx.notify();
                         })
                         .is_ok();
@@ -145,6 +158,7 @@ impl ChatWorkspaceView {
             messages: Vec::new(),
             expanded_reasoning: HashSet::new(),
             expanded_verifications: HashSet::new(),
+            copied_code_id: None,
             verify_enabled: false,
             tools_enabled: false,
             verify_stages: HashMap::new(),
@@ -157,12 +171,55 @@ impl ChatWorkspaceView {
             calendar_tab: CalendarTab::Agenda,
             draft_task_priority: TaskPriority::Medium,
             draft_timezone: "UTC".to_owned(),
+            cal_title_input: UiTextInput::new(
+                "cal-title-input",
+                "Title (event / task / routine)",
+                cx.focus_handle(),
+            ),
+            cal_when_input: UiTextInput::new(
+                "cal-when-input",
+                "+1h / +30m / +2d or RFC3339",
+                cx.focus_handle(),
+            ),
+            cal_rrule_input: UiTextInput::new(
+                "cal-rrule-input",
+                "RRULE (e.g. FREQ=DAILY;INTERVAL=1)",
+                cx.focus_handle(),
+            ),
+            persona_name_input: UiTextInput::new(
+                "persona-name-input",
+                "Persona name (blank = auto)",
+                cx.focus_handle(),
+            ),
+            persona_prompt_input: UiTextInput::new(
+                "persona-prompt-input",
+                "System prompt",
+                cx.focus_handle(),
+            ),
+            persona_voice_provider_input: UiTextInput::new(
+                "persona-voice-provider-input",
+                "Voice provider (e.g. kokoro)",
+                cx.focus_handle(),
+            ),
+            persona_voice_id_input: UiTextInput::new(
+                "persona-voice-id-input",
+                "Voice ID (e.g. af_sky)",
+                cx.focus_handle(),
+            ),
+            pending_delete_persona: None,
+            thread_rename_input: UiTextInput::new(
+                "thread-rename-input",
+                "New thread title",
+                cx.focus_handle(),
+            ),
+            renaming_conversation: None,
             composer: ChatComposer::new(cx.focus_handle()),
             scroll_handle: ScrollHandle::new(),
             engine_state: EngineHealthState::Unknown,
             engine_model: None,
             engine_latency_ms: None,
-            banner_error: None,
+            engine_banner_error: None,
+            action_banner_error: None,
             active_inspector: None,
             show_beacon_settings: false,
             beacon_pulse: false,
@@ -176,14 +233,16 @@ impl ChatWorkspaceView {
         }
     }
 
-    pub(super) fn is_streaming(&self) -> bool {
+    pub(crate) fn is_streaming(&self) -> bool {
         self.messages
             .iter()
             .any(|m| m.status == MessageStatus::Streaming)
     }
 
     pub(crate) fn send_cmd(&self, cmd: UiCommand) {
-        let _ = self.cmd_tx.try_send(cmd);
+        if let Err(err) = self.cmd_tx.try_send(cmd) {
+            tracing::warn!(?err, "Failed to enqueue UiCommand onto bridge channel");
+        }
     }
 
     pub(super) fn dispatch_submit_or_stop(&mut self) {
@@ -193,15 +252,100 @@ impl ChatWorkspaceView {
                     conversation_id: cid,
                 });
             }
-        } else if let Some(text) = self.composer.take_submit_text()
-            && let Some(cid) = self.active_conversation
-        {
-            self.banner_error = None;
+            return;
+        }
+        let Some(cid) = self.active_conversation else {
+            if !self.composer.text().trim().is_empty() {
+                self.action_banner_error =
+                    Some("Wait for conversation hydration before sending.".to_owned());
+            }
+            return;
+        };
+        if let Some(text) = self.composer.take_submit_text() {
+            self.action_banner_error = None;
             self.send_cmd(UiCommand::SendMessage {
                 conversation_id: cid,
                 text,
             });
         }
+    }
+
+    /// Processes a [`UiEvent`] with GPUI `Context` access (handling `TypographyUpdated` via `App`).
+    pub fn apply_ui_event_in_cx(&mut self, event: UiEvent, cx: &mut Context<Self>) {
+        match event {
+            UiEvent::TypographyUpdated {
+                config,
+                font_blobs,
+                warnings,
+            } => self
+                .fonts
+                .apply_preloaded(*config, font_blobs, warnings, cx),
+            other => self.apply_ui_event(other),
+        }
+    }
+
+    pub(crate) fn submit_create_persona(&mut self) {
+        let typed = self.persona_name_input.text().trim().to_owned();
+        let name = if typed.is_empty() {
+            (1..)
+                .map(|n| format!("Persona {n}"))
+                .find(|cand| {
+                    !self
+                        .personas
+                        .iter()
+                        .any(|p| p.name.eq_ignore_ascii_case(cand))
+                })
+                .unwrap_or_else(|| "Persona".to_owned())
+        } else {
+            typed
+        };
+        let prompt = self.persona_prompt_input.text().trim();
+        let system_prompt = if prompt.is_empty() {
+            "You are a helpful, attentive companion.".to_owned()
+        } else {
+            prompt.to_owned()
+        };
+        let vp = self.persona_voice_provider_input.text().trim();
+        let vid = self.persona_voice_id_input.text().trim();
+        self.send_cmd(UiCommand::CreatePersona {
+            name,
+            system_prompt,
+            voice_provider: if vp.is_empty() {
+                "none".to_owned()
+            } else {
+                vp.to_owned()
+            },
+            voice_id: if vid.is_empty() {
+                "default".to_owned()
+            } else {
+                vid.to_owned()
+            },
+        });
+        self.persona_name_input.clear();
+        self.persona_prompt_input.clear();
+    }
+
+    pub(crate) fn submit_save_active_persona(&mut self) {
+        let Some(mut updated) = self.active_persona.clone() else {
+            return;
+        };
+        let name = self.persona_name_input.text().trim();
+        if !name.is_empty() {
+            updated.name = name.to_owned();
+        }
+        let prompt = self.persona_prompt_input.text().trim();
+        if !prompt.is_empty() {
+            updated.system_prompt = prompt.to_owned();
+        }
+        let vp = self.persona_voice_provider_input.text().trim();
+        if !vp.is_empty() {
+            updated.voice_config.provider_label = vp.to_owned();
+        }
+        let vid = self.persona_voice_id_input.text().trim();
+        if !vid.is_empty() {
+            updated.voice_config.voice_id = vid.to_owned();
+        }
+        self.send_cmd(UiCommand::UpdatePersona(updated));
     }
 }
 
@@ -212,7 +356,7 @@ impl Focusable for ChatWorkspaceView {
 }
 
 impl Render for ChatWorkspaceView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let streaming = self.is_streaming();
         let recent_errors = self.progress_rx.borrow().recent_errors.clone();
@@ -241,9 +385,7 @@ impl Render for ChatWorkspaceView {
                 theme: &theme,
             },
             ActivityRailCallbacks {
-                on_toggle_pane: |this: &mut Self, pane| {
-                    this.toggle_inspector(pane);
-                },
+                on_toggle_pane: |this: &mut Self, pane| this.toggle_inspector(pane),
                 on_toggle_focus: |this: &mut Self| {
                     let next = !this.quiet_config.focus_mode;
                     this.quiet_config.focus_mode = next;
@@ -259,6 +401,7 @@ impl Render for ChatWorkspaceView {
             &new_lib_files,
             streaming,
             &theme,
+            window,
             cx,
         );
 
@@ -271,8 +414,8 @@ impl Render for ChatWorkspaceView {
             .child(center_col);
 
         if let Some(pane) = self.active_inspector {
-            workspace_row =
-                workspace_row.child(self.render_inspector_studio(pane, &hb_snap, &theme, cx));
+            workspace_row = workspace_row
+                .child(self.render_inspector_studio(pane, &hb_snap, &theme, window, cx));
         }
 
         let emotion_summary = self

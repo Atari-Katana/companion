@@ -14,7 +14,7 @@ use companion_core::{
 };
 use gpui::{AnyElement, Context, Div, FontWeight, SharedString, div, prelude::*, px};
 
-use crate::markdown::render_markdown;
+use crate::markdown::render_markdown_with_copy;
 use crate::theme::{ThemeColors, apply_font_role};
 use crate::tool_cards::render_tool_cards;
 use crate::typography::FontManager;
@@ -40,6 +40,8 @@ pub struct MessageCardProps<'a> {
     pub verify: MessageVerifyContext<'a>,
     /// Chronological Rig tool execution cards attached to this message.
     pub tool_executions: &'a [ToolExecutionRecord],
+    /// Code-block Copy button ID most recently copied for visual `"Copied"` state.
+    pub copied_code_id: Option<&'a str>,
     /// Active typography manager.
     pub fonts: &'a FontManager,
     /// Active theme palette.
@@ -52,6 +54,7 @@ pub fn render_message_card<V: 'static>(
     cx: &mut Context<V>,
     on_toggle_reasoning: impl Fn(&mut V, MessageId) + Clone + 'static,
     on_toggle_verify: impl Fn(&mut V, MessageId) + Clone + 'static,
+    on_code_copied: impl Fn(&mut V, String) + Clone + 'static,
 ) -> AnyElement {
     let msg = props.msg;
     let fonts = props.fonts;
@@ -115,7 +118,15 @@ pub fn render_message_card<V: 'static>(
 
     if !msg.content.is_empty() {
         let body = if msg.role == MessageRole::Assistant {
-            render_markdown(&format!("msg-{msg_id}"), &msg.content, fonts, theme)
+            render_markdown_with_copy(
+                &format!("msg-{msg_id}"),
+                &msg.content,
+                props.copied_code_id,
+                fonts,
+                theme,
+                cx,
+                on_code_copied,
+            )
         } else {
             apply_font_role(div(), fonts, FontRole::ChatBody)
                 .text_color(theme.text_primary)

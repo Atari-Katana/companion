@@ -6,10 +6,13 @@
 //! 4. Dependencies: `serde_json`, `tracing`, `companion-{core,storage,ui}`.
 //! 5. Relationships: Called by `runtime.rs`, `commands.rs`, `commands_beacons.rs`, and `turn_runner.rs`.
 
+use std::path::Path;
+
 use companion_beacons::BeaconService;
-use companion_core::{AppConfig, ConversationId, PersonaId, QuietHoursConfig};
+use companion_core::{AppConfig, ConversationId, PersonaId, QuietHoursConfig, TypographyConfig};
 use companion_storage::ChatRepository;
 use companion_ui::UiEvent;
+use companion_ui::typography::loader::scan_and_validate_fonts;
 
 use crate::commands::{CommandContext, emit_conversation_reports, emit_conversation_tools};
 
@@ -117,5 +120,45 @@ pub(crate) async fn maybe_auto_rename_conversation(
             .await;
         emit_conversation_reports(&ctx.verify_repo, conversation_id, &ctx.event_tx).await;
         emit_conversation_tools(&ctx.tool_repo, conversation_id, &ctx.event_tx).await;
+    }
+}
+
+/// Asynchronously reloads `config.toml` typography (if present) and scans user fonts off-thread.
+pub(crate) async fn reload_typography_and_fonts(
+    config_path: Option<&Path>,
+    fallback: &TypographyConfig,
+) -> (TypographyConfig, Vec<Vec<u8>>, Vec<String>) {
+    let mut warnings = Vec::new();
+    let mut typography = fallback.clone();
+    let resolved_path = config_path.map(Path::to_path_buf).or_else(|| {
+        let def = AppConfig::default_path();
+        def.exists().then_some(def)
+    });
+
+    if let Some(path) = resolved_path
+        && path.exists()
+    {
+        match tokio::task::spawn_blocking(move || AppConfig::load_or_default(&path)).await {
+            Ok(Ok(parsed)) => typography = parsed.typography,
+            Ok(Err(err)) => warnings.push(format!("Config reload failed: {err}")),
+            Err(err) => warnings.push(format!("Config reload task failed: {err}")),
+        }
+    }
+
+    let fonts_dir = typography.fonts_dir.clone();
+    match tokio::task::spawn_blocking(move || scan_and_validate_fonts(&fonts_dir)).await {
+        Ok(scan) => {
+            warnings.extend(scan.warnings);
+            let blobs = scan
+                .valid_fonts
+                .into_iter()
+                .map(std::borrow::Cow::into_owned)
+                .collect();
+            (typography, blobs, warnings)
+        }
+        Err(err) => {
+            warnings.push(format!("Font scan task failed: {err}"));
+            (typography, Vec::new(), warnings)
+        }
     }
 }

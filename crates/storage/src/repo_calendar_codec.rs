@@ -166,3 +166,69 @@ pub(crate) fn parse_dt(field: &'static str, raw: &str) -> Result<DateTime<Utc>, 
             details: e.to_string(),
         })
 }
+
+pub(crate) async fn insert_event_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    ev: &CalendarEvent,
+) -> Result<(), StorageError> {
+    sqlx::query(
+        "INSERT INTO calendar_events (
+            id, title, description, starts_at, ends_at, timezone, rrule, status,
+            linked_task_id, routine_id, created_at, updated_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+        ON CONFLICT(id) DO UPDATE SET
+            title = excluded.title, description = excluded.description,
+            starts_at = excluded.starts_at, ends_at = excluded.ends_at,
+            timezone = excluded.timezone, rrule = excluded.rrule,
+            status = excluded.status, linked_task_id = excluded.linked_task_id,
+            routine_id = excluded.routine_id, updated_at = excluded.updated_at",
+    )
+    .bind(ev.id.to_string())
+    .bind(&ev.title)
+    .bind(&ev.description)
+    .bind(ev.starts_at.to_rfc3339())
+    .bind(ev.ends_at.to_rfc3339())
+    .bind(&ev.timezone)
+    .bind(&ev.rrule)
+    .bind(ev.status.as_str())
+    .bind(ev.linked_task_id.map(|id| id.to_string()))
+    .bind(ev.routine_id.map(|id| id.to_string()))
+    .bind(ev.created_at.to_rfc3339())
+    .bind(ev.updated_at.to_rfc3339())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn insert_task_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    task: &TaskRecord,
+) -> Result<(), StorageError> {
+    sqlx::query(
+        "INSERT INTO tasks (
+            id, title, description, priority, due_at, status, parent_task_id,
+            linked_event_id, routine_id, completed_at, created_at, updated_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+        ON CONFLICT(id) DO UPDATE SET
+            title = excluded.title, description = excluded.description,
+            priority = excluded.priority, due_at = excluded.due_at,
+            status = excluded.status, parent_task_id = excluded.parent_task_id,
+            linked_event_id = excluded.linked_event_id, routine_id = excluded.routine_id,
+            completed_at = excluded.completed_at, updated_at = excluded.updated_at",
+    )
+    .bind(task.id.to_string())
+    .bind(&task.title)
+    .bind(&task.description)
+    .bind(task.priority.as_str())
+    .bind(task.due_at.map(|d| d.to_rfc3339()))
+    .bind(task.status.as_str())
+    .bind(task.parent_task_id.map(|id| id.to_string()))
+    .bind(task.linked_event_id.map(|id| id.to_string()))
+    .bind(task.routine_id.map(|id| id.to_string()))
+    .bind(task.completed_at.map(|d| d.to_rfc3339()))
+    .bind(task.created_at.to_rfc3339())
+    .bind(task.updated_at.to_rfc3339())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}

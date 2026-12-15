@@ -54,23 +54,23 @@ pub struct ActivePersonaSnapshot {
     pub emotion_inspector: EmotionInspectorState,
 }
 
-struct ActiveSession {
-    persona: PersonaRecord,
+pub(crate) struct ActiveSession {
+    pub(crate) persona: PersonaRecord,
     emotion: PersonaEmotionSession,
-    active_conversation: ConversationId,
-    conversations: Vec<ConversationRecord>,
-    messages: Vec<MessageRecord>,
+    pub(crate) active_conversation: ConversationId,
+    pub(crate) conversations: Vec<ConversationRecord>,
+    pub(crate) messages: Vec<MessageRecord>,
 }
 
 /// Thread-safe manager owning persona CRUD and atomic switching.
 #[derive(Clone)]
 pub struct PersonaManager {
     persona_repo: PersonaRepository,
-    chat_repo: ChatRepository,
+    pub(crate) chat_repo: ChatRepository,
     memory: EngramMemoryService,
     event_bus: EventBus,
-    switch_lock: Arc<Mutex<()>>,
-    active: Arc<RwLock<ActiveSession>>,
+    pub(crate) switch_lock: Arc<Mutex<()>>,
+    pub(crate) active: Arc<RwLock<ActiveSession>>,
 }
 
 impl PersonaManager {
@@ -355,7 +355,7 @@ impl PersonaManager {
     }
 }
 
-fn snapshot_from_session(session: &ActiveSession) -> ActivePersonaSnapshot {
+pub(crate) fn snapshot_from_session(session: &ActiveSession) -> ActivePersonaSnapshot {
     ActivePersonaSnapshot {
         persona: session.persona.clone(),
         active_conversation: session.active_conversation,
@@ -366,7 +366,7 @@ fn snapshot_from_session(session: &ActiveSession) -> ActivePersonaSnapshot {
     }
 }
 
-fn conv_cursor_key(pid: PersonaId) -> String {
+pub(crate) fn conv_cursor_key(pid: PersonaId) -> String {
     format!("persona_cursor_{pid}")
 }
 

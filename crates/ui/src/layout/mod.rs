@@ -9,6 +9,7 @@
 pub mod activity_rail;
 pub mod inspector;
 pub mod status_footer;
+mod threads_pane;
 
 pub use activity_rail::{ActivityRailCallbacks, ActivityRailProps, render_activity_rail};
 pub use status_footer::{StatusFooterProps, render_status_footer};

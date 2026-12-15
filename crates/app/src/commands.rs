@@ -7,13 +7,14 @@
 //! 5. Relationships: Invoked from `crates/app/src/runtime.rs` command loop.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
 use companion_context::{ContextAssembler, PersistenceClassifier};
-use companion_core::{ConversationId, VoiceMetadata};
+use companion_core::{ConversationId, TypographyConfig, VoiceMetadata};
 use companion_engine::DreadnoughtClient;
 use companion_library::LibraryService;
 use companion_memory::EngramMemoryService;
@@ -26,7 +27,7 @@ use tokio::sync::mpsc;
 
 use crate::commands_beacons::emit_beacons_state;
 use crate::commands_calendar::handle_calendar_command;
-use crate::settings_store::persist_bool_setting;
+use crate::settings_store::{persist_bool_setting, reload_typography_and_fonts};
 use crate::turn_runner::{ActiveStreamState, dispatch_send_message, probe_and_emit};
 
 /// Shared runtime handles passed into UI command dispatchers.
@@ -51,6 +52,8 @@ pub(crate) struct CommandContext {
     pub verify_enabled: Arc<AtomicBool>,
     pub tools_enabled: Arc<AtomicBool>,
     pub model_pref: Option<String>,
+    pub config_path: Option<PathBuf>,
+    pub default_typography: TypographyConfig,
 }
 
 /// Emits full persona roster, active persona snapshot, emotion state, and Engram fact count to the UI.
@@ -137,6 +140,26 @@ pub(crate) async fn handle_ui_command(cmd: UiCommand, ctx: &CommandContext) {
         UiCommand::NewConversation => handle_new_conversation(ctx).await,
         UiCommand::SelectConversation { conversation_id } => {
             handle_select_conversation(conversation_id, ctx).await;
+        }
+        UiCommand::RenameConversation {
+            conversation_id,
+            title,
+        } => handle_rename_conversation(conversation_id, title, ctx).await,
+        UiCommand::DeleteConversation { conversation_id } => {
+            handle_delete_conversation(conversation_id, ctx).await;
+        }
+        UiCommand::ReloadTypography => {
+            let (config, font_blobs, warnings) =
+                reload_typography_and_fonts(ctx.config_path.as_deref(), &ctx.default_typography)
+                    .await;
+            let _ = ctx
+                .event_tx
+                .send(UiEvent::TypographyUpdated {
+                    config: Box::new(config),
+                    font_blobs,
+                    warnings,
+                })
+                .await;
         }
         UiCommand::CancelOperation { operation_id } => {
             let _ = ctx.progress.cancel(operation_id);
@@ -294,6 +317,84 @@ async fn handle_select_conversation(conversation_id: ConversationId, ctx: &Comma
                 format!("failed to select conversation: {err}"),
             )
             .await
+        }
+    }
+}
+
+async fn handle_rename_conversation(
+    conversation_id: ConversationId,
+    title: String,
+    ctx: &CommandContext,
+) {
+    match ctx
+        .persona_mgr
+        .rename_conversation(conversation_id, &title)
+        .await
+    {
+        Ok(updated) => {
+            let _ = ctx
+                .event_tx
+                .send(UiEvent::ConversationsUpdated {
+                    conversations: updated.conversations,
+                    active_conversation: updated.active_conversation,
+                })
+                .await;
+        }
+        Err(err) => {
+            emit_err(
+                &ctx.event_tx,
+                format!("failed to rename conversation: {err}"),
+            )
+            .await;
+        }
+    }
+}
+
+async fn handle_delete_conversation(conversation_id: ConversationId, ctx: &CommandContext) {
+    if let Ok(mut map) = ctx.active_streams.lock()
+        && let Some(active) = map.remove(&conversation_id)
+    {
+        active.cancel.cancel();
+    }
+    match ctx.persona_mgr.delete_conversation(conversation_id).await {
+        Ok((updated, active_changed)) => {
+            if active_changed {
+                if let Ok(mut g) = ctx.active_conv_slot.lock() {
+                    *g = updated.active_conversation;
+                }
+                let _ = ctx
+                    .event_tx
+                    .send(UiEvent::Hydrated {
+                        persona_name: updated.persona.name,
+                        conversations: updated.conversations,
+                        active_conversation: updated.active_conversation,
+                        messages: updated.messages,
+                    })
+                    .await;
+                emit_conversation_reports(
+                    &ctx.verify_repo,
+                    updated.active_conversation,
+                    &ctx.event_tx,
+                )
+                .await;
+                emit_conversation_tools(&ctx.tool_repo, updated.active_conversation, &ctx.event_tx)
+                    .await;
+            } else {
+                let _ = ctx
+                    .event_tx
+                    .send(UiEvent::ConversationsUpdated {
+                        conversations: updated.conversations,
+                        active_conversation: updated.active_conversation,
+                    })
+                    .await;
+            }
+        }
+        Err(err) => {
+            emit_err(
+                &ctx.event_tx,
+                format!("failed to delete conversation: {err}"),
+            )
+            .await;
         }
     }
 }

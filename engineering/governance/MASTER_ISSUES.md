@@ -1,16 +1,16 @@
 # Master Issue Register
 
-**Baseline Commit:** `8b60b5a` (`main`) | **Last Updated:** 2026-12-15T04:20:00Z
+**Baseline Commit:** `8b60b5a` (`main`) | **Last Updated:** 2026-12-15T05:28:00Z
 
 ## Live Issue Dashboard
 | Status | Count |
 |---|---:|
 | Discovered | 31 |
 | Active / In Progress | 0 |
-| Pending Proposal / Review | 6 |
+| Pending Proposal / Review | 0 |
 | Implementing | 0 |
 | Verifying | 0 |
-| Resolved | 25 |
+| Resolved | 31 |
 | Blocked / Deferred / Rejected | 0 |
 
 ## Issue Index (Authoritative Schema: `engineering/governance/issues.json`)
@@ -42,9 +42,9 @@
 | ISS-023 | W3 | HIGH | CONFIRMED | `app` | Startup `run_catchup_tick` runs before `EventBus` subscriber, losing downtime reminders | resolved |
 | ISS-024 | W3 | HIGH | CONFIRMED | `app`/`beacons` | Focus Mode, Quiet Hours, Verify, and Tools settings reset on every restart | resolved |
 | ISS-025 | W3 | MED | CONFIRMED | `app` | Auto-rename checks `"General"` instead of `"New Chat"` and never refreshes UI title | resolved |
-| ISS-026 | W4 | HIGH | CONFIRMED | `ui`/`app` | Chat composer unfocused on launch, no IME/cursor/mid-text edit, unbounded height, draft drop | pending |
-| ISS-027 | W4 | HIGH | CONFIRMED | `ui` | `390px` inspector clips `Rules`/tabs/buttons; nested scroll traps; `progress-ops-scroll` `min_h_0` | pending |
-| ISS-028 | W4 | HIGH | CONFIRMED | `ui`/`app` | Stubbed Persona/Calendar/Thread/Beacon-settings CRUD editors; unwired `RefreshBeacons`; UTC Day/Agenda | pending |
-| ISS-029 | W4 | HIGH | CONFIRMED | `ui` | `EngineStatus` wipes unrelated errors; `Hydrated` leaks state; unguarded emotion; missing `cx.notify()` | pending |
-| ISS-030 | W4 | HIGH | CONFIRMED | `ui` | Markdown tables mash cells; nested lists/code corrupt blocks; links drop URLs | pending |
-| ISS-031 | W4 | MED | CONFIRMED | `ui`/`app` | Progress window close handle leak; Decline contrast; font reload ignores disk & duplicates buffers | pending |
+| ISS-026 | W4 | HIGH | CONFIRMED | `ui`/`app` | Chat composer unfocused on launch, no IME/cursor/mid-text edit, unbounded height, draft drop | resolved |
+| ISS-027 | W4 | HIGH | CONFIRMED | `ui` | `390px` inspector clips `Rules`/tabs/buttons; nested scroll traps; `progress-ops-scroll` `min_h_0` | resolved |
+| ISS-028 | W4 | HIGH | CONFIRMED | `ui`/`app` | Stubbed Persona/Calendar/Thread/Beacon-settings CRUD editors; unwired `RefreshBeacons`; UTC Day/Agenda | resolved |
+| ISS-029 | W4 | HIGH | CONFIRMED | `ui` | `EngineStatus` wipes unrelated errors; `Hydrated` leaks state; unguarded emotion; missing `cx.notify()` | resolved |
+| ISS-030 | W4 | HIGH | CONFIRMED | `ui` | Markdown tables mash cells; nested lists/code corrupt blocks; links drop URLs | resolved |
+| ISS-031 | W4 | MED | CONFIRMED | `ui`/`app` | Progress window close handle leak; Decline contrast; font reload ignores disk & duplicates buffers | resolved |

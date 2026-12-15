@@ -117,6 +117,10 @@ pub(crate) async fn handle_calendar_command(cmd: UiCommand, ctx: &CommandContext
             })
             .await
             .map(|_| ()),
+        UiCommand::DeleteRoutine { routine_id } => ctx.calendar.delete_routine(routine_id).await,
+        UiCommand::ToggleRoutineActive { routine_id, active } => {
+            ctx.calendar.set_routine_active(routine_id, active).await
+        }
         UiCommand::RefreshCalendar => ctx.calendar.run_catchup_tick(Utc::now()).await.map(|_| ()),
         other => {
             crate::commands_beacons::handle_beacon_command(other, ctx).await;

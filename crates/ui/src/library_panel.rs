@@ -43,11 +43,13 @@ pub fn render_new_files_banner<V: 'static>(
         rows = rows.child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .justify_between()
                 .gap_2()
                 .child(
                     apply_font_role(div(), fonts, FontRole::Monospace)
+                        .min_w_0()
                         .text_color(theme.text_primary)
                         .child(format!(
                             "{} ({} bytes, .{})",
@@ -79,11 +81,23 @@ pub fn render_new_files_banner<V: 'static>(
                             SharedString::from(format!("lib-banner-decline-{fid}")),
                             "Decline",
                             theme.danger,
-                            theme.text_primary,
+                            theme.text_on_accent,
                             fonts,
                             cx.listener(move |this, _, _, _| dec(this, fid)),
                         )),
                 ),
+        );
+    }
+
+    if new_files.len() > 4 {
+        rows = rows.child(
+            apply_font_role(div(), fonts, FontRole::Monospace)
+                .text_xs()
+                .text_color(theme.text_muted)
+                .child(format!(
+                    "+{} more new files (open Library)",
+                    new_files.len() - 4
+                )),
         );
     }
 
@@ -121,13 +135,7 @@ pub fn render_library_panel<V: 'static>(
     cx: &mut Context<V>,
 ) -> Div {
     let on_scan = callbacks.on_scan;
-    let mut list = div()
-        .id("library-files-list")
-        .flex()
-        .flex_col()
-        .gap_1()
-        .max_h_48()
-        .overflow_y_scroll();
+    let mut list = div().id("library-files-list").flex().flex_col().gap_1p5();
 
     if files.is_empty() {
         list = list.child(
@@ -159,7 +167,7 @@ pub fn render_library_panel<V: 'static>(
         let def_cb = callbacks.on_defer.clone();
         let dec_cb = callbacks.on_decline.clone();
 
-        let mut btns = div().flex().items_center().gap_1();
+        let mut btns = div().flex().flex_wrap().items_center().gap_1();
         if f.status != LibraryFileStatus::Ingested {
             btns = btns.child(action_btn(
                 SharedString::from(format!("lib-ingest-{fid}")),
@@ -188,7 +196,7 @@ pub fn render_library_panel<V: 'static>(
                     SharedString::from(format!("lib-decline-{fid}")),
                     "Decline",
                     theme.danger,
-                    theme.text_primary,
+                    theme.text_on_accent,
                     fonts,
                     cx.listener(move |this, _, _, _| dec_cb(this, fid)),
                 ));
@@ -197,9 +205,8 @@ pub fn render_library_panel<V: 'static>(
         list = list.child(
             div()
                 .flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
+                .flex_col()
+                .gap_1p5()
                 .p_2()
                 .rounded_md()
                 .bg(theme.bg_card)
@@ -209,13 +216,16 @@ pub fn render_library_panel<V: 'static>(
                     div()
                         .flex()
                         .flex_col()
+                        .min_w_0()
                         .child(
                             apply_font_role(div(), fonts, FontRole::GeneralUi)
+                                .min_w_0()
                                 .text_color(theme.text_primary)
                                 .child(f.rel_path.clone()),
                         )
                         .child(
                             apply_font_role(div(), fonts, FontRole::Monospace)
+                                .min_w_0()
                                 .text_color(status_color)
                                 .child(status_label),
                         ),
@@ -235,12 +245,15 @@ pub fn render_library_panel<V: 'static>(
         .child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .justify_between()
+                .gap_2()
                 .child(
                     apply_font_role(div(), fonts, FontRole::Headings)
+                        .min_w_0()
                         .text_color(theme.text_primary)
-                        .child("Personal Knowledge Library (~/library)"),
+                        .child("Personal Library (~/library)"),
                 )
                 .child(action_btn(
                     SharedString::from("lib-scan-now-btn"),

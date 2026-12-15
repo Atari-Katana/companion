@@ -11,8 +11,8 @@ use std::rc::Rc;
 
 use companion_ui::{ChatWorkspaceView, ProgressWindowView, UiBridge};
 use gpui::{
-    AnyWindowHandle, App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions,
-    prelude::*, px, size,
+    AnyWindowHandle, App, Application, Bounds, Focusable, TitlebarOptions, WindowBounds,
+    WindowOptions, prelude::*, px, size,
 };
 
 use crate::AppRuntime;
@@ -67,7 +67,11 @@ pub fn run_desktop(runtime: AppRuntime, bridge: UiBridge) {
                         "GPUI window.gpu_specs() returned None (headless/software fallback)"
                     ),
                 }
-                cx.new(|cx| ChatWorkspaceView::new(bridge, gpu_specs, platform_label, cx))
+                let view =
+                    cx.new(|cx| ChatWorkspaceView::new(bridge, gpu_specs, platform_label, cx));
+                let fh = view.read(cx).focus_handle(cx);
+                window.focus(&fh);
+                view
             },
         );
         if let Err(err) = main_handle {
@@ -77,12 +81,27 @@ pub fn run_desktop(runtime: AppRuntime, bridge: UiBridge) {
 
         // Threshold-triggered secondary Progress Window
         let progress_win: Rc<RefCell<Option<AnyWindowHandle>>> = Rc::new(RefCell::new(None));
+        let progress_win_close = Rc::clone(&progress_win);
+        cx.on_window_closed(move |cx| {
+            let mut slot = progress_win_close.borrow_mut();
+            if let Some(handle) = *slot
+                && handle.update(cx, |_, _, _| {}).is_err()
+            {
+                *slot = None;
+            }
+        })
+        .detach();
         let mut prog_rx = progress_rx.clone();
         cx.spawn(async move |cx| {
             while prog_rx.changed().await.is_ok() {
                 let should_show = prog_rx.borrow().should_show_window;
                 let res = cx.update(|cx| {
                     let mut slot = progress_win.borrow_mut();
+                    if let Some(existing) = *slot
+                        && existing.update(cx, |_, _, _| {}).is_err()
+                    {
+                        *slot = None;
+                    }
                     if should_show && slot.is_none() {
                         let p_bounds = Bounds::centered(None, size(px(460.0), px(280.0)), cx);
                         let p_typo = typography.clone();

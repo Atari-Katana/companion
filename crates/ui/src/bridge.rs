@@ -9,9 +9,9 @@
 use companion_core::{
     Beacon, BeaconId, BeaconRule, CalendarEvent, ConversationId, ConversationRecord,
     EngineHealthState, EventId, EventStatus, LibraryFileId, LibraryFileRecord, MessageId,
-    MessageRecord, OperationId, PersonaId, PersonaRecord, QuietHoursConfig, RoutineRecord,
-    RoutineTargetKind, TaskId, TaskPriority, TaskRecord, TaskStatus, ToolExecutionRecord,
-    TypographyConfig, VerificationReport, VerifyStage,
+    MessageRecord, OperationId, PersonaId, PersonaRecord, QuietHoursConfig, RoutineId,
+    RoutineRecord, RoutineTargetKind, TaskId, TaskPriority, TaskRecord, TaskStatus,
+    ToolExecutionRecord, TypographyConfig, VerificationReport, VerifyStage,
 };
 use companion_emotion::EmotionInspectorState;
 use companion_heartbeat::HeartbeatDiagnostics;
@@ -38,6 +38,18 @@ pub enum UiCommand {
     /// Load messages for an existing conversation.
     SelectConversation {
         /// Selected conversation.
+        conversation_id: ConversationId,
+    },
+    /// Rename an existing conversation owned by the active persona.
+    RenameConversation {
+        /// Target conversation.
+        conversation_id: ConversationId,
+        /// New title.
+        title: String,
+    },
+    /// Delete a conversation owned by the active persona.
+    DeleteConversation {
+        /// Target conversation.
         conversation_id: ConversationId,
     },
     /// Request cancellation of a long-running tracked operation.
@@ -153,8 +165,22 @@ pub enum UiCommand {
         /// Materialization target kind.
         target_kind: RoutineTargetKind,
     },
+    /// Delete a recurring routine and unlink materialized items.
+    DeleteRoutine {
+        /// Routine ID.
+        routine_id: RoutineId,
+    },
+    /// Activate or pause a recurring routine.
+    ToggleRoutineActive {
+        /// Routine ID.
+        routine_id: RoutineId,
+        /// Target active flag.
+        active: bool,
+    },
     /// Refresh calendar/tasks/routines and trigger immediate catch-up processing.
     RefreshCalendar,
+    /// Reload `config.toml` typography and scan user fonts off-thread.
+    ReloadTypography,
     /// Enable or disable Rig agent tool calls for subsequent turns.
     SetToolsEnabled(bool),
     /// Acknowledge an active Attention Beacon.
@@ -204,6 +230,22 @@ pub enum UiEvent {
         active_conversation: ConversationId,
         /// Chronological messages in `active_conversation`.
         messages: Vec<MessageRecord>,
+    },
+    /// Metadata-only conversation list update without replacing active messages or streams.
+    ConversationsUpdated {
+        /// Conversations owned by the active persona.
+        conversations: Vec<ConversationRecord>,
+        /// Currently selected conversation.
+        active_conversation: ConversationId,
+    },
+    /// Reloaded typography configuration and pre-validated font blobs from disk.
+    TypographyUpdated {
+        /// Reloaded typography settings (boxed to keep `UiEvent` compact).
+        config: Box<TypographyConfig>,
+        /// Validated font file byte buffers ready for deduplicated GPUI registration.
+        font_blobs: Vec<Vec<u8>>,
+        /// Non-fatal config or font warnings discovered during reload.
+        warnings: Vec<String>,
     },
     /// A new message was committed or initialized (e.g., user prompt or streaming placeholder).
     MessageAdded(MessageRecord),

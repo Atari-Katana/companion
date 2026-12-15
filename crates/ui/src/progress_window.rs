@@ -6,7 +6,9 @@
 //! 4. Dependencies: `gpui`, `tokio::sync`, `companion-{core,progress}`, `crate::{bridge,theme,typography}`.
 //! 5. Relationships: Opened and auto-closed by `crates/app/src/gui.rs` via `ProgressSnapshot`.
 
-use companion_core::{FontRole, TypographyConfig};
+use std::collections::HashSet;
+
+use companion_core::{FontRole, OperationId, TypographyConfig};
 use companion_progress::{OperationProgress, ProgressSnapshot};
 use gpui::{Context, SharedString, Window, div, prelude::*, relative};
 use tokio::sync::{mpsc, watch};
@@ -21,10 +23,11 @@ pub struct ProgressWindowView {
     fonts: FontManager,
     cmd_tx: mpsc::Sender<UiCommand>,
     progress_rx: watch::Receiver<ProgressSnapshot>,
+    cancelling: HashSet<OperationId>,
 }
 
 impl ProgressWindowView {
-    /// Creates a new progress window view observing `progress_rx`.
+    /// Creates a new progress window view observing `progress_rx` with zero disk I/O.
     pub fn new(
         typography: TypographyConfig,
         cmd_tx: mpsc::Sender<UiCommand>,
@@ -32,7 +35,7 @@ impl ProgressWindowView {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut fonts = FontManager::from_config(typography);
-        fonts.reload_in_gpui(cx);
+        fonts.refresh_resolved_from_system(cx);
 
         let mut rx = progress_rx.clone();
         cx.spawn(async move |this, cx| {
@@ -49,6 +52,7 @@ impl ProgressWindowView {
             fonts,
             cmd_tx,
             progress_rx,
+            cancelling: HashSet::new(),
         }
     }
 }
@@ -56,6 +60,8 @@ impl ProgressWindowView {
 impl Render for ProgressWindowView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let snap = self.progress_rx.borrow().clone();
+        self.cancelling
+            .retain(|id| snap.active.iter().any(|op| op.id == *id));
         let theme = self.theme;
 
         div()
@@ -74,6 +80,7 @@ impl Render for ProgressWindowView {
                 div()
                     .id("progress-ops-scroll")
                     .flex_1()
+                    .min_h_0()
                     .flex()
                     .flex_col()
                     .gap_2()
@@ -130,21 +137,37 @@ impl Render for ProgressWindowView {
                                     .child(div().h_full().w(relative(pct)).bg(theme.accent)),
                             )
                             .children(op.cancellable.then(|| {
+                                let is_cancelling = self.cancelling.contains(&op_id);
                                 div()
                                     .id(SharedString::from(format!("cancel-op-{op_id}")))
                                     .mt_1()
                                     .px_2()
                                     .py_0p5()
                                     .rounded_sm()
-                                    .bg(theme.danger)
+                                    .bg(if is_cancelling {
+                                        theme.warning
+                                    } else {
+                                        theme.danger
+                                    })
                                     .cursor_pointer()
                                     .text_color(theme.text_on_accent)
-                                    .on_click(cx.listener(move |this, _, _, _| {
-                                        let _ = this.cmd_tx.try_send(UiCommand::CancelOperation {
-                                            operation_id: op_id,
-                                        });
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if this.cancelling.insert(op_id) {
+                                            if let Err(err) = this.cmd_tx.try_send(
+                                                UiCommand::CancelOperation {
+                                                    operation_id: op_id,
+                                                },
+                                            ) {
+                                                tracing::warn!(%err, %op_id, "Failed to send CancelOperation");
+                                            }
+                                            cx.notify();
+                                        }
                                     }))
-                                    .child("Cancel")
+                                    .child(if is_cancelling {
+                                        "Cancelling..."
+                                    } else {
+                                        "Cancel"
+                                    })
                             }))
                     })),
             )

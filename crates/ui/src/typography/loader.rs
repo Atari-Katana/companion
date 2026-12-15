@@ -80,20 +80,41 @@ pub fn scan_and_validate_fonts(fonts_dir: &Path) -> FontScanOutcome {
     outcome
 }
 
-/// Validates that `bytes` parses cleanly as at least one OpenType/TrueType face without panicking.
+/// Computes a deterministic `(fnv1a_64, len)` deduplication key for a font byte buffer.
+#[must_use]
+pub fn font_blob_key(bytes: &[u8]) -> (u64, usize) {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    (hash, bytes.len())
+}
+
+/// Validates that `bytes` parses cleanly across all faces in a font or `.ttc` collection without panicking.
 pub fn validate_font_bytes(bytes: &[u8]) -> Result<(), String> {
     if bytes.is_empty() {
         return Err("file is empty".to_owned());
     }
-    let res = std::panic::catch_unwind(|| ttf_parser::Face::parse(bytes, 0).map(|_| ()));
+    let res = std::panic::catch_unwind(|| {
+        let face_count = ttf_parser::fonts_in_collection(bytes).unwrap_or(1);
+        if face_count == 0 {
+            return Err("font collection contains zero faces".to_owned());
+        }
+        for idx in 0..face_count {
+            ttf_parser::Face::parse(bytes, idx)
+                .map(|_| ())
+                .map_err(|err| format!("face {idx}: {err:?}"))?;
+        }
+        Ok(())
+    });
     match res {
-        Ok(Ok(())) => Ok(()),
-        Ok(Err(err)) => Err(format!("{err:?}")),
+        Ok(inner) => inner,
         Err(_) => Err("font parser panicked on malformed binary".to_owned()),
     }
 }
 
-/// Resolves a configured font family + ordered fallbacks against available system font names.
+/// Resolves a configured font family + ordered fallbacks against available system font names (case-insensitively).
 #[must_use]
 pub fn resolve_family_with_fallbacks(
     primary: &str,
@@ -103,15 +124,15 @@ pub fn resolve_family_with_fallbacks(
     if available.is_empty() {
         return (Some(primary.to_owned()), None);
     }
-    if available.contains(primary) {
-        return (Some(primary.to_owned()), None);
+    if let Some(matched) = find_family_ci(primary, available) {
+        return (Some(matched), None);
     }
     for fb in fallbacks {
-        if available.contains(fb.as_str()) {
+        if let Some(matched) = find_family_ci(fb, available) {
             return (
-                Some(fb.clone()),
+                Some(matched.clone()),
                 Some(format!(
-                    "Configured font '{primary}' not found; falling back to '{fb}'."
+                    "Configured font '{primary}' not found; falling back to '{matched}'."
                 )),
             );
         }
@@ -123,6 +144,16 @@ pub fn resolve_family_with_fallbacks(
             fallbacks.join(", ")
         )),
     )
+}
+
+fn find_family_ci(target: &str, available: &HashSet<String>) -> Option<String> {
+    if available.contains(target) {
+        return Some(target.to_owned());
+    }
+    available
+        .iter()
+        .find(|cand| cand.eq_ignore_ascii_case(target))
+        .cloned()
 }
 
 fn is_supported_font_ext(path: &Path) -> bool {

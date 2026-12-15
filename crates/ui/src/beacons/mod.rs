@@ -6,6 +6,7 @@
 //! 4. Dependencies: `gpui`, `companion-core`, `crate::{theme,typography}`.
 //! 5. Relationships: Rendered by `crates/ui/src/layout/{inspector,status_footer}.rs` and `crates/ui/src/chat/stage.rs`.
 
+mod cards;
 pub mod drawer;
 pub mod rail;
 pub mod settings;

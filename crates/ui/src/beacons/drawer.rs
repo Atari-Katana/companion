@@ -8,9 +8,9 @@
 
 use chrono::{Duration, Local, NaiveTime, TimeZone, Utc};
 use companion_core::{Beacon, BeaconId, BeaconSeverity, BeaconState, FontRole, SourceRef};
-use gpui::{Context, Div, SharedString, div, prelude::*};
+use gpui::{Context, Div, div, prelude::*};
 
-use crate::beacons::severity_color;
+use super::cards::render_beacon_card;
 use crate::theme::{ThemeColors, apply_font_role};
 use crate::typography::FontManager;
 
@@ -37,6 +37,8 @@ pub struct BeaconDrawerProps<'a> {
     pub show_settings: bool,
     /// Active Focus Mode flag.
     pub focus_mode: bool,
+    /// Whether an assistant response is currently streaming (guards `Ask Persona`).
+    pub is_streaming: bool,
     /// Active typography manager.
     pub fonts: &'a FontManager,
     /// Active theme palette.
@@ -44,7 +46,18 @@ pub struct BeaconDrawerProps<'a> {
 }
 
 /// Callbacks wired from the Beacon Drawer to `UiCommand` dispatchers.
-pub struct BeaconDrawerCallbacks<FTab, FInspect, FAsk, FAck, FSnooze, FRes, FDiss, FFocus, FSet> {
+pub struct BeaconDrawerCallbacks<
+    FTab,
+    FInspect,
+    FAsk,
+    FAck,
+    FSnooze,
+    FRes,
+    FDiss,
+    FFocus,
+    FSet,
+    FRefresh,
+> {
     /// Switch active filter tab.
     pub on_select_tab: FTab,
     /// Navigate directly to the beacon's `SourceRef`.
@@ -63,6 +76,8 @@ pub struct BeaconDrawerCallbacks<FTab, FInspect, FAsk, FAck, FSnooze, FRes, FDis
     pub on_toggle_focus: FFocus,
     /// Toggle Rules & Salience Settings view.
     pub on_toggle_settings: FSet,
+    /// Refresh Attention Beacons (`UiCommand::RefreshBeacons`).
+    pub on_refresh: FRefresh,
 }
 
 /// Computes `Tomorrow 09:00 AM` local time converted to UTC for quick snooze.
@@ -78,7 +93,7 @@ pub fn tomorrow_9am_utc() -> chrono::DateTime<Utc> {
     )
 }
 
-/// Renders the Attention Beacon Drawer panel.
+/// Renders the Attention Beacon Drawer panel cleanly inside `390px`.
 #[allow(clippy::too_many_arguments)]
 pub fn render_beacon_drawer<V: 'static>(
     props: BeaconDrawerProps<'_>,
@@ -90,6 +105,7 @@ pub fn render_beacon_drawer<V: 'static>(
         impl Fn(&mut V, BeaconId, chrono::DateTime<Utc>) + Clone + 'static,
         impl Fn(&mut V, BeaconId) + Clone + 'static,
         impl Fn(&mut V, BeaconId) + Clone + 'static,
+        impl Fn(&mut V) + 'static,
         impl Fn(&mut V) + 'static,
         impl Fn(&mut V) + 'static,
     >,
@@ -144,43 +160,43 @@ pub fn render_beacon_drawer<V: 'static>(
 
     let on_focus = callbacks.on_toggle_focus;
     let on_settings = callbacks.on_toggle_settings;
-    let header = div()
+    let on_refresh = callbacks.on_refresh;
+
+    let top_row = div()
         .flex()
+        .flex_wrap()
         .items_center()
         .justify_between()
-        .gap_2()
+        .gap_1p5()
         .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(
-                    apply_font_role(div(), fonts, FontRole::Headings)
-                        .text_color(theme.text_primary)
-                        .child("Attention Beacons (Ctrl+Shift+B)"),
-                )
-                .child(tab_btn("beacon-tab-all", "All", BeaconFilterTab::All))
-                .child(tab_btn(
-                    "beacon-tab-act",
-                    "Actionable+",
-                    BeaconFilterTab::ActionablePlus,
-                ))
-                .child(tab_btn(
-                    "beacon-tab-snoozed",
-                    "Snoozed",
-                    BeaconFilterTab::Snoozed,
-                ))
-                .child(tab_btn(
-                    "beacon-tab-hist",
-                    "History",
-                    BeaconFilterTab::History,
-                )),
+            apply_font_role(div(), fonts, FontRole::Headings)
+                .min_w_0()
+                .text_color(theme.text_primary)
+                .child("Attention Beacons"),
         )
         .child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
-                .gap_2()
+                .gap_1p5()
+                .child(
+                    div()
+                        .id("beacon-refresh-btn")
+                        .px_2()
+                        .py_0p5()
+                        .rounded_sm()
+                        .bg(theme.bg_card)
+                        .border_1()
+                        .border_color(theme.border)
+                        .text_color(theme.text_primary)
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            on_refresh(this);
+                            cx.notify();
+                        }))
+                        .child(apply_font_role(div(), fonts, FontRole::GeneralUi).child("Refresh")),
+                )
                 .child(
                     div()
                         .id("beacon-focus-toggle")
@@ -235,8 +251,29 @@ pub fn render_beacon_drawer<V: 'static>(
                 ),
         );
 
-    let mut list = div().id("beacon-cards-scroll").flex().flex_col().gap_2();
+    let tabs_row = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_1()
+        .child(tab_btn("beacon-tab-all", "All", BeaconFilterTab::All))
+        .child(tab_btn(
+            "beacon-tab-act",
+            "Actionable+",
+            BeaconFilterTab::ActionablePlus,
+        ))
+        .child(tab_btn(
+            "beacon-tab-snoozed",
+            "Snoozed",
+            BeaconFilterTab::Snoozed,
+        ))
+        .child(tab_btn(
+            "beacon-tab-hist",
+            "History",
+            BeaconFilterTab::History,
+        ));
 
+    let mut list = div().id("beacon-cards-scroll").flex().flex_col().gap_2();
     if filtered.is_empty() {
         list = list.child(
             apply_font_role(div(), fonts, FontRole::Monospace)
@@ -245,170 +282,19 @@ pub fn render_beacon_drawer<V: 'static>(
         );
     } else {
         for b in filtered {
-            let sev_col = severity_color(b.severity, theme);
-            let bid = b.id;
-            let sref = b.source_ref.clone();
-            let ask_beacon = b.clone();
-            let on_inspect = callbacks.on_inspect.clone();
-            let on_ask = callbacks.on_ask_persona.clone();
-            let on_ack = callbacks.on_acknowledge.clone();
-            let on_snooze1 = callbacks.on_snooze_until.clone();
-            let on_snooze2 = callbacks.on_snooze_until.clone();
-            let on_snooze3 = callbacks.on_snooze_until.clone();
-            let on_snooze4 = callbacks.on_snooze_until.clone();
-            let on_res = callbacks.on_resolve.clone();
-            let on_dis = callbacks.on_dismiss.clone();
-
-            let mut actions = div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_1()
-                .child(card_btn(
-                    "inspect",
-                    bid,
-                    "Inspect",
-                    theme,
-                    fonts,
-                    cx.listener(move |this, _, _, cx| {
-                        on_inspect(this, sref.clone());
-                        cx.notify();
-                    }),
-                ))
-                .child(card_btn(
-                    "ask",
-                    bid,
-                    "Ask Persona",
-                    theme,
-                    fonts,
-                    cx.listener(move |this, _, _, cx| {
-                        on_ask(this, &ask_beacon);
-                        cx.notify();
-                    }),
-                ));
-
-            if b.state == BeaconState::Active {
-                actions = actions
-                    .child(card_btn(
-                        "ack",
-                        bid,
-                        "Ack",
-                        theme,
-                        fonts,
-                        cx.listener(move |this, _, _, cx| {
-                            on_ack(this, bid);
-                            cx.notify();
-                        }),
-                    ))
-                    .child(card_btn(
-                        "snz15",
-                        bid,
-                        "15m",
-                        theme,
-                        fonts,
-                        cx.listener(move |this, _, _, cx| {
-                            on_snooze1(this, bid, Utc::now() + Duration::minutes(15));
-                            cx.notify();
-                        }),
-                    ))
-                    .child(card_btn(
-                        "snz1h",
-                        bid,
-                        "1h",
-                        theme,
-                        fonts,
-                        cx.listener(move |this, _, _, cx| {
-                            on_snooze2(this, bid, Utc::now() + Duration::hours(1));
-                            cx.notify();
-                        }),
-                    ))
-                    .child(card_btn(
-                        "snz4h",
-                        bid,
-                        "4h",
-                        theme,
-                        fonts,
-                        cx.listener(move |this, _, _, cx| {
-                            on_snooze3(this, bid, Utc::now() + Duration::hours(4));
-                            cx.notify();
-                        }),
-                    ))
-                    .child(card_btn(
-                        "snz9am",
-                        bid,
-                        "9AM",
-                        theme,
-                        fonts,
-                        cx.listener(move |this, _, _, cx| {
-                            on_snooze4(this, bid, tomorrow_9am_utc());
-                            cx.notify();
-                        }),
-                    ));
-            }
-            if b.state.is_open() {
-                actions = actions
-                    .child(card_btn(
-                        "resolve",
-                        bid,
-                        "Resolve",
-                        theme,
-                        fonts,
-                        cx.listener(move |this, _, _, cx| {
-                            on_res(this, bid);
-                            cx.notify();
-                        }),
-                    ))
-                    .child(card_btn(
-                        "dismiss",
-                        bid,
-                        "Dismiss",
-                        theme,
-                        fonts,
-                        cx.listener(move |this, _, _, cx| {
-                            on_dis(this, bid);
-                            cx.notify();
-                        }),
-                    ));
-            }
-
-            list = list.child(
-                div()
-                    .id(SharedString::from(format!("beacon-card-{bid}")))
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .p_2()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(sev_col)
-                    .bg(theme.bg_card)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                apply_font_role(div(), fonts, FontRole::GeneralUi)
-                                    .text_color(theme.text_primary)
-                                    .child(format!("[{}] {}", b.severity.label(), b.title)),
-                            )
-                            .child(
-                                apply_font_role(div(), fonts, FontRole::Monospace)
-                                    .text_color(sev_col)
-                                    .child(format!(
-                                        "{} · salience {:.2}",
-                                        b.state.state_kind(),
-                                        b.salience.value()
-                                    )),
-                            ),
-                    )
-                    .child(
-                        apply_font_role(div(), fonts, FontRole::ChatBody)
-                            .text_color(theme.text_muted)
-                            .child(b.summary.clone()),
-                    )
-                    .child(actions),
-            );
+            list = list.child(render_beacon_card(
+                b,
+                props.is_streaming,
+                fonts,
+                theme,
+                callbacks.on_inspect.clone(),
+                callbacks.on_ask_persona.clone(),
+                callbacks.on_acknowledge.clone(),
+                callbacks.on_snooze_until.clone(),
+                callbacks.on_resolve.clone(),
+                callbacks.on_dismiss.clone(),
+                cx,
+            ));
         }
     }
 
@@ -416,33 +302,12 @@ pub fn render_beacon_drawer<V: 'static>(
         .flex()
         .flex_col()
         .gap_2()
-        .px_4()
+        .px_3()
         .py_3()
         .border_b_1()
         .border_color(theme.border)
         .bg(theme.bg_panel)
-        .child(header)
+        .child(top_row)
+        .child(tabs_row)
         .child(list)
-}
-
-fn card_btn(
-    tag: &str,
-    id: BeaconId,
-    label: &'static str,
-    theme: &ThemeColors,
-    fonts: &FontManager,
-    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-) -> gpui::Stateful<Div> {
-    div()
-        .id(SharedString::from(format!("b-{tag}-{id}")))
-        .px_1p5()
-        .py_0p5()
-        .rounded_sm()
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.bg_canvas)
-        .text_color(theme.text_primary)
-        .cursor_pointer()
-        .on_click(on_click)
-        .child(apply_font_role(div(), fonts, FontRole::Monospace).child(label))
 }

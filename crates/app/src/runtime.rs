@@ -7,6 +7,7 @@
 //! 5. Relationships: Created in `main.rs` and tests; passes `UiBridge` to `gui.rs`.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -66,6 +67,14 @@ impl AppRuntime {
     /// Boots SQLite (WAL + integrity check + migrations), Engram, PersonaManager, Library, CoV, Heartbeat, and ProgressService.
     /// Returns the initialized runtime and a [`UiBridge`] for GPUI or test consumers.
     pub fn start(config: AppConfig) -> Result<(Self, UiBridge), String> {
+        Self::start_with_config_path(config, None)
+    }
+
+    /// Boots the runtime while tracking the source `config_path` for non-blocking typography reloads.
+    pub fn start_with_config_path(
+        config: AppConfig,
+        config_path: Option<PathBuf>,
+    ) -> Result<(Self, UiBridge), String> {
         ensure_dir(&config.library_dir)?;
         ensure_dir(&config.typography.fonts_dir)?;
 
@@ -271,6 +280,8 @@ impl AppRuntime {
                 verify_enabled,
                 tools_enabled,
                 model_pref: config.engine.model_id.clone(),
+                config_path,
+                default_typography: config.typography.clone(),
             };
             let shutdown_c = shutdown.clone();
             tokio_rt.spawn(async move {

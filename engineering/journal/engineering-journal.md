@@ -14,3 +14,7 @@
 
 ## 2026-12-15 — Wave 3 Closure
 - Observation from Wave 3 verification: `repro_iss002_self_switch_does_not_deadlock_under_tick_contention` hit a transient 2s CPU-contention timeout once under parallel `--tests` load (passing immediately on re-run). Flagged for Wave 5 Secondary Discovery (check whether test timeout margin should be raised or contention tightened).
+
+## 2026-12-15 — Wave 4 Closure
+- Lesson: Adversarial Post-Implementation Review caught a multi-byte UTF-8 panic in `parse_schedule_when` (`split_at(rest.len() - 1)`) on inputs like `"+é"` or `"+1⏰"`. Replacing byte arithmetic with `char_indices().next_back()` eliminated the crash.
+- All 31 initial issues (`ISS-001`..`ISS-031`) are now resolved and verified; proceeding to Wave 5 (Dependency Audit, Post-Fix Benchmarks, Secondary Discovery incl. the transient 2s `repro_iss002` timeout, and Final Adversarial Certification).

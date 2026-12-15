@@ -8,7 +8,7 @@
 
 use companion_core::{FontRole, LibraryFileRecord, OperationId};
 use companion_progress::OperationFailure;
-use gpui::{Context, Div, FontWeight, SharedString, div, prelude::*, px};
+use gpui::{Context, Div, FontWeight, SharedString, Window, div, prelude::*, px};
 
 use crate::beacons::render_beacon_toast;
 use crate::bridge::UiCommand;
@@ -218,6 +218,7 @@ pub fn render_operation_error_banners<V: 'static>(
 
 impl ChatWorkspaceView {
     /// Assembles the center editorial conversation column (strip, alerts, stream, composer).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn render_center_stage(
         &self,
         active_title: Option<&str>,
@@ -225,6 +226,7 @@ impl ChatWorkspaceView {
         new_lib_files: &[&LibraryFileRecord],
         streaming: bool,
         theme: &ThemeColors,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let thread_strip = render_thread_strip(
@@ -249,7 +251,21 @@ impl ChatWorkspaceView {
             .bg(theme.bg_canvas)
             .child(thread_strip);
 
-        if let Some(err) = self.banner_error.clone() {
+        if let Some(err) = self.engine_banner_error.clone() {
+            center_col = center_col.child(render_error_banner(
+                "dismiss-engine-err",
+                err,
+                &self.fonts,
+                theme,
+                cx,
+                |this, cx| {
+                    this.engine_banner_error = None;
+                    cx.notify();
+                },
+            ));
+        }
+
+        if let Some(err) = self.action_banner_error.clone() {
             center_col = center_col.child(render_error_banner(
                 "dismiss-banner-err",
                 err,
@@ -257,7 +273,7 @@ impl ChatWorkspaceView {
                 theme,
                 cx,
                 |this, cx| {
-                    this.banner_error = None;
+                    this.action_banner_error = None;
                     cx.notify();
                 },
             ));
@@ -337,37 +353,54 @@ impl ChatWorkspaceView {
                                 .tool_executions
                                 .get(&msg.id)
                                 .map_or(&[], Vec::as_slice),
+                            copied_code_id: self.copied_code_id.as_deref(),
                             fonts: &self.fonts,
                             theme,
                         },
                         cx,
                         |this, id| this.toggle_reasoning(id),
                         |this, id| this.toggle_verification_panel(id),
+                        |this, copy_id| this.copied_code_id = Some(copy_id),
                     )
                 }));
             center_col = center_col.child(messages_list);
         }
 
+        let is_focused = self.composer.focus_handle().is_focused(window);
         let composer_el = self.composer.render(
             ComposerProps {
                 is_streaming: streaming,
                 tools_enabled: self.tools_enabled,
                 verify_enabled: self.verify_enabled,
+                is_focused,
             },
             &self.fonts,
             theme,
             cx,
+            |this, window| {
+                window.focus(this.composer.focus_handle());
+            },
             |this, event, _, cx| {
-                let is_streaming = this.is_streaming();
+                let can_submit = !this.is_streaming() && this.active_conversation.is_some();
                 if let Some(ComposerAction::Submit(text)) =
-                    this.composer.handle_key_down(event, is_streaming, cx)
+                    this.composer.handle_key_down(event, can_submit, cx)
                     && let Some(cid) = this.active_conversation
                 {
-                    this.banner_error = None;
+                    this.action_banner_error = None;
                     this.send_cmd(UiCommand::SendMessage {
                         conversation_id: cid,
                         text,
                     });
+                } else if event.keystroke.key == "enter"
+                    && !event.keystroke.modifiers.shift
+                    && !event.keystroke.modifiers.control
+                    && !event.keystroke.modifiers.platform
+                    && !event.keystroke.modifiers.alt
+                    && this.active_conversation.is_none()
+                    && !this.composer.text().trim().is_empty()
+                {
+                    this.action_banner_error =
+                        Some("Wait for conversation hydration before sending.".to_owned());
                 }
                 cx.notify();
             },

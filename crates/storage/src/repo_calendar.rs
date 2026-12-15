@@ -16,7 +16,8 @@ use sqlx::Row;
 use crate::error::StorageError;
 use crate::pool::Database;
 use crate::repo_calendar_codec::{
-    decode_event_row, decode_reminder_row, decode_routine_row, decode_task_row, parse_id,
+    decode_event_row, decode_reminder_row, decode_routine_row, decode_task_row, insert_event_tx,
+    insert_task_tx, parse_id,
 };
 
 /// SQLite repository managing Phase 4 calendar, routine, task, and reminder tables.
@@ -223,6 +224,43 @@ impl CalendarRepository {
         rows.iter().map(decode_routine_row).collect()
     }
 
+    /// Transactionally clears `routine_id` references on events/tasks and deletes `routines` row `id`.
+    /// Returns `false` if no routine with `id` existed.
+    pub async fn delete_routine(&self, id: RoutineId) -> Result<bool, StorageError> {
+        let id_str = id.to_string();
+        let mut tx = self.db.pool().begin().await?;
+        sqlx::query("UPDATE calendar_events SET routine_id = NULL WHERE routine_id = ?1")
+            .bind(&id_str)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE tasks SET routine_id = NULL WHERE routine_id = ?1")
+            .bind(&id_str)
+            .execute(&mut *tx)
+            .await?;
+        let res = sqlx::query("DELETE FROM routines WHERE id = ?1")
+            .bind(&id_str)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(res.rows_affected() > 0)
+    }
+
+    /// Toggles `active` on routine `id`. Returns `false` if no routine with `id` existed.
+    pub async fn set_routine_active(
+        &self,
+        id: RoutineId,
+        active: bool,
+        now: DateTime<Utc>,
+    ) -> Result<bool, StorageError> {
+        let res = sqlx::query("UPDATE routines SET active = ?2, updated_at = ?3 WHERE id = ?1")
+            .bind(id.to_string())
+            .bind(i64::from(active))
+            .bind(now.to_rfc3339())
+            .execute(self.db.pool())
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
     /// Atomically materializes an event and/or task for `(routine_id, occurrence_key)` only if not already materialized.
     /// Returns `true` if newly materialized or `false` if this occurrence was already materialized earlier.
     pub async fn materialize_routine_occurrence(
@@ -385,70 +423,4 @@ impl CalendarRepository {
         tx.commit().await?;
         Ok(())
     }
-}
-
-async fn insert_event_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    ev: &CalendarEvent,
-) -> Result<(), StorageError> {
-    sqlx::query(
-        "INSERT INTO calendar_events (
-            id, title, description, starts_at, ends_at, timezone, rrule, status,
-            linked_task_id, routine_id, created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
-        ON CONFLICT(id) DO UPDATE SET
-            title = excluded.title, description = excluded.description,
-            starts_at = excluded.starts_at, ends_at = excluded.ends_at,
-            timezone = excluded.timezone, rrule = excluded.rrule,
-            status = excluded.status, linked_task_id = excluded.linked_task_id,
-            routine_id = excluded.routine_id, updated_at = excluded.updated_at",
-    )
-    .bind(ev.id.to_string())
-    .bind(&ev.title)
-    .bind(&ev.description)
-    .bind(ev.starts_at.to_rfc3339())
-    .bind(ev.ends_at.to_rfc3339())
-    .bind(&ev.timezone)
-    .bind(&ev.rrule)
-    .bind(ev.status.as_str())
-    .bind(ev.linked_task_id.map(|id| id.to_string()))
-    .bind(ev.routine_id.map(|id| id.to_string()))
-    .bind(ev.created_at.to_rfc3339())
-    .bind(ev.updated_at.to_rfc3339())
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
-}
-
-async fn insert_task_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    task: &TaskRecord,
-) -> Result<(), StorageError> {
-    sqlx::query(
-        "INSERT INTO tasks (
-            id, title, description, priority, due_at, status, parent_task_id,
-            linked_event_id, routine_id, completed_at, created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
-        ON CONFLICT(id) DO UPDATE SET
-            title = excluded.title, description = excluded.description,
-            priority = excluded.priority, due_at = excluded.due_at,
-            status = excluded.status, parent_task_id = excluded.parent_task_id,
-            linked_event_id = excluded.linked_event_id, routine_id = excluded.routine_id,
-            completed_at = excluded.completed_at, updated_at = excluded.updated_at",
-    )
-    .bind(task.id.to_string())
-    .bind(&task.title)
-    .bind(&task.description)
-    .bind(task.priority.as_str())
-    .bind(task.due_at.map(|d| d.to_rfc3339()))
-    .bind(task.status.as_str())
-    .bind(task.parent_task_id.map(|id| id.to_string()))
-    .bind(task.linked_event_id.map(|id| id.to_string()))
-    .bind(task.routine_id.map(|id| id.to_string()))
-    .bind(task.completed_at.map(|d| d.to_rfc3339()))
-    .bind(task.created_at.to_rfc3339())
-    .bind(task.updated_at.to_rfc3339())
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
 }

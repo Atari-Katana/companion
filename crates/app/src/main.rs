@@ -81,7 +81,7 @@ fn main() -> ExitCode {
         config.engine.base_url = url;
     }
 
-    let (runtime, bridge) = match AppRuntime::start(config) {
+    let (runtime, bridge) = match AppRuntime::start_with_config_path(config, Some(cfg_path)) {
         Ok(pair) => pair,
         Err(err) => {
             tracing::error!(error = %err, "Application runtime startup failed");

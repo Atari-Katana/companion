@@ -282,6 +282,50 @@ impl ChatRepository {
         Ok(())
     }
 
+    /// Updates a conversation's title only if it belongs to `persona_id`.
+    pub async fn rename_conversation_for_persona(
+        &self,
+        persona_id: PersonaId,
+        conversation_id: ConversationId,
+        title: &str,
+    ) -> Result<(), StorageError> {
+        let now_str = Utc::now().to_rfc3339();
+        let res = sqlx::query(
+            "UPDATE conversations SET title = ?1, updated_at = ?2 WHERE id = ?3 AND persona_id = ?4;",
+        )
+        .bind(title)
+        .bind(now_str)
+        .bind(conversation_id.to_string())
+        .bind(persona_id.to_string())
+        .execute(self.db.pool())
+        .await?;
+        if res.rows_affected() == 0 {
+            return Err(StorageError::InvalidOperation(format!(
+                "conversation {conversation_id} not found for persona {persona_id}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Deletes a conversation owned by `persona_id` (cascading messages, tools, and verifications).
+    pub async fn delete_conversation(
+        &self,
+        persona_id: PersonaId,
+        conversation_id: ConversationId,
+    ) -> Result<(), StorageError> {
+        let res = sqlx::query("DELETE FROM conversations WHERE id = ?1 AND persona_id = ?2;")
+            .bind(conversation_id.to_string())
+            .bind(persona_id.to_string())
+            .execute(self.db.pool())
+            .await?;
+        if res.rows_affected() == 0 {
+            return Err(StorageError::InvalidOperation(format!(
+                "conversation {conversation_id} not found for persona {persona_id}"
+            )));
+        }
+        Ok(())
+    }
+
     /// Lists all messages in a conversation ordered chronologically.
     pub async fn list_messages(
         &self,

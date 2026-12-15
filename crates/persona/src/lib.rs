@@ -10,6 +10,7 @@
 
 pub mod error;
 pub mod manager;
+mod manager_conv;
 
 pub use error::PersonaError;
 pub use manager::{ActivePersonaSnapshot, PersonaCreateParams, PersonaManager};

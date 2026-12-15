@@ -1,36 +1,48 @@
 //! GPUI Calendar, Week, Agenda, Task List, Routine & CRUD Editor subsystem.
 //!
-//! 1. Responsibility: Renders Day/Week/Agenda/Tasks/Routines views and emits CRUD commands.
-//! 2. Why it exists: Gives users interactive scheduling, subtask/dependency inspection, and sync controls.
+//! 1. Responsibility: Renders Day/Week/Agenda/Tasks/Routines views and interactive CRUD editors.
+//! 2. Why it exists: Gives users interactive scheduling, task/routine controls, and sync feedback.
 //! 3. Architectural boundaries: Stateless GPUI panel builder emitting `UiCommand`s.
-//! 4. Dependencies: `gpui`, `chrono`, `companion-core`, `crate::{theme,typography}`.
+//! 4. Dependencies: `gpui`, `chrono`, `companion-core`, `crate::{text_input,theme,typography}`.
 //! 5. Relationships: Mounted in `crates/ui/src/layout/inspector.rs` when `InspectorPane::Schedule` is active.
 
 pub mod editors;
 pub mod views;
 
 use companion_core::{
-    CalendarEvent, EventId, EventStatus, FontRole, RoutineRecord, RoutineTargetKind, TaskId,
-    TaskPriority, TaskRecord, TaskStatus,
+    CalendarEvent, EventId, EventStatus, FontRole, RoutineId, RoutineRecord, RoutineTargetKind,
+    TaskId, TaskPriority, TaskRecord, TaskStatus,
 };
-use gpui::{Context, Div, SharedString, div, prelude::*};
+use gpui::{Context, Div, KeyDownEvent, SharedString, Window, div, prelude::*};
 
+use crate::text_input::UiTextInput;
 use crate::theme::{ThemeColors, apply_font_role};
 use crate::typography::FontManager;
+
+/// Identifies which interactive draft field inside the Schedule panel is focused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CalendarInputField {
+    /// Event, task, or routine title input.
+    Title,
+    /// Relative offset (`+1h`) or RFC 3339 start/due timestamp input.
+    When,
+    /// RFC 5545 RRULE expression input.
+    Rrule,
+}
 
 /// Active view mode inside the Calendar & Task drawer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CalendarTab {
-    /// Events scheduled for the current UTC day.
+    /// Events overlapping the user's current local calendar day.
     Day,
     /// 7-day rolling schedule overview.
     Week,
-    /// Chronological agenda across events and upcoming tasks.
+    /// Chronological agenda across events and unfinished tasks.
     #[default]
     Agenda,
     /// Task hierarchy with priorities, subtasks, dependencies, and sync toggles.
     Tasks,
-    /// Recurring routine definitions and materialization targets.
+    /// Recurring routine definitions and pause/delete controls.
     Routines,
 }
 
@@ -56,6 +68,14 @@ pub struct CalendarPanelProps<'a> {
     pub draft_priority: TaskPriority,
     /// Draft timezone cycled in event/routine editors.
     pub draft_timezone: &'a str,
+    /// Draft title input.
+    pub title_input: &'a UiTextInput,
+    /// Draft timestamp/offset input.
+    pub when_input: &'a UiTextInput,
+    /// Draft RRULE input.
+    pub rrule_input: &'a UiTextInput,
+    /// Current window for input focus highlights.
+    pub window: &'a Window,
     /// Persisted calendar events.
     pub events: &'a [CalendarEvent],
     /// Persisted tasks.
@@ -68,6 +88,14 @@ pub struct CalendarPanelProps<'a> {
     pub theme: &'a ThemeColors,
 }
 
+/// Input focus and key-down callbacks for [`render_calendar_panel`].
+pub struct CalendarInputCallbacks<FFocus, FKey> {
+    /// Focus a calendar input field.
+    pub on_focus_input: FFocus,
+    /// Handle key-down inside a calendar input field.
+    pub on_key_input: FKey,
+}
+
 /// Interactive callbacks emitted by [`render_calendar_panel`].
 pub struct CalendarCallbacks<
     FTab,
@@ -75,6 +103,8 @@ pub struct CalendarCallbacks<
     FToggleEvent,
     FDelEvent,
     FDelTask,
+    FTogRoutine,
+    FDelRoutine,
     FCyclePrio,
     FCycleTz,
     FCreateEv,
@@ -92,21 +122,26 @@ pub struct CalendarCallbacks<
     pub on_delete_event: FDelEvent,
     /// Delete task by ID.
     pub on_delete_task: FDelTask,
+    /// Pause or resume routine by ID.
+    pub on_toggle_routine: FTogRoutine,
+    /// Delete routine by ID.
+    pub on_delete_routine: FDelRoutine,
     /// Cycle draft task priority.
     pub on_cycle_priority: FCyclePrio,
     /// Cycle draft IANA timezone.
     pub on_cycle_timezone: FCycleTz,
-    /// Create quick event at +1h in draft timezone.
+    /// Create event from inputs in draft timezone.
     pub on_create_event: FCreateEv,
-    /// Create quick task with draft priority.
+    /// Create task from inputs with draft priority.
     pub on_create_task: FCreateTask,
-    /// Create daily routine template.
+    /// Create routine from inputs.
     pub on_create_routine: FCreateRoutine,
     /// Trigger immediate catch-up / refresh.
     pub on_refresh: FRefresh,
 }
 
-/// Renders the Calendar, Routines & Task Manager workspace panel.
+/// Renders the Calendar, Routines & Task Manager workspace panel cleanly within `390px`.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn render_calendar_panel<V: 'static>(
     props: CalendarPanelProps<'_>,
     cb: CalendarCallbacks<
@@ -115,6 +150,8 @@ pub fn render_calendar_panel<V: 'static>(
         impl Fn(&mut V, EventId, EventStatus) + Clone + 'static,
         impl Fn(&mut V, EventId) + Clone + 'static,
         impl Fn(&mut V, TaskId) + Clone + 'static,
+        impl Fn(&mut V, RoutineId, bool) + Clone + 'static,
+        impl Fn(&mut V, RoutineId) + Clone + 'static,
         impl Fn(&mut V) + 'static,
         impl Fn(&mut V) + 'static,
         impl Fn(&mut V, String) + 'static,
@@ -122,11 +159,17 @@ pub fn render_calendar_panel<V: 'static>(
         impl Fn(&mut V, String, RoutineTargetKind) + 'static,
         impl Fn(&mut V) + 'static,
     >,
+    input_cb: CalendarInputCallbacks<
+        impl Fn(&mut V, CalendarInputField, &mut Window) + Clone + 'static,
+        impl Fn(&mut V, CalendarInputField, &KeyDownEvent, &mut Window, &mut Context<V>)
+        + Clone
+        + 'static,
+    >,
     cx: &mut Context<V>,
 ) -> Div {
     let fonts = props.fonts;
     let theme = props.theme;
-    let mut tab_row = div().flex().items_center().gap_1();
+    let mut tab_row = div().flex().flex_wrap().items_center().gap_1();
 
     for tab in [
         CalendarTab::Day,
@@ -150,7 +193,10 @@ pub fn render_calendar_panel<V: 'static>(
                 } else {
                     theme.text_primary
                 })
-                .on_click(cx.listener(move |this, _, _, _| on_tab(this, tab)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    on_tab(this, tab);
+                    cx.notify();
+                }))
                 .child(apply_font_role(div(), fonts, FontRole::GeneralUi).child(tab.label())),
         );
     }
@@ -158,6 +204,10 @@ pub fn render_calendar_panel<V: 'static>(
     let editor_bar = editors::render_quick_editors(
         props.draft_priority,
         props.draft_timezone,
+        props.title_input,
+        props.when_input,
+        props.rrule_input,
+        props.window,
         fonts,
         theme,
         cb.on_cycle_priority,
@@ -166,6 +216,8 @@ pub fn render_calendar_panel<V: 'static>(
         cb.on_create_task,
         cb.on_create_routine,
         cb.on_refresh,
+        input_cb.on_focus_input,
+        input_cb.on_key_input,
         cx,
     );
 
@@ -180,6 +232,8 @@ pub fn render_calendar_panel<V: 'static>(
         cb.on_toggle_event,
         cb.on_delete_event,
         cb.on_delete_task,
+        cb.on_toggle_routine,
+        cb.on_delete_routine,
         cx,
     );
 
@@ -192,17 +246,12 @@ pub fn render_calendar_panel<V: 'static>(
         .border_color(theme.border)
         .bg(theme.bg_panel)
         .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(
-                    apply_font_role(div(), fonts, FontRole::Headings)
-                        .text_color(theme.text_primary)
-                        .child("Schedule, Routines & Tasks"),
-                )
-                .child(tab_row),
+            apply_font_role(div(), fonts, FontRole::Headings)
+                .min_w_0()
+                .text_color(theme.text_primary)
+                .child("Schedule, Routines & Tasks"),
         )
+        .child(tab_row)
         .child(editor_bar)
         .child(body)
 }

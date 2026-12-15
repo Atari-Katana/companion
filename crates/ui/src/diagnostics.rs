@@ -42,13 +42,16 @@ pub fn render_diagnostics_panel<V: 'static>(
         .child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .justify_between()
+                .gap_2()
                 .child(
                     apply_font_role(div(), fonts, FontRole::Monospace)
+                        .min_w_0()
                         .text_color(theme.text_primary)
                         .child(format!(
-                            "Heartbeat tick #{} | Subscribers: {} | User font files: {}",
+                            "Heartbeat tick #{} | Subs: {} | Fonts: {}",
                             hb.tick_seq,
                             hb.subscribers.len(),
                             fonts.loaded_user_files()
@@ -73,6 +76,7 @@ pub fn render_diagnostics_panel<V: 'static>(
         )
         .child(
             apply_font_role(div(), fonts, FontRole::Monospace)
+                .min_w_0()
                 .text_color(theme.text_muted)
                 .child(gpu_line),
         );
@@ -84,6 +88,7 @@ pub fn render_diagnostics_panel<V: 'static>(
             .unwrap_or_else(|| "-".to_owned());
         panel = panel.child(
             apply_font_role(div(), fonts, FontRole::Monospace)
+                .min_w_0()
                 .text_color(
                     if sub.error_count + sub.timeout_count + sub.panic_count > 0 {
                         theme.warning
@@ -110,8 +115,20 @@ pub fn render_diagnostics_panel<V: 'static>(
         for warn in fonts.warnings().iter().take(4) {
             panel = panel.child(
                 apply_font_role(div(), fonts, FontRole::Monospace)
+                    .min_w_0()
                     .text_color(theme.warning)
                     .child(format!("Font warning: {warn}")),
+            );
+        }
+        if fonts.warnings().len() > 4 {
+            panel = panel.child(
+                apply_font_role(div(), fonts, FontRole::Monospace)
+                    .min_w_0()
+                    .text_color(theme.text_muted)
+                    .child(format!(
+                        "+{} more font warnings",
+                        fonts.warnings().len() - 4
+                    )),
             );
         }
     }
