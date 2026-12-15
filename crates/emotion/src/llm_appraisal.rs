@@ -126,16 +126,14 @@ fn convert_parsed(parsed: ParsedAppraisal) -> Option<EmotionAppraisalResult> {
         return None;
     }
 
+    let max_delta = (companion_core::tuning::current_tuning()
+        .emotion
+        .max_appraisal_delta as f32)
+        .clamp(0.05, 0.75);
     let delta = EmotionState::new(
-        parsed
-            .d_pleasure
-            .clamp(-MAX_APPRAISAL_DELTA, MAX_APPRAISAL_DELTA),
-        parsed
-            .d_arousal
-            .clamp(-MAX_APPRAISAL_DELTA, MAX_APPRAISAL_DELTA),
-        parsed
-            .d_dominance
-            .clamp(-MAX_APPRAISAL_DELTA, MAX_APPRAISAL_DELTA),
+        parsed.d_pleasure.clamp(-max_delta, max_delta),
+        parsed.d_arousal.clamp(-max_delta, max_delta),
+        parsed.d_dominance.clamp(-max_delta, max_delta),
     );
     let direction = match parsed.direction_tag.trim().to_ascii_lowercase().as_str() {
         "user_directed" | "user" => EmotionDirection::UserDirected,

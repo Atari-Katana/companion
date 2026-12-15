@@ -1243,6 +1243,7 @@ dependencies = [
  "axum",
  "chrono",
  "companion-agents",
+ "companion-autotune",
  "companion-beacons",
  "companion-calendar",
  "companion-context",
@@ -1300,6 +1301,21 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "companion-autotune"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "companion-core",
+ "companion-heartbeat",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]

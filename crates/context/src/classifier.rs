@@ -239,11 +239,14 @@ fn make_decision(
     confidence: f32,
     rationale: &'static str,
 ) -> ClassificationDecision {
+    let thresh = companion_core::tuning::current_tuning()
+        .context
+        .classifier_uncertainty_threshold as f32;
     ClassificationDecision {
         category,
         target: category.default_target(),
         confidence,
-        uncertain: confidence < 0.65,
+        uncertain: confidence < thresh,
         rationale,
     }
 }

@@ -86,14 +86,15 @@ pub struct AgentDefinition {
 
 impl Default for AgentDefinition {
     fn default() -> Self {
+        let ag = companion_core::tuning::current_tuning().agents.clone();
         Self {
             name: "companion_assistant".to_owned(),
             preamble: "You are a helpful local assistant with verified tools for persona memory, personal library documents, calendar events, tasks, and routines. Call tools only when helpful, respect declined library files, and report errors accurately.".to_owned(),
             allowed_tools: default_allowed_tools(),
             model_override: None,
-            max_tool_depth: 6,
-            max_duration_secs: 120,
-            temperature: Some(0.2),
+            max_tool_depth: (ag.max_tool_depth as usize).max(1),
+            max_duration_secs: ag.max_duration_secs.max(5),
+            temperature: Some(ag.temperature),
         }
     }
 }

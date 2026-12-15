@@ -111,11 +111,15 @@ impl EmbeddingProvider for HttpEmbeddingProvider {
             payload["model"] = serde_json::json!(model);
         }
 
+        let timeout_secs = companion_core::tuning::current_tuning()
+            .memory
+            .http_embed_timeout_secs
+            .max(REQUEST_TIMEOUT_SECS / 15);
         let mut req = self
             .client
             .reqwest_client()
             .post(&self.endpoint)
-            .timeout(Duration::from_secs(REQUEST_TIMEOUT_SECS))
+            .timeout(Duration::from_secs(timeout_secs))
             .json(&payload);
         if let Some(key) = &self.api_key {
             req = req.header("Authorization", format!("Bearer {key}"));

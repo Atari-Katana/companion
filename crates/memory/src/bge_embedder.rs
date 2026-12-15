@@ -301,11 +301,14 @@ impl BgeSmallEmbedder {
 
     /// Computes a normalized CLS embedding synchronously for a single input string.
     pub fn embed_one(&self, text: &str) -> Result<Vec<f32>, MemoryError> {
+        let t0 = std::time::Instant::now();
         let model = &self.inner;
         let h = model.config.hidden_size;
-        let ids = model
-            .tokenizer
-            .encode(text, model.config.max_position_embeddings);
+        let max_len = (companion_core::tuning::current_tuning()
+            .memory
+            .bge_max_seq_len as usize)
+            .clamp(1, model.config.max_position_embeddings);
+        let ids = model.tokenizer.encode(text, max_len);
         let seq_len = ids.len();
         if seq_len == 0 {
             return Err(emb_err("encoded sequence is empty"));
@@ -388,6 +391,8 @@ impl BgeSmallEmbedder {
 
         let mut cls = hidden[..h].to_vec();
         l2_normalize_inplace(&mut cls);
+        companion_core::tuning::global_telemetry()
+            .record_embed(t0.elapsed().as_secs_f64() * 1000.0);
         Ok(cls)
     }
 

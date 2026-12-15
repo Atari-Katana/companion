@@ -14,7 +14,10 @@ use companion_agents::{
 };
 use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
-use companion_context::{ClassificationDecision, classify_with_dreadnought_async};
+use companion_context::{
+    ClassificationDecision, classify_with_dreadnought_async, disambiguate_with_dreadnought,
+};
+use companion_core::tuning::{current_tuning, global_telemetry};
 use companion_core::{
     ConversationId, MessageId, MessageRecord, MessageStatus, PersonaId, ToolExecutionRecord,
 };
@@ -215,18 +218,31 @@ pub(crate) fn spawn_post_turn_pipeline(
     bg_cancel: CancellationToken,
 ) {
     tokio::spawn(async move {
+        let pipe = current_tuning().pipeline.clone();
         if bg_cancel.is_cancelled() {
             return;
         }
-        tokio::select! {
-            biased;
-            _ = bg_cancel.cancelled() => return,
-            _ = tokio::time::sleep(std::time::Duration::from_millis(200)) => {}
+        if pipe.post_turn_settle_ms > 0 {
+            tokio::select! {
+                biased;
+                _ = bg_cancel.cancelled() => return,
+                _ = tokio::time::sleep(std::time::Duration::from_millis(pipe.post_turn_settle_ms)) => {}
+            }
         }
-        let final_class = tokio::select! {
-            biased;
-            _ = bg_cancel.cancelled() => return,
-            res = classify_with_dreadnought_async(&cli, m_id.clone(), &u_txt, initial) => res,
+        let final_class = if !pipe.post_turn_classify_enabled {
+            initial
+        } else {
+            tokio::select! {
+                biased;
+                _ = bg_cancel.cancelled() => return,
+                res = async {
+                    if pipe.classify_only_when_uncertain {
+                        disambiguate_with_dreadnought(&cli, m_id.clone(), &u_txt, initial).await
+                    } else {
+                        classify_with_dreadnought_async(&cli, m_id.clone(), &u_txt, initial).await
+                    }
+                } => res,
+            }
         };
         if bg_cancel.is_cancelled() {
             return;
@@ -241,7 +257,7 @@ pub(crate) fn spawn_post_turn_pipeline(
             bg_cancel.clone(),
         )
         .await;
-        if bg_cancel.is_cancelled() {
+        if bg_cancel.is_cancelled() || !pipe.post_turn_extract_enabled {
             return;
         }
         if final_class.category.should_extract_to_engram() {
@@ -252,6 +268,7 @@ pub(crate) fn spawn_post_turn_pipeline(
             };
             match extract_res {
                 Ok(_) => {
+                    global_telemetry().record_extract(true);
                     if let Ok(facts) = mem.list_persona_facts(pid).await {
                         let _ = tx
                             .send(UiEvent::MemoryFactsUpdated {
@@ -262,6 +279,7 @@ pub(crate) fn spawn_post_turn_pipeline(
                     }
                 }
                 Err(err) => {
+                    global_telemetry().record_extract(false);
                     tracing::debug!(%err, %pid, "Post-turn Engram extraction skipped");
                 }
             }

@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/core",
+    "crates/autotune",
     "crates/storage",
     "crates/engine",
     "crates/heartbeat",
@@ -27,6 +28,7 @@ rust-version = "1.99.1"
 
 [workspace.dependencies]
 companion-core = { path = "crates/core" }
+companion-autotune = { path = "crates/autotune" }
 companion-storage = { path = "crates/storage" }
 companion-engine = { path = "crates/engine" }
 companion-heartbeat = { path = "crates/heartbeat" }

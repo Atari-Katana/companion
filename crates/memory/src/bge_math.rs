@@ -9,14 +9,18 @@
 use super::bge_embedder::{LayerNormParams, LinearLayer};
 
 pub(crate) fn linear_forward(x: &[f32], seq_len: usize, layer: &LinearLayer) -> Vec<f32> {
+    let mem_cfg = companion_core::tuning::current_tuning().memory.clone();
     let (in_dim, out_dim) = (layer.in_dim, layer.out_dim);
     let mut out = vec![0.0_f32; seq_len * out_dim];
     let max_threads = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1)
-        .min(8);
+        .min((mem_cfg.bge_max_threads as usize).clamp(1, 16));
 
-    if out_dim < 128 || seq_len < 2 || max_threads <= 1 {
+    if out_dim < mem_cfg.bge_parallel_min_out_dim as usize
+        || seq_len < mem_cfg.bge_parallel_min_seq_len as usize
+        || max_threads <= 1
+    {
         for s in 0..seq_len {
             let x_row = &x[s * in_dim..(s + 1) * in_dim];
             let out_row = &mut out[s * out_dim..(s + 1) * out_dim];

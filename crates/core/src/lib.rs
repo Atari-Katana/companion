@@ -19,6 +19,7 @@ pub mod ids;
 pub mod library;
 pub mod persona;
 pub mod tools;
+pub mod tuning;
 pub mod verify;
 
 pub use beacon_rules::{BeaconEvent, BeaconRule, QuietHoursConfig};
@@ -44,6 +45,11 @@ pub use ids::{
 pub use library::{LibraryFileRecord, LibraryFileStatus};
 pub use persona::{PersonaRecord, VoiceMetadata};
 pub use tools::{ToolExecutionRecord, ToolExecutionStatus};
+pub use tuning::{
+    TunableBounds, TunableDescriptor, TunableValue, TuningConfig, TuningDomain, TuningObjective,
+    TuningTelemetry, all_descriptors, current_tuning, descriptor_by_key, global_telemetry,
+    install_tuning, reset_tuning,
+};
 pub use verify::{
     DiscrepancySeverity, VerificationDiscrepancy, VerificationQa, VerificationReport, VerifyStage,
 };

@@ -12,9 +12,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use companion_autotune::{AutotuneHeartbeatSubscriber, CompanionAutotuner, PersistProfileCallback};
 use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
-use companion_context::{CalibratedTokenCounter, ContextAssembler, PersistenceClassifier};
+use companion_context::{CalibratedTokenCounter, PersistenceClassifier};
+use companion_core::tuning::install_tuning;
 use companion_core::{AppConfig, ConversationId, EngineHealthState, EventBus};
 use companion_engine::DreadnoughtClient;
 use companion_heartbeat::HeartbeatService;
@@ -35,7 +37,9 @@ use crate::commands::{
 };
 use crate::commands_beacons::{emit_beacons_state, spawn_beacon_event_listener};
 use crate::commands_calendar::emit_calendar_state;
-use crate::settings_store::load_restored_settings;
+use crate::settings_store::{
+    load_autotune_profile, load_restored_settings, persist_autotune_profile,
+};
 use crate::subscribers::{
     BeaconEvaluatorSubscriber, CalendarProcessorSubscriber, EmotionTickSubscriber,
     EngineHealthProbeSubscriber, LibraryScanSubscriber, MemoryConsolidationSubscriber,
@@ -60,6 +64,7 @@ pub struct AppRuntime {
     calendar: CalendarService,
     beacons: BeaconService,
     persona_mgr: Arc<PersonaManager>,
+    autotuner: Arc<CompanionAutotuner>,
     db: Option<Database>,
     config: AppConfig,
 }
@@ -135,6 +140,9 @@ impl AppRuntime {
                 event_bus.clone(),
             );
             let restored = load_restored_settings(&repo, &config).await;
+            if let Some(profile) = load_autotune_profile(&repo).await {
+                install_tuning(profile);
+            }
             let beacons = BeaconService::new(&db, event_bus.clone(), restored.quiet.clone());
             spawn_beacon_event_listener(
                 event_bus.clone(),
@@ -184,7 +192,20 @@ impl AppRuntime {
         let token_counter = CalibratedTokenCounter::new();
         let tts = crate::tts::TtsService::new(config.engine.tts_base_url.clone());
 
+        let autotuner = Arc::new(CompanionAutotuner::new());
+        let persist_repo = repo.clone();
+        let persist_cb: PersistProfileCallback = Arc::new(move |json: String| {
+            let repo_c = persist_repo.clone();
+            Box::pin(async move {
+                persist_autotune_profile(&repo_c, &json).await;
+            })
+        });
         let heartbeat = HeartbeatService::new(shutdown.clone());
+        heartbeat.register(Arc::new(AutotuneHeartbeatSubscriber::new(
+            Arc::clone(&autotuner),
+            event_bus.clone(),
+            Some(persist_cb),
+        )));
         heartbeat.register(Arc::new(EngineHealthProbeSubscriber {
             client: client.clone(),
             event_bus: event_bus.clone(),
@@ -297,7 +318,6 @@ impl AppRuntime {
                 calendar: calendar.clone(),
                 beacons: beacons.clone(),
                 classifier: PersistenceClassifier,
-                assembler: ContextAssembler::default(),
                 verify_pipeline,
                 verify_enabled,
                 tools_enabled,
@@ -350,6 +370,7 @@ impl AppRuntime {
                 calendar,
                 beacons,
                 persona_mgr,
+                autotuner,
                 db: Some(db),
                 config,
             },
@@ -427,6 +448,12 @@ impl AppRuntime {
     #[must_use]
     pub fn persona_manager(&self) -> &Arc<PersonaManager> {
         &self.persona_mgr
+    }
+
+    /// Returns the shared closed-loop [`CompanionAutotuner`] (fires every 5 heartbeats).
+    #[must_use]
+    pub fn autotuner(&self) -> Arc<CompanionAutotuner> {
+        Arc::clone(&self.autotuner)
     }
 
     /// Executes an async future on the managed Tokio runtime (useful for integration verification).

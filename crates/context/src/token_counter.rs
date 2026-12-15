@@ -15,9 +15,6 @@ use companion_engine::{ChatPromptMessage, DreadnoughtClient};
 const DEFAULT_CPT_MILLI: u64 = 3_800;
 const MIN_CPT: f64 = 1.5;
 const MAX_CPT: f64 = 8.0;
-const EMA_ALPHA: f64 = 0.25;
-const MAX_CACHE_ENTRIES: usize = 256;
-const MAX_CACHE_TEXT_BYTES: usize = 8_192;
 
 #[derive(Debug, Default)]
 struct BoundedTokenCache {
@@ -68,6 +65,12 @@ impl CalibratedTokenCounter {
         if total_chars == 0 || prompt_tokens == 0 {
             return;
         }
+        let est = ((total_chars as f64) / self.chars_per_token()).ceil() as usize;
+        companion_core::tuning::global_telemetry().record_token_est_error(est, prompt_tokens);
+        let alpha = companion_core::tuning::current_tuning()
+            .context
+            .cpt_ema_alpha
+            .clamp(0.05, 0.8);
         #[allow(clippy::cast_precision_loss)]
         let observed = (total_chars as f64 / prompt_tokens as f64).clamp(MIN_CPT, MAX_CPT);
         let _ = self.inner.chars_per_token_milli.try_update(
@@ -76,17 +79,19 @@ impl CalibratedTokenCounter {
             |old_milli| {
                 #[allow(clippy::cast_precision_loss)]
                 let old_cpt = (old_milli as f64 / 1000.0).clamp(MIN_CPT, MAX_CPT);
-                let new_cpt =
-                    ((1.0 - EMA_ALPHA) * old_cpt + EMA_ALPHA * observed).clamp(MIN_CPT, MAX_CPT);
+                let new_cpt = ((1.0 - alpha) * old_cpt + alpha * observed).clamp(MIN_CPT, MAX_CPT);
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 Some((new_cpt * 1000.0).round() as u64)
             },
         );
     }
 
-    /// Inserts an exact token count for `text` into the bounded 256-entry FIFO cache.
+    /// Inserts an exact token count for `text` into the bounded exact-count cache.
     pub fn cache_exact(&self, text: &str, tokens: usize) {
-        if text.is_empty() || text.len() > MAX_CACHE_TEXT_BYTES {
+        let ctx_cfg = companion_core::tuning::current_tuning().context.clone();
+        let max_bytes = (ctx_cfg.token_cache_max_bytes as usize).clamp(512, 65_536);
+        let cap = (ctx_cfg.token_cache_capacity as usize).clamp(32, 2048);
+        if text.is_empty() || text.len() > max_bytes {
             return;
         }
         let Ok(mut guard) = self.inner.cache.write() else {
@@ -96,7 +101,7 @@ impl CalibratedTokenCounter {
             *existing = tokens;
             return;
         }
-        while guard.map.len() >= MAX_CACHE_ENTRIES {
+        while guard.map.len() >= cap {
             let Some(oldest) = guard.order.pop_front() else {
                 break;
             };

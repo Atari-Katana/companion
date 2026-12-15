@@ -157,7 +157,8 @@ impl CacheState {
         Some(vec)
     }
 
-    fn insert(&mut self, key: String, value: Vec<f32>) {
+    fn insert(&mut self, key: String, value: Vec<f32>, capacity: usize) {
+        let cap = capacity.max(1);
         if self.entries.contains_key(&key) {
             if let Some(pos) = self.order.iter().position(|k| k == &key) {
                 self.order.remove(pos);
@@ -166,7 +167,7 @@ impl CacheState {
             self.entries.insert(key, value);
             return;
         }
-        while self.entries.len() >= EMBEDDING_CACHE_CAPACITY {
+        while self.entries.len() >= cap {
             if let Some(oldest) = self.order.pop_front() {
                 self.entries.remove(&oldest);
             } else {
@@ -273,6 +274,7 @@ impl EmbeddingProvider for HybridEmbedder {
         let mut miss_index_by_key: HashMap<String, usize> = HashMap::new();
         let mut slot_to_miss: Vec<(usize, usize)> = Vec::new();
 
+        let mut cache_hits = 0_u64;
         {
             let mut guard = self
                 .cache
@@ -282,6 +284,7 @@ impl EmbeddingProvider for HybridEmbedder {
                 let key = raw.trim().to_owned();
                 if let Some(hit) = guard.get_and_touch(&key) {
                     results[slot] = Some(hit);
+                    cache_hits += 1;
                 } else if let Some(&miss_idx) = miss_index_by_key.get(&key) {
                     slot_to_miss.push((slot, miss_idx));
                 } else {
@@ -292,6 +295,9 @@ impl EmbeddingProvider for HybridEmbedder {
                 }
             }
         }
+
+        let cache_misses = miss_keys.len() as u64;
+        companion_core::tuning::global_telemetry().record_embed_cache(cache_hits, cache_misses);
 
         if !miss_keys.is_empty() {
             let miss_refs: Vec<&str> = miss_keys.iter().map(String::as_str).collect();
@@ -305,12 +311,16 @@ impl EmbeddingProvider for HybridEmbedder {
                 )));
             }
 
+            let cache_cap = (companion_core::tuning::current_tuning()
+                .memory
+                .embedding_cache_capacity as usize)
+                .max(EMBEDDING_CACHE_CAPACITY / 4);
             {
                 let mut guard = self.cache.lock().map_err(|e| {
                     MemoryError::Embedding(format!("embedding cache poisoned: {e}"))
                 })?;
                 for (key, vec) in miss_keys.iter().zip(computed.iter()) {
-                    guard.insert(key.clone(), vec.clone());
+                    guard.insert(key.clone(), vec.clone(), cache_cap);
                 }
             }
 

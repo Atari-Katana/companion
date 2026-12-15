@@ -11,13 +11,14 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
-use companion_context::{CalibratedTokenCounter, ContextInputs};
+use companion_context::{
+    CalibratedTokenCounter, ContextAssembler, ContextBudgetConfig, ContextInputs,
+};
+use companion_core::tuning::{current_tuning, global_telemetry};
 use companion_core::{
     ConversationId, MessageId, MessageRecord, MessageRole, MessageStatus, PersonaId,
 };
-use companion_engine::{
-    ChatPromptMessage, ChatRequest, DreadnoughtClient, StreamEvent, default_chat_stop_sequences,
-};
+use companion_engine::{ChatRequest, DreadnoughtClient, StreamEvent, default_chat_stop_sequences};
 use companion_memory::EngramMemoryService;
 use companion_persona::PersonaManager;
 use companion_storage::ChatRepository;
@@ -27,6 +28,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agent_runner::{AgentTurnArgs, run_agent_turn, spawn_post_turn_pipeline};
 use crate::commands::CommandContext;
+use crate::emotion_appraisal::{extract_system_preamble, prior_turns, record_turn_telemetry};
 use crate::settings_store::maybe_auto_rename_conversation;
 use crate::verify_runner::{VerifiedAgentContext, VerifyTurnArgs, run_verified_turn};
 
@@ -42,6 +44,7 @@ pub(crate) async fn dispatch_send_message(
     text: String,
     ctx: &CommandContext,
 ) {
+    let tuning = current_tuning();
     if let Ok(mut map) = ctx.active_streams.lock()
         && let Some(prev) = map.remove(&conversation_id)
     {
@@ -50,7 +53,9 @@ pub(crate) async fn dispatch_send_message(
     let bg_cancel = ctx.shutdown.child_token();
     if let Ok(mut slot) = ctx.bg_cancel.lock() {
         let prev_bg = std::mem::replace(&mut *slot, bg_cancel.clone());
-        prev_bg.cancel();
+        if tuning.pipeline.preempt_background_on_send {
+            prev_bg.cancel();
+        }
     }
 
     let snap = ctx.persona_mgr.active_snapshot();
@@ -88,7 +93,12 @@ pub(crate) async fn dispatch_send_message(
 
     maybe_auto_rename_conversation(conversation_id, persona_id, &text, ctx).await;
 
-    let recalled_facts = match ctx.memory.recall_for_turn(persona_id, &text, 8).await {
+    let recall_cap = (tuning.memory.recall_max_results as usize).clamp(1, 32);
+    let recalled_facts = match ctx
+        .memory
+        .recall_for_turn(persona_id, &text, recall_cap)
+        .await
+    {
         Ok(facts) => facts,
         Err(err) => {
             tracing::warn!(%err, %persona_id, "Engram recall failed; continuing without memory block");
@@ -103,17 +113,28 @@ pub(crate) async fn dispatch_send_message(
         .unwrap_or_default();
     let schedule_block = ctx
         .calendar
-        .format_upcoming_schedule(Utc::now(), 24)
+        .format_upcoming_schedule(
+            Utc::now(),
+            tuning.operations.calendar_lookahead_hours as i64,
+        )
         .await
         .unwrap_or_default();
     let beacons_block = ctx
         .beacons
-        .format_context_block(persona_id, 400)
+        .format_context_block(
+            persona_id,
+            tuning.operations.beacons_context_token_budget as usize,
+        )
         .await
         .unwrap_or_default();
     let eff_max = ctx.effective_max_context.load(Ordering::Relaxed);
-    let assembled = ctx
-        .assembler
+    let budget_cfg = ContextBudgetConfig {
+        max_context_tokens: eff_max,
+        completion_reserve_tokens: tuning.context.completion_reserve_tokens as usize,
+        operational_pct: tuning.context.operational_pct as usize,
+        memory_pct: tuning.context.memory_pct as usize,
+    };
+    let assembled = ContextAssembler::new(budget_cfg)
         .with_max_context_tokens(eff_max)
         .assemble_with_estimator(
             &ContextInputs {
@@ -127,6 +148,7 @@ pub(crate) async fn dispatch_send_message(
             &ctx.memory,
             &ctx.token_counter,
         );
+    global_telemetry().record_context(history.len(), assembled.retained_history_turns);
     let prompt_chars: usize = assembled.messages.iter().map(|m| m.content.len()).sum();
 
     let asst_id = MessageId::new();
@@ -239,11 +261,13 @@ pub(crate) async fn dispatch_send_message(
 
     let req = ChatRequest {
         model: ctx.model_pref.clone(),
-        max_completion_tokens: Some(1024),
-        temperature: Some(0.7),
-        top_p: Some(0.9),
-        presence_penalty: Some(0.6),
-        frequency_penalty: Some(0.2),
+        max_completion_tokens: Some(
+            u32::try_from(tuning.engine.chat_max_completion_tokens).unwrap_or(1024),
+        ),
+        temperature: Some(tuning.engine.chat_temperature as f32),
+        top_p: Some(tuning.engine.chat_top_p as f32),
+        presence_penalty: Some(tuning.engine.chat_presence_penalty as f32),
+        frequency_penalty: Some(tuning.engine.chat_frequency_penalty as f32),
         stop: default_chat_stop_sequences(),
         ..ChatRequest::new(assembled.messages)
     };
@@ -293,6 +317,7 @@ struct TurnRunArgs {
 }
 
 async fn run_streaming_turn(args: TurnRunArgs) {
+    let turn_t0 = std::time::Instant::now();
     let mut rx = match args.client.chat_stream(args.req, args.cancel).await {
         Ok(rx) => rx,
         Err(err) => {
@@ -336,12 +361,14 @@ async fn run_streaming_turn(args: TurnRunArgs) {
     let mut content = String::new();
     let mut reasoning = String::new();
     let mut tok_count = None;
+    let mut first_ms: Option<f64> = None;
     let mut final_status = MessageStatus::Completed;
     let mut error_msg: Option<String> = None;
 
     while let Some(item) = rx.recv().await {
         match item {
             Ok(StreamEvent::ContentDelta(delta)) => {
+                first_ms.get_or_insert_with(|| turn_t0.elapsed().as_secs_f64() * 1000.0);
                 content.push_str(&delta);
                 let _ = args
                     .event_tx
@@ -352,6 +379,7 @@ async fn run_streaming_turn(args: TurnRunArgs) {
                     .await;
             }
             Ok(StreamEvent::ReasoningDelta(delta)) => {
+                first_ms.get_or_insert_with(|| turn_t0.elapsed().as_secs_f64() * 1000.0);
                 reasoning.push_str(&delta);
                 let _ = args
                     .event_tx
@@ -397,6 +425,13 @@ async fn run_streaming_turn(args: TurnRunArgs) {
             tok_count,
         )
         .await;
+    record_turn_telemetry(
+        turn_t0,
+        first_ms,
+        tok_count,
+        final_status == MessageStatus::Completed,
+        final_status == MessageStatus::Cancelled,
+    );
 
     match final_status {
         MessageStatus::Completed => {
@@ -439,21 +474,6 @@ async fn run_streaming_turn(args: TurnRunArgs) {
         }
     }
     cleanup_stream(&args.active_streams, args.conversation_id, args.message_id);
-}
-
-fn extract_system_preamble(messages: &[ChatPromptMessage]) -> String {
-    messages
-        .iter()
-        .filter(|m| m.role == "system")
-        .map(|m| m.content.as_str())
-        .collect::<Vec<_>>()
-        .join("\n\n")
-}
-
-fn prior_turns(history: &[MessageRecord]) -> Vec<MessageRecord> {
-    history
-        .split_last()
-        .map_or_else(Vec::new, |(_, prior)| prior.to_vec())
 }
 
 pub(crate) fn cleanup_stream(

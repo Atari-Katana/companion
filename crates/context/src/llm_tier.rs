@@ -51,7 +51,10 @@ pub async fn classify_with_dreadnought_async(
     text: &str,
     initial: ClassificationDecision,
 ) -> ClassificationDecision {
-    if text.split_whitespace().count() < 4 {
+    let min_words = companion_core::tuning::current_tuning()
+        .context
+        .classifier_llm_min_words as usize;
+    if text.split_whitespace().count() < min_words {
         return initial;
     }
     run_llm_classification(
@@ -71,10 +74,11 @@ async fn run_llm_classification(
     initial: ClassificationDecision,
     rationale: &'static str,
 ) -> ClassificationDecision {
+    let ctx_cfg = companion_core::tuning::current_tuning().context.clone();
     let req = ChatRequest {
         model: model_id,
         temperature: Some(0.0),
-        max_completion_tokens: Some(48),
+        max_completion_tokens: Some(u32::try_from(ctx_cfg.classifier_llm_max_tokens).unwrap_or(48)),
         stop: default_chat_stop_sequences(),
         ..ChatRequest::new(vec![
             ChatPromptMessage {
@@ -92,12 +96,15 @@ async fn run_llm_classification(
         return initial;
     };
     let Some(parsed) = parse_classification_json(&resp.content) else {
+        companion_core::tuning::global_telemetry().record_classifier(false);
         tracing::debug!("Tier-2 classifier returned non-JSON; keeping Tier-1 decision");
         return initial;
     };
     let Some(category) = map_category(&parsed.category) else {
+        companion_core::tuning::global_telemetry().record_classifier(false);
         return initial;
     };
+    companion_core::tuning::global_telemetry().record_classifier(true);
 
     let conf = if parsed.confidence.is_finite() {
         parsed.confidence.clamp(0.0, 1.0)
@@ -108,7 +115,7 @@ async fn run_llm_classification(
         category,
         target: category.default_target(),
         confidence: conf,
-        uncertain: conf < 0.65,
+        uncertain: conf < ctx_cfg.classifier_uncertainty_threshold as f32,
         rationale,
     }
 }

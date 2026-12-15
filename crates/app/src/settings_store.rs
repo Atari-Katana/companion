@@ -9,6 +9,7 @@
 use std::path::Path;
 
 use companion_beacons::BeaconService;
+use companion_core::tuning::TuningConfig;
 use companion_core::{AppConfig, ConversationId, PersonaId, QuietHoursConfig, TypographyConfig};
 use companion_storage::ChatRepository;
 use companion_ui::UiEvent;
@@ -19,6 +20,22 @@ use crate::commands::{CommandContext, emit_conversation_reports, emit_conversati
 const KEY_QUIET_CONFIG: &str = "beacons_quiet_config";
 const KEY_VERIFY_ENABLED: &str = "verify_enabled";
 const KEY_TOOLS_ENABLED: &str = "tools_enabled";
+const KEY_AUTOTUNE_PROFILE: &str = "autotune_profile";
+
+/// Restores an autotuned [`TuningConfig`] persisted in SQLite `app_state`, if present.
+pub(crate) async fn load_autotune_profile(repo: &ChatRepository) -> Option<TuningConfig> {
+    match repo.get_app_state(KEY_AUTOTUNE_PROFILE).await {
+        Ok(Some(raw)) => TuningConfig::from_json(&raw).ok(),
+        _ => None,
+    }
+}
+
+/// Persists serialized [`TuningConfig`] JSON to SQLite `app_state`.
+pub(crate) async fn persist_autotune_profile(repo: &ChatRepository, json: &str) {
+    if let Err(err) = repo.set_app_state(KEY_AUTOTUNE_PROFILE, json).await {
+        tracing::warn!(%err, "Failed to persist autotune_profile");
+    }
+}
 
 /// Restored persisted toggle and Quiet Hours configuration loaded at startup.
 pub(crate) struct RestoredSettings {

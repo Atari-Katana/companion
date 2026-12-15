@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
-use companion_context::{CalibratedTokenCounter, ContextAssembler, PersistenceClassifier};
+use companion_context::{CalibratedTokenCounter, PersistenceClassifier};
 use companion_core::{ConversationId, TypographyConfig, VoiceMetadata};
 use companion_engine::DreadnoughtClient;
 use companion_library::LibraryService;
@@ -49,7 +49,6 @@ pub(crate) struct CommandContext {
     pub calendar: CalendarService,
     pub beacons: BeaconService,
     pub classifier: PersistenceClassifier,
-    pub assembler: ContextAssembler,
     pub verify_pipeline: VerificationPipeline,
     pub verify_enabled: Arc<AtomicBool>,
     pub tools_enabled: Arc<AtomicBool>,

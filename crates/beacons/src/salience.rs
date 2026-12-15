@@ -42,9 +42,11 @@ pub fn compute_salience(input: &SalienceInput<'_>) -> SalienceScore {
     let mut score =
         base + urgency_adjustment(input.kind, input.severity, input.created_at, input.now);
 
+    let ops = companion_core::tuning::current_tuning().operations.clone();
     if input.severity != BeaconSeverity::Critical {
+        let weight = (ops.beacons_dismiss_penalty_weight as f32).clamp(0.0, 0.8);
         let affinity_mult =
-            (1.0_f32 - 0.25_f32 * input.dismiss_ratio.clamp(0.0, 1.0)).clamp(0.75, 1.0);
+            (1.0_f32 - weight * input.dismiss_ratio.clamp(0.0, 1.0)).clamp(0.2, 1.0);
         score *= affinity_mult;
     }
 
@@ -52,7 +54,8 @@ pub fn compute_salience(input: &SalienceInput<'_>) -> SalienceScore {
         && input.severity < BeaconSeverity::Urgent
         && let Some((arousal, pleasure)) = input.persona_pad
     {
-        let mood_delta = ((arousal * 0.6 - pleasure * 0.4) * 0.05).clamp(-0.05, 0.05);
+        let scale = (ops.beacons_mood_influence_scale as f32).clamp(0.0, 0.25);
+        let mood_delta = ((arousal * 0.6 - pleasure * 0.4) * scale).clamp(-scale, scale);
         score += mood_delta;
     }
 

@@ -282,7 +282,8 @@ pub async fn handle_domain_event(
         },
         DomainEvent::ConversationUpdated { .. }
         | DomainEvent::PersonaSwitched { .. }
-        | DomainEvent::BeaconUpdated { .. } => return Ok(None),
+        | DomainEvent::BeaconUpdated { .. }
+        | DomainEvent::AutotuneCycleCompleted { .. } => return Ok(None),
     };
 
     service

@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use companion_core::tuning::{current_tuning, global_telemetry};
 use companion_core::{DomainEvent, EventBus, PersonaId};
 use companion_engine::DreadnoughtClient;
 use companion_storage::Database;
@@ -138,41 +139,40 @@ impl EngramMemoryService {
         query: &str,
         max_results: usize,
     ) -> Result<Vec<Fact>, MemoryServiceError> {
-        let cap = max_results.max(1);
-        let p_scope = persona_scope(persona_id);
-        let lib_scope = library_scope();
-
-        let p_empty = self.is_scope_empty(&p_scope).await?;
-        let lib_empty = self.is_scope_empty(&lib_scope).await?;
+        let (t0, cap) = (std::time::Instant::now(), max_results.max(1));
+        let mem_cfg = current_tuning().memory.clone();
+        let (p_scope, lib_scope) = (persona_scope(persona_id), library_scope());
+        let (p_empty, lib_empty) = (
+            self.is_scope_empty(&p_scope).await?,
+            self.is_scope_empty(&lib_scope).await?,
+        );
         if p_empty && lib_empty {
+            global_telemetry().record_recall(t0.elapsed().as_secs_f64() * 1000.0, false, 0);
             return Ok(Vec::new());
         }
-
         let p_facts = if p_empty {
             Vec::new()
         } else {
-            self.memory
-                .recall(&RecallQuery {
-                    query: query.to_owned(),
-                    scope: Some(p_scope.clone()),
-                    max_results: cap,
-                    as_of: None,
-                    min_score: Some(0.05),
-                })
-                .await?
+            let q = RecallQuery {
+                query: query.to_owned(),
+                scope: Some(p_scope.clone()),
+                max_results: cap,
+                as_of: None,
+                min_score: Some(mem_cfg.recall_min_score as f32),
+            };
+            self.memory.recall(&q).await?
         };
         let lib_facts = if lib_empty {
             Vec::new()
         } else {
-            self.memory
-                .recall(&RecallQuery {
-                    query: query.to_owned(),
-                    scope: Some(lib_scope.clone()),
-                    max_results: cap,
-                    as_of: None,
-                    min_score: Some(0.05),
-                })
-                .await?
+            let q = RecallQuery {
+                query: query.to_owned(),
+                scope: Some(lib_scope.clone()),
+                max_results: cap,
+                as_of: None,
+                min_score: Some(mem_cfg.library_recall_min_score as f32),
+            };
+            self.memory.recall(&q).await?
         };
 
         let mut seen = HashSet::new();
@@ -216,6 +216,7 @@ impl EngramMemoryService {
                 .then_with(|| a.1.id.cmp(&b.1.id))
         });
         scored.truncate(cap);
+        global_telemetry().record_recall(t0.elapsed().as_secs_f64() * 1000.0, true, scored.len());
         Ok(scored.into_iter().map(|(_, f)| f).collect())
     }
 
@@ -389,8 +390,10 @@ impl EngramMemoryService {
         llm: Option<&dyn LlmClient>,
     ) -> Result<ConsolidationResult, MemoryServiceError> {
         let scope = persona_scope(persona_id);
+        let mem_cfg = current_tuning().memory.clone();
         let mut cfg = ConsolidationConfig {
-            summarize_threshold: 25,
+            summarize_threshold: mem_cfg.consolidation_summarize_threshold as usize,
+            reflect_min_facts: mem_cfg.consolidation_reflect_min_facts as usize,
             ..ConsolidationConfig::default()
         };
 

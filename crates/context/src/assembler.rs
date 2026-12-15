@@ -85,8 +85,12 @@ impl ContextAssembler {
     #[must_use]
     pub fn with_max_context_tokens(&self, max_context_tokens: usize) -> Self {
         let clamped = max_context_tokens.clamp(512, 131_072);
+        let div = (companion_core::tuning::current_tuning()
+            .context
+            .small_window_reserve_divisor as usize)
+            .clamp(2, 8);
         let completion_reserve_tokens = if clamped <= 2048 {
-            (clamped / 4)
+            (clamped / div)
                 .min(self.config.completion_reserve_tokens)
                 .max(128)
         } else {

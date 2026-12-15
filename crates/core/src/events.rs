@@ -137,6 +137,24 @@ pub enum DomainEvent {
         /// Affected beacon ID.
         beacon_id: BeaconId,
     },
+
+    /// Emitted every 5 heartbeats when a closed-loop autotuner cycle finishes.
+    AutotuneCycleCompleted {
+        /// Monotonic autotuner cycle sequence number.
+        cycle: u64,
+        /// Heartbeat tick sequence that triggered the cycle.
+        tick_seq: u64,
+        /// Composite objective score in `[0.0, 1.0]`.
+        composite_score: f64,
+        /// Throughput objective sub-score in `[0.0, 1.0]`.
+        throughput_score: f64,
+        /// Accuracy objective sub-score in `[0.0, 1.0]`.
+        accuracy_score: f64,
+        /// Canonical key inspected or adjusted in this cycle.
+        tuned_key: String,
+        /// Whether the prior candidate was kept/promoted (`true`) or rolled back (`false`).
+        accepted: bool,
+    },
 }
 
 /// Thread-safe broadcast hub wrapping `tokio::sync::broadcast::Sender`.

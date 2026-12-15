@@ -177,6 +177,7 @@ impl VerificationPipeline {
         // Step 7: Package provenance report and emit completion event.
         emit_stage(&stage_tx, VerifyStage::Completed).await;
         let discrepancy_count = discrepancies.len();
+        companion_core::tuning::global_telemetry().record_verify(discrepancy_count);
         let report = VerificationReport {
             message_id: req.message_id,
             qa_items,
@@ -347,14 +348,27 @@ impl VerificationPipeline {
         cancel: &CancellationToken,
     ) -> Result<String, VerifyError> {
         check_cancel(cancel)?;
+        let vcfg = companion_core::tuning::current_tuning().verify.clone();
         let token_cap = if matches!(step, "step1_draft" | "step6_revise") {
-            self.config.max_tokens_per_step.max(2048)
+            let floor = if step == "step1_draft" {
+                vcfg.step1_draft_max_tokens
+            } else {
+                vcfg.step6_revise_max_tokens
+            };
+            self.config.max_tokens_per_step.max(floor as u32).max(2048)
         } else {
-            self.config.max_tokens_per_step.max(512)
+            self.config
+                .max_tokens_per_step
+                .max(vcfg.max_tokens_per_step as u32)
+                .max(512)
         };
         let req = ChatRequest {
             model: model_id,
-            temperature: Some(if json_mode { 0.0 } else { 0.3 }),
+            temperature: Some(if json_mode {
+                0.0
+            } else {
+                vcfg.temperature.clamp(0.0, 1.0) as f32
+            }),
             max_completion_tokens: Some(token_cap),
             presence_penalty: (!json_mode).then_some(0.4),
             stop: default_chat_stop_sequences(),
