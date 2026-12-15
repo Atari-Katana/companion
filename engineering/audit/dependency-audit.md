@@ -1,7 +1,7 @@
 # Dependency & Supply-Chain Audit (Section 19)
 
 - **Date (UTC):** 2026-12-15
-- **Commit Audited:** `94c7931` (`main` after Wave 4 integration)
+- **Commit Audited:** `97592b0` (`main` after Wave 5 integration; `Cargo.toml` and `Cargo.lock` identical to Wave 4 commit `94c7931`, `0` diff verified)
 - **Baseline Reference:** `8b60b5a` (`origin/main`)
 - **Workspace License / Edition / MSRV:** `Apache-2.0` / Rust `2024` / `rust-version = "1.99.1"`
 - **Toolchain:** `rustc 1.99.1` / `cargo 1.99.1`

@@ -47,6 +47,31 @@
         "agents_sanitize_args_json": { "median": 1.2076, "unit": "us", "baseline": 1.1874, "delta_pct": 1.70 },
         "agents_tool_schema_generate": { "median": 3.7464, "unit": "us", "baseline": 3.6198, "delta_pct": 3.50 }
       }
+    },
+    {
+      "label": "post-wave5-remediation",
+      "timestamp": "2026-12-15T06:15:15Z",
+      "commit": "97592b0",
+      "scope": "Crates modified in Wave 5 (beacons, calendar, library, agents) + certification-auditor smoke-headless",
+      "criterion_command_flags": "--sample-size 10 --warm-up-time 0.5 --measurement-time 1.0",
+      "smoke_headless": {
+        "command": "target/debug/companion --config <tmp> --smoke-headless",
+        "exit_code": 0,
+        "heartbeat_tick": 2,
+        "elapsed_s": 2.12,
+        "rss_kb": 42224,
+        "delta_elapsed_pct": -15.87,
+        "delta_rss_pct": 5.95
+      },
+      "benchmarks": {
+        "beacons_compute_salience": { "median": 12.138, "unit": "ns", "baseline": 12.116, "delta_pct": 0.18 },
+        "calendar_rrule_expand_30_days": { "median": 6.8964, "unit": "us", "baseline": 6.6582, "delta_pct": 3.58 },
+        "calendar_format_upcoming_schedule": { "median": 127.76, "unit": "us", "baseline": 124.98, "delta_pct": 2.22 },
+        "library_metadata_scan_50_files": { "median": 2.0594, "unit": "ms", "baseline": 2.2183, "delta_pct": -7.16 },
+        "library_chunk_10k_chars": { "median": 18.011, "unit": "us", "baseline": 17.426, "delta_pct": 3.36 },
+        "agents_sanitize_args_json": { "median": 1.2145, "unit": "us", "baseline": 1.1874, "delta_pct": 2.28 },
+        "agents_tool_schema_generate": { "median": 3.7187, "unit": "us", "baseline": 3.6198, "delta_pct": 2.73 }
+      }
     }
   ]
 }

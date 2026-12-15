@@ -1411,7 +1411,8 @@
       "supporting_evidence": "Verified in source inspection of crates/ui/src/markdown.rs, crates/ui/src/chat/message_view.rs during baseline 16-crate audit.",
       "root_cause": "Markdown parser enables ENABLE_TABLES without handling Table tags, uses bool in_list_item instead of depth, skips Paragraph newlines in lists/quotes, drops Link URLs, omits ordered numbering.",
       "affected_files": [
-        "crates/ui/src/markdown.rs",
+        "crates/ui/src/markdown/mod.rs",
+        "crates/ui/src/markdown/render.rs",
         "crates/ui/src/chat/message_view.rs"
       ],
       "affected_functions": [
@@ -1549,7 +1550,7 @@
         }
       ],
       "acceptance_criteria": "All repro_wave5_panics and new agents/ui boundary tests pass; verify.sh passes 8/8 gates.",
-      "verification_evidence": "verify.sh 8/8 gates (202 tests); mutation spot-checks 2/2 killed (wave5.md).",
+      "verification_evidence": "verify.sh 8/8 gates (183 unique tests: 19 unit + 164 integration); mutation spot-checks 2/2 killed (wave5.md).",
       "final_disposition": "resolved"
     },
     {
@@ -1591,7 +1592,7 @@
         }
       ],
       "acceptance_criteria": "RefCell borrows strictly scoped; snapshot_from_session computes prose once; verify.sh 8/8 passes.",
-      "verification_evidence": "verify.sh 8/8 gates (202 tests); gui.rs/manager.rs verified in regression/wave5.md.",
+      "verification_evidence": "verify.sh 8/8 gates (183 unique tests: 19 unit + 164 integration); gui.rs/manager.rs verified in regression/wave5.md.",
       "final_disposition": "resolved"
     },
     {
@@ -1631,7 +1632,7 @@
         }
       ],
       "acceptance_criteria": "atomic_switch_tests passes reliably standalone and in full parallel verify.sh without relaxing contention.",
-      "verification_evidence": "atomic_switch_tests passed 7/7 in 0.51s standalone and 0.23s inside full parallel verify.sh (202 tests).",
+      "verification_evidence": "atomic_switch_tests passed 7/7 in 0.51s standalone and 0.23s inside full parallel verify.sh (183 unique tests).",
       "final_disposition": "resolved"
     }
   ]
