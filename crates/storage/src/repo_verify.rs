@@ -81,14 +81,23 @@ impl VerifyRepository {
                 .bind(message_id.to_string())
                 .fetch_optional(self.db.pool())
                 .await?;
-        row.map(|r| {
-            let raw: String = r.try_get("report_json")?;
-            serde_json::from_str::<VerificationReport>(&raw).map_err(|e| {
-                StorageError::CorruptData {
-                    field: "message_verifications.report_json",
-                    details: e.to_string(),
-                }
-            })
+        row.and_then(|r| {
+            let raw: String = match r.try_get("report_json") {
+                Ok(v) => v,
+                Err(e) => return Some(Err(StorageError::from(e))),
+            };
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || trimmed == "{}" {
+                return None;
+            }
+            Some(
+                serde_json::from_str::<VerificationReport>(trimmed).map_err(|e| {
+                    StorageError::CorruptData {
+                        field: "message_verifications.report_json",
+                        details: e.to_string(),
+                    }
+                }),
+            )
         })
         .transpose()
     }

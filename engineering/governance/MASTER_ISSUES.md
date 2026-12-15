@@ -1,31 +1,31 @@
 # Master Issue Register
 
-**Baseline Commit:** `8b60b5a` (`main`) | **Last Updated:** 2026-12-15T01:56:00Z
+**Baseline Commit:** `8b60b5a` (`main`) | **Last Updated:** 2026-12-15T02:39:30Z
 
 ## Live Issue Dashboard
 | Status | Count |
 |---|---:|
 | Discovered | 31 |
 | Active / In Progress | 0 |
-| Pending Proposal / Review | 31 |
+| Pending Proposal / Review | 22 |
 | Implementing | 0 |
 | Verifying | 0 |
-| Resolved | 0 |
+| Resolved | 9 |
 | Blocked / Deferred / Rejected | 0 |
 
 ## Issue Index (Authoritative Schema: `engineering/governance/issues.json`)
 
 | ID | Wave | Sev | Conf | Subsystem | Title | Status |
 |---|---|---|---|---|---|---|
-| ISS-001 | W1 | CRIT | CONFIRMED | `storage` | `INSERT OR REPLACE` cascade-deletes reminders, dependencies, subtasks, routine history | pending |
-| ISS-002 | W1 | CRIT | CONFIRMED | `persona` | Self-switch re-entrant `RwLock::read()` deadlock in `switch_persona` | pending |
-| ISS-003 | W1 | CRIT | CONFIRMED | `persona`/`storage` | Cross-persona conversation/message bleed in `select_conversation` & `ChatRepository` | pending |
-| ISS-004 | W1 | CRIT | CONFIRMED | `emotion` | Circadian 1Hz tick saturates PAD to `±1.0`; lost direction/cues; mapper/prose bugs | pending |
-| ISS-005 | W1 | HIGH | CONFIRMED | `persona`/`storage`/`app` | `delete_persona` stale-snapshot chat wipe, lockless active delete, emotion flush race | pending |
-| ISS-006 | W1 | HIGH | CONFIRMED | `core` | `AppConfig::save_to_path` crashes (`ENOENT`) on bare relative `--config` path | pending |
-| ISS-007 | W1 | HIGH | CONFIRMED | `heartbeat` | `Instant` phase drift skips ~50% of 1s ticks; `tick_seq` rewind; unawaited shutdown | pending |
-| ISS-008 | W1 | HIGH | CONFIRMED | `progress` | `cancel()` ignores `cancellable`, emits false failure; window flash; 20Hz UI noise | pending |
-| ISS-009 | W1 | MED | CONFIRMED | `storage` | `VerifyRepository::get_report` fails on `{}`; `LibraryRepository` decline/upsert bugs | pending |
+| ISS-001 | W1 | CRIT | CONFIRMED | `storage` | `INSERT OR REPLACE` cascade-deletes reminders, dependencies, subtasks, routine history | resolved |
+| ISS-002 | W1 | CRIT | CONFIRMED | `persona` | Self-switch re-entrant `RwLock::read()` deadlock in `switch_persona` | resolved |
+| ISS-003 | W1 | CRIT | CONFIRMED | `persona`/`storage` | Cross-persona conversation/message bleed in `select_conversation` & `ChatRepository` | resolved |
+| ISS-004 | W1 | CRIT | CONFIRMED | `emotion` | Circadian 1Hz tick saturates PAD to `±1.0`; lost direction/cues; mapper/prose bugs | resolved |
+| ISS-005 | W1 | HIGH | CONFIRMED | `persona`/`storage`/`app` | `delete_persona` stale-snapshot chat wipe, lockless active delete, emotion flush race | resolved |
+| ISS-006 | W1 | HIGH | CONFIRMED | `core` | `AppConfig::save_to_path` crashes (`ENOENT`) on bare relative `--config` path | resolved |
+| ISS-007 | W1 | HIGH | CONFIRMED | `heartbeat` | `Instant` phase drift skips ~50% of 1s ticks; `tick_seq` rewind; unawaited shutdown | resolved |
+| ISS-008 | W1 | HIGH | CONFIRMED | `progress` | `cancel()` ignores `cancellable`, emits false failure; window flash; 20Hz UI noise | resolved |
+| ISS-009 | W1 | MED | CONFIRMED | `storage` | `VerifyRepository::get_report` fails on `{}`; `LibraryRepository` decline/upsert bugs | resolved |
 | ISS-010 | W2 | CRIT | CONFIRMED | `engine`/`app` | SSE split UTF-8 corruption, silent truncation, no header timeout, prefilled `</think>` leak | pending |
 | ISS-011 | W2 | CRIT | CONFIRMED | `agents` | `/v1/v1` 404 on `/v1` `base_url`; fake Bearer auth; cancel/timeout transport gaps | pending |
 | ISS-012 | W2 | CRIT | CONFIRMED | `verify`/`app` | CoV discards `json_mode`, rubber-stamps non-JSON as Confirmed, starves evidence | pending |

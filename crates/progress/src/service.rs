@@ -25,9 +25,14 @@ struct ActiveEntry {
     cancel: CancellationToken,
 }
 
+struct EntriesState {
+    map: HashMap<OperationId, ActiveEntry>,
+    window_visible: bool,
+}
+
 struct Inner {
     threshold: Duration,
-    entries: Mutex<HashMap<OperationId, ActiveEntry>>,
+    entries: Mutex<EntriesState>,
     recent_errors: Mutex<Vec<OperationFailure>>,
     snap_tx: watch::Sender<ProgressSnapshot>,
     event_bus: EventBus,
@@ -48,7 +53,10 @@ impl ProgressService {
         Self {
             inner: Arc::new(Inner {
                 threshold: Duration::from_millis(visibility_threshold_ms),
-                entries: Mutex::new(HashMap::new()),
+                entries: Mutex::new(EntriesState {
+                    map: HashMap::new(),
+                    window_visible: false,
+                }),
                 recent_errors: Mutex::new(Vec::new()),
                 snap_tx,
                 event_bus,
@@ -68,12 +76,18 @@ impl ProgressService {
                     biased;
                     _ = shutdown.cancelled() => break,
                     _ = interval.tick() => {
-                        let has_active = inner
+                        let should_publish = inner
                             .entries
                             .lock()
-                            .map(|m| !m.is_empty())
+                            .map(|state| {
+                                state.window_visible
+                                    || state.map.values().any(|entry| {
+                                        entry.record.status != OperationStatus::Cancelled
+                                            && entry.record.started_at.elapsed() >= inner.threshold
+                                    })
+                            })
                             .unwrap_or(false);
-                        if has_active {
+                        if should_publish {
                             publish_snapshot(&inner);
                         }
                     }
@@ -109,16 +123,16 @@ impl ProgressService {
             status: OperationStatus::Running,
             cancellable,
         };
-        if let Ok(mut map) = self.inner.entries.lock() {
-            map.insert(
+        if let Ok(mut state) = self.inner.entries.lock() {
+            state.map.insert(
                 id,
                 ActiveEntry {
                     record,
                     cancel: cancel.clone(),
                 },
             );
+            publish_snapshot_locked(&mut state, &self.inner);
         }
-        publish_snapshot(&self.inner);
         OperationHandle {
             id,
             cancel,
@@ -129,28 +143,29 @@ impl ProgressService {
 
     /// Requests cancellation of an active operation by ID (e.g., from UI Cancel button).
     pub fn cancel(&self, id: OperationId) -> bool {
-        let found = if let Ok(mut map) = self.inner.entries.lock() {
-            if let Some(entry) = map.remove(&id) {
-                entry.cancel.cancel();
-                true
-            } else {
-                false
+        if let Ok(mut state) = self.inner.entries.lock() {
+            let Some(entry) = state.map.get_mut(&id) else {
+                return false;
+            };
+            if !entry.record.cancellable {
+                return false;
             }
-        } else {
-            false
-        };
-        if found {
-            publish_snapshot(&self.inner);
+            entry.record.status = OperationStatus::Cancelled;
+            entry.cancel.cancel();
+            publish_snapshot_locked(&mut state, &self.inner);
+            return true;
         }
-        found
+        false
     }
 
     /// Clears acknowledged error banners from `recent_errors`.
     pub fn dismiss_error(&self, id: OperationId) {
-        if let Ok(mut errs) = self.inner.recent_errors.lock() {
-            errs.retain(|e| e.id != id);
+        if let Ok(mut state) = self.inner.entries.lock() {
+            if let Ok(mut errs) = self.inner.recent_errors.lock() {
+                errs.retain(|e| e.id != id);
+            }
+            publish_snapshot_locked(&mut state, &self.inner);
         }
-        publish_snapshot(&self.inner);
     }
 }
 
@@ -180,74 +195,87 @@ impl OperationHandle {
 
     /// Updates determinate progress (`completed / total`).
     pub fn set_progress(&self, completed: u64, total: u64) {
-        if let Ok(mut map) = self.inner.entries.lock()
-            && let Some(entry) = map.get_mut(&self.id)
-        {
-            entry.record.state = OperationProgress::Determinate { completed, total };
+        if let Ok(mut state) = self.inner.entries.lock() {
+            if let Some(entry) = state.map.get_mut(&self.id) {
+                entry.record.state = OperationProgress::Determinate { completed, total };
+            }
+            publish_snapshot_locked(&mut state, &self.inner);
         }
-        publish_snapshot(&self.inner);
     }
 
     /// Updates indeterminate status subtitle.
     pub fn set_indeterminate(&self, detail: impl Into<String>) {
-        if let Ok(mut map) = self.inner.entries.lock()
-            && let Some(entry) = map.get_mut(&self.id)
-        {
-            entry.record.state = OperationProgress::Indeterminate(Some(detail.into()));
+        if let Ok(mut state) = self.inner.entries.lock() {
+            if let Some(entry) = state.map.get_mut(&self.id) {
+                entry.record.state = OperationProgress::Indeterminate(Some(detail.into()));
+            }
+            publish_snapshot_locked(&mut state, &self.inner);
         }
-        publish_snapshot(&self.inner);
     }
 
     /// Marks the operation completed and removes it from the active list.
     pub fn complete(mut self) {
         self.finished = true;
-        if let Ok(mut map) = self.inner.entries.lock() {
-            map.remove(&self.id);
+        if let Ok(mut state) = self.inner.entries.lock() {
+            state.map.remove(&self.id);
+            publish_snapshot_locked(&mut state, &self.inner);
         }
-        publish_snapshot(&self.inner);
     }
 
     /// Marks the operation failed, closes its active entry, and surfaces the exact error.
     pub fn fail(mut self, error: impl Into<String>) {
         self.finished = true;
         let err_msg = error.into();
-        let label = if let Ok(mut map) = self.inner.entries.lock() {
-            map.remove(&self.id)
-                .map(|e| e.record.label)
-                .unwrap_or_else(|| "Operation".to_owned())
-        } else {
-            "Operation".to_owned()
-        };
-
-        tracing::error!(operation_id = %self.id, label = %label, error = %err_msg, "Tracked operation failed");
-        if let Ok(mut errs) = self.inner.recent_errors.lock() {
-            errs.push(OperationFailure {
-                id: self.id,
-                label: label.clone(),
-                error: err_msg.clone(),
-                failed_at: Utc::now(),
-            });
-            if errs.len() > 20 {
-                let overflow = errs.len() - 20;
-                errs.drain(..overflow);
+        let mut emit_event = None;
+        if let Ok(mut state) = self.inner.entries.lock() {
+            let removed = state.map.remove(&self.id);
+            let was_cancelled = removed
+                .as_ref()
+                .is_some_and(|e| e.record.status == OperationStatus::Cancelled)
+                || self.cancel.is_cancelled();
+            if !was_cancelled {
+                let label = removed
+                    .map(|e| e.record.label)
+                    .unwrap_or_else(|| "Operation".to_owned());
+                tracing::error!(
+                    operation_id = %self.id,
+                    label = %label,
+                    error = %err_msg,
+                    "Tracked operation failed"
+                );
+                if let Ok(mut errs) = self.inner.recent_errors.lock() {
+                    errs.push(OperationFailure {
+                        id: self.id,
+                        label: label.clone(),
+                        error: err_msg.clone(),
+                        failed_at: Utc::now(),
+                    });
+                    if errs.len() > 20 {
+                        let overflow = errs.len() - 20;
+                        errs.drain(..overflow);
+                    }
+                }
+                emit_event = Some(DomainEvent::ProgressFailed {
+                    operation_id: self.id,
+                    label,
+                    error: err_msg,
+                });
             }
+            publish_snapshot_locked(&mut state, &self.inner);
         }
-        self.inner.event_bus.publish(DomainEvent::ProgressFailed {
-            operation_id: self.id,
-            label,
-            error: err_msg,
-        });
-        publish_snapshot(&self.inner);
+        if let Some(ev) = emit_event {
+            self.inner.event_bus.publish(ev);
+        }
     }
 
     /// Explicitly cancels the operation and removes it from the active list.
     pub fn cancel(mut self) {
         self.finished = true;
         self.cancel.cancel();
-        if let Ok(mut map) = self.inner.entries.lock() {
-            map.remove(&self.id);
+        if let Ok(mut state) = self.inner.entries.lock() {
+            state.map.remove(&self.id);
+            publish_snapshot_locked(&mut state, &self.inner);
         }
-        publish_snapshot(&self.inner);
     }
 }
 
@@ -255,29 +283,37 @@ impl Drop for OperationHandle {
     fn drop(&mut self) {
         if !self.finished {
             self.cancel.cancel();
-            if let Ok(mut map) = self.inner.entries.lock() {
-                map.remove(&self.id);
+            if let Ok(mut state) = self.inner.entries.lock() {
+                state.map.remove(&self.id);
+                publish_snapshot_locked(&mut state, &self.inner);
             }
-            publish_snapshot(&self.inner);
         }
     }
 }
 
-fn publish_snapshot(inner: &Arc<Inner>) {
-    let mut active = Vec::new();
-    let mut should_show = false;
+fn publish_snapshot(inner: &Inner) {
+    if let Ok(mut state) = inner.entries.lock() {
+        publish_snapshot_locked(&mut state, inner);
+    }
+}
 
-    if let Ok(mut map) = inner.entries.lock() {
-        for entry in map.values_mut() {
-            let elapsed = entry.record.started_at.elapsed();
-            entry.record.elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
-            if elapsed >= inner.threshold {
-                should_show = true;
-            }
-            active.push(entry.record.clone());
+fn publish_snapshot_locked(state: &mut EntriesState, inner: &Inner) {
+    let mut active = Vec::new();
+    let mut has_past_threshold = false;
+
+    for entry in state.map.values_mut() {
+        if entry.record.status == OperationStatus::Cancelled {
+            continue;
         }
+        let elapsed = entry.record.started_at.elapsed();
+        entry.record.elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+        if elapsed >= inner.threshold {
+            has_past_threshold = true;
+        }
+        active.push(entry.record.clone());
     }
     active.sort_by_key(|r| r.started_at);
+    state.window_visible = !active.is_empty() && (has_past_threshold || state.window_visible);
 
     let recent_errors = inner
         .recent_errors
@@ -287,7 +323,7 @@ fn publish_snapshot(inner: &Arc<Inner>) {
 
     let _ = inner.snap_tx.send(ProgressSnapshot {
         active,
-        should_show_window: should_show,
+        should_show_window: state.window_visible,
         recent_errors,
     });
 }

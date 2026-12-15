@@ -262,11 +262,11 @@ async fn handle_new_conversation(ctx: &CommandContext) {
 }
 
 async fn handle_select_conversation(conversation_id: ConversationId, ctx: &CommandContext) {
-    if let Ok(mut g) = ctx.active_conv_slot.lock() {
-        *g = conversation_id;
-    }
     match ctx.persona_mgr.select_conversation(conversation_id).await {
         Ok(updated) => {
+            if let Ok(mut g) = ctx.active_conv_slot.lock() {
+                *g = updated.active_conversation;
+            }
             let _ = ctx
                 .event_tx
                 .send(UiEvent::Hydrated {
@@ -320,8 +320,27 @@ async fn handle_switch_persona(persona_id: companion_core::PersonaId, ctx: &Comm
 }
 
 async fn handle_delete_persona(persona_id: companion_core::PersonaId, ctx: &CommandContext) {
+    let was_active = ctx.persona_mgr.active_snapshot().persona.id == persona_id;
+    let can_delete = ctx
+        .persona_mgr
+        .list_personas()
+        .await
+        .is_ok_and(|ps| ps.len() > 1);
+    if was_active
+        && can_delete
+        && let Ok(mut map) = ctx.active_streams.lock()
+    {
+        for (_, stream) in map.drain() {
+            stream.cancel.cancel();
+        }
+    }
     match ctx.persona_mgr.delete_persona(persona_id).await {
         Ok(snap) => {
+            if was_active && let Ok(mut map) = ctx.active_streams.lock() {
+                for (_, stream) in map.drain() {
+                    stream.cancel.cancel();
+                }
+            }
             let cid = snap.active_conversation;
             if let Ok(mut g) = ctx.active_conv_slot.lock() {
                 *g = cid;

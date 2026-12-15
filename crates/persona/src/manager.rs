@@ -99,14 +99,7 @@ impl PersonaManager {
     #[must_use]
     pub fn active_snapshot(&self) -> ActivePersonaSnapshot {
         let guard = self.active.read().expect("active persona lock poisoned");
-        ActivePersonaSnapshot {
-            persona: guard.persona.clone(),
-            active_conversation: guard.active_conversation,
-            conversations: guard.conversations.clone(),
-            messages: guard.messages.clone(),
-            emotion_prose: guard.emotion.to_prompt_prose(),
-            emotion_inspector: guard.emotion.inspector_view(),
-        }
+        snapshot_from_session(&guard)
     }
 
     /// Lists all personas in storage.
@@ -137,12 +130,28 @@ impl PersonaManager {
         Ok(rec)
     }
 
-    /// Updates persona fields and refreshes the active in-memory record if it is currently selected.
-    pub async fn update_persona(&self, persona: PersonaRecord) -> Result<(), PersonaError> {
+    /// Updates persona fields and refreshes the active in-memory record and emotion baseline if selected.
+    pub async fn update_persona(&self, mut persona: PersonaRecord) -> Result<(), PersonaError> {
+        persona.baseline_pad = persona.baseline_pad.map(|v| {
+            if v.is_finite() {
+                v.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            }
+        });
+        persona.decay_rate = if persona.decay_rate.is_finite() {
+            persona.decay_rate.clamp(0.0, 1.0)
+        } else {
+            0.05
+        };
+        let _guard = self.switch_lock.lock().await;
         self.persona_repo.update_persona(&persona).await?;
         if let Ok(mut guard) = self.active.write()
             && guard.persona.id == persona.id
         {
+            guard
+                .emotion
+                .update_baseline_and_decay(persona.baseline_pad, persona.decay_rate);
             guard.persona = persona;
         }
         Ok(())
@@ -154,10 +163,17 @@ impl PersonaManager {
         target_id: PersonaId,
     ) -> Result<ActivePersonaSnapshot, PersonaError> {
         let _guard = self.switch_lock.lock().await;
+        self.switch_persona_locked(target_id).await
+    }
+
+    async fn switch_persona_locked(
+        &self,
+        target_id: PersonaId,
+    ) -> Result<ActivePersonaSnapshot, PersonaError> {
         let outgoing = {
             let act = self.active.read().expect("active persona lock");
             if act.persona.id == target_id {
-                return Ok(self.active_snapshot());
+                return Ok(snapshot_from_session(&act));
             }
             (
                 act.persona.id,
@@ -189,17 +205,18 @@ impl PersonaManager {
             )
             .await?;
 
-        {
+        let snap = {
             let mut act = self.active.write().expect("active persona lock");
             *act = new_session;
-        }
+            snapshot_from_session(&act)
+        };
 
         self.event_bus.publish(DomainEvent::PersonaSwitched {
             from: outgoing.0,
             to: target_id,
         });
 
-        Ok(self.active_snapshot())
+        Ok(snap)
     }
 
     /// Safeguarded delete: prevents deleting the last persona, switches away if active, and purges Engram scope.
@@ -207,6 +224,7 @@ impl PersonaManager {
         &self,
         id: PersonaId,
     ) -> Result<ActivePersonaSnapshot, PersonaError> {
+        let _guard = self.switch_lock.lock().await;
         let personas = self.persona_repo.list_personas().await?;
         if personas.len() <= 1 {
             return Err(PersonaError::Storage(
@@ -216,16 +234,40 @@ impl PersonaManager {
             ));
         }
 
-        let current_id = self.active_snapshot().persona.id;
+        let current_id = self.active.read().expect("active persona lock").persona.id;
         if current_id == id
             && let Some(fallback) = personas.iter().find(|p| p.id != id)
         {
-            self.switch_persona(fallback.id).await?;
+            self.switch_persona_locked(fallback.id).await?;
         }
 
         self.persona_repo.delete_persona(id).await?;
         let _ = self.memory.delete_persona_memory(id).await?;
-        Ok(self.active_snapshot())
+
+        let (active_pid, active_cid) = {
+            let act = self.active.read().expect("active persona lock");
+            (act.persona.id, act.active_conversation)
+        };
+        let mut convs = self.chat_repo.list_conversations(active_pid).await?;
+        if convs.is_empty() {
+            convs.push(
+                self.chat_repo
+                    .create_conversation(active_pid, "General")
+                    .await?,
+            );
+        }
+        let resolved_cid = if convs.iter().any(|c| c.id == active_cid) {
+            active_cid
+        } else {
+            convs[0].id
+        };
+        let msgs = self.chat_repo.list_messages(resolved_cid).await?;
+
+        let mut act = self.active.write().expect("active persona lock");
+        act.conversations = convs;
+        act.active_conversation = resolved_cid;
+        act.messages = msgs;
+        Ok(snapshot_from_session(&act))
     }
 
     /// Updates active conversation pointer in the active session (must belong to active persona).
@@ -233,8 +275,16 @@ impl PersonaManager {
         &self,
         conversation_id: ConversationId,
     ) -> Result<ActivePersonaSnapshot, PersonaError> {
-        let pid = self.active_snapshot().persona.id;
+        let _guard = self.switch_lock.lock().await;
+        let pid = self.active.read().expect("active persona lock").persona.id;
         let convs = self.chat_repo.list_conversations(pid).await?;
+        if !convs.iter().any(|c| c.id == conversation_id) {
+            return Err(PersonaError::Storage(
+                companion_storage::StorageError::InvalidOperation(format!(
+                    "conversation {conversation_id} does not belong to persona {pid}"
+                )),
+            ));
+        }
         let msgs = self.chat_repo.list_messages(conversation_id).await?;
         let _ = self
             .chat_repo
@@ -245,14 +295,11 @@ impl PersonaManager {
             .set_app_state(&conv_cursor_key(pid), &format!("\"{conversation_id}\""))
             .await?;
 
-        if let Ok(mut act) = self.active.write()
-            && act.persona.id == pid
-        {
-            act.conversations = convs;
-            act.active_conversation = conversation_id;
-            act.messages = msgs;
-        }
-        Ok(self.active_snapshot())
+        let mut act = self.active.write().expect("active persona lock");
+        act.conversations = convs;
+        act.active_conversation = conversation_id;
+        act.messages = msgs;
+        Ok(snapshot_from_session(&act))
     }
 
     /// Applies deterministic affect from a user message to the active persona's emotion engine.
@@ -283,20 +330,39 @@ impl PersonaManager {
 
     /// Flushes active persona's emotion snapshot to SQLite only if dirty.
     pub async fn flush_active_emotion_if_dirty(&self) -> Result<bool, PersonaError> {
+        let _guard = self.switch_lock.lock().await;
         let maybe_snap = {
-            let mut act = self.active.write().expect("active persona lock");
+            let act = self.active.read().expect("active persona lock");
             if !act.emotion.is_dirty() {
                 None
             } else {
-                let json = act.emotion.snapshot_json()?;
-                act.emotion.mark_clean();
-                Some((act.persona.id, json))
+                Some((
+                    act.persona.id,
+                    act.emotion.snapshot_json()?,
+                    act.emotion.dirty_seq(),
+                ))
             }
         };
-        let Some((pid, json)) = maybe_snap else {
+        let Some((pid, json, seq)) = maybe_snap else {
             return Ok(false);
         };
-        Ok(self.persona_repo.save_emotion_snapshot(pid, &json).await?)
+        let wrote = self.persona_repo.save_emotion_snapshot(pid, &json).await?;
+        let mut act = self.active.write().expect("active persona lock");
+        if act.persona.id == pid {
+            act.emotion.mark_clean_if_seq(seq);
+        }
+        Ok(wrote)
+    }
+}
+
+fn snapshot_from_session(session: &ActiveSession) -> ActivePersonaSnapshot {
+    ActivePersonaSnapshot {
+        persona: session.persona.clone(),
+        active_conversation: session.active_conversation,
+        conversations: session.conversations.clone(),
+        messages: session.messages.clone(),
+        emotion_prose: session.emotion.to_prompt_prose(),
+        emotion_inspector: session.emotion.inspector_view(),
     }
 }
 
@@ -316,8 +382,14 @@ async fn load_session(
 
     let mut emotion =
         PersonaEmotionSession::new(persona.id, persona.baseline_pad, persona.decay_rate);
-    if let Some(snap_json) = persona_repo.load_emotion_snapshot(persona.id).await? {
-        emotion.restore_from_json(&snap_json)?;
+    if let Some(snap_json) = persona_repo.load_emotion_snapshot(persona.id).await?
+        && let Err(err) = emotion.restore_from_json(&snap_json)
+    {
+        tracing::warn!(
+            %err,
+            persona_id = %persona.id,
+            "Corrupt emotion snapshot JSON; resetting to baseline"
+        );
     }
 
     let mut conversations = chat_repo.list_conversations(persona.id).await?;

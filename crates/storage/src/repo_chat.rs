@@ -194,9 +194,10 @@ impl ChatRepository {
     pub async fn insert_message(&self, msg: &MessageRecord) -> Result<(), StorageError> {
         let now_str = msg.created_at.to_rfc3339();
         let mut tx = self.db.pool().begin().await?;
-        sqlx::query(
+        let res = sqlx::query(
             "INSERT INTO messages (id, conversation_id, persona_id, role, content, reasoning_content, status, token_count, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9);",
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+             WHERE EXISTS (SELECT 1 FROM conversations WHERE id = ?2 AND persona_id = ?3);",
         )
         .bind(msg.id.to_string())
         .bind(msg.conversation_id.to_string())
@@ -209,6 +210,12 @@ impl ChatRepository {
         .bind(&now_str)
         .execute(&mut *tx)
         .await?;
+        if res.rows_affected() == 0 {
+            return Err(StorageError::InvalidOperation(format!(
+                "conversation {} not found for persona {}",
+                msg.conversation_id, msg.persona_id
+            )));
+        }
 
         sqlx::query("UPDATE conversations SET updated_at = ?1 WHERE id = ?2;")
             .bind(&now_str)
@@ -231,18 +238,24 @@ impl ChatRepository {
     ) -> Result<(), StorageError> {
         let now_str = Utc::now().to_rfc3339();
         let mut tx = self.db.pool().begin().await?;
-        sqlx::query(
+        let res = sqlx::query(
             "UPDATE messages
              SET content = ?1, reasoning_content = ?2, status = ?3, token_count = ?4
-             WHERE id = ?5;",
+             WHERE id = ?5 AND conversation_id = ?6;",
         )
         .bind(content)
         .bind(reasoning_content)
         .bind(status.as_str())
         .bind(token_count.map(i64::from))
         .bind(id.to_string())
+        .bind(conversation_id.to_string())
         .execute(&mut *tx)
         .await?;
+        if res.rows_affected() == 0 {
+            return Err(StorageError::InvalidOperation(format!(
+                "message {id} not found in conversation {conversation_id}"
+            )));
+        }
 
         sqlx::query("UPDATE conversations SET updated_at = ?1 WHERE id = ?2;")
             .bind(&now_str)

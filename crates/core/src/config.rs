@@ -285,8 +285,15 @@ impl AppConfig {
 
     /// Persists the configuration as formatted TOML, creating parent directories if needed.
     pub fn save_to_path(&self, path: &Path) -> Result<(), CoreError> {
+        if path.as_os_str().is_empty() {
+            return Err(CoreError::InvalidConfig(
+                "config path must not be empty".to_owned(),
+            ));
+        }
         self.validate()?;
-        if let Some(parent) = path.parent() {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
             std::fs::create_dir_all(parent).map_err(|source| CoreError::Io {
                 path: parent.to_path_buf(),
                 source,

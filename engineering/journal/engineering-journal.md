@@ -4,3 +4,7 @@
 - Established V6 closed-loop governance and persistent directory under `engineering/`.
 - Key observation from initial baseline: all 8 `./scripts/verify.sh` gates pass on `8b60b5a`, yet 31 high-impact E2E defects exist because existing tests either mock happy paths (`Axum` JSON responses without markdown fences/split UTF-8/truncated TCP EOF), skip multi-tick time evolution (1s `EmotionTickSubscriber` + `CircadianModulator` saturation, 10s `LibraryScanner` hash loop), or test `UiEvent` mutations without clicking/typing in the `390px` inspector or `ChatComposer`.
 - Important constraint discovered in `scripts/verify.sh` Gate 6: every `.md` file in the entire repository (including `engineering/**/*.md`) must stay `<= 500` lines. Proposals and reviews will be scoped per wave to stay well under 500 lines.
+
+## 2026-12-15 — Wave 1 Closure
+- Lesson: Adversarial dual review caught 4 subtle concurrency/SQLite/tokenizer defects at the proposal stage (before a single production line changed): apostrophe-splitting breaking `"don't"`, `BEGIN DEFERRED` lock upgrades in `insert_message`, `raw_sql("BEGIN IMMEDIATE")` pool leaks, `tick_seq` TOCTOU rewind, and `active_conv_slot` pre-validation mutation in `commands.rs`.
+- All 3 manual mutation spot-checks (`ISS-001`, `ISS-004`, `ISS-008`) failed immediately on the new regression tests, confirming causal test sensitivity.

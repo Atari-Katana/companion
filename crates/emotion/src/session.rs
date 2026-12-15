@@ -7,9 +7,9 @@
 //! 5. Relationships: Owned by `ActivePersonaSession` in `crates/persona`, updated by `heartbeat` and turns.
 
 use atrium_emotion::{
-    CircadianModulator, CompoundContext, DriftParams, EmotionDirection, EmotionEngine,
-    EmotionSnapshot, EmotionState, EmotionalInertia, LongingParams, LongingState, ReunionBurst,
-    classify_compound, detect_mixed_emotion,
+    CompoundContext, DriftParams, EmotionDirection, EmotionEngine, EmotionSnapshot, EmotionState,
+    EmotionalInertia, LongingParams, LongingState, ReunionBurst, classify_compound,
+    detect_mixed_emotion,
 };
 use companion_core::PersonaId;
 use serde::{Deserialize, Serialize};
@@ -56,6 +56,45 @@ pub struct EmotionDeltaReport {
     pub delta_magnitude: f32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum DirectionTag {
+    SelfDirected,
+    UserDirected,
+    MemoryDirected,
+    Neutral,
+}
+
+impl From<&EmotionDirection> for DirectionTag {
+    fn from(dir: &EmotionDirection) -> Self {
+        match dir {
+            EmotionDirection::SelfDirected => Self::SelfDirected,
+            EmotionDirection::UserDirected => Self::UserDirected,
+            EmotionDirection::MemoryDirected => Self::MemoryDirected,
+            EmotionDirection::Neutral => Self::Neutral,
+        }
+    }
+}
+
+impl From<DirectionTag> for EmotionDirection {
+    fn from(tag: DirectionTag) -> Self {
+        match tag {
+            DirectionTag::SelfDirected => Self::SelfDirected,
+            DirectionTag::UserDirected => Self::UserDirected,
+            DirectionTag::MemoryDirected => Self::MemoryDirected,
+            DirectionTag::Neutral => Self::Neutral,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct SessionSnapshotV2 {
+    version: u32,
+    engine: EmotionSnapshot,
+    last_direction: DirectionTag,
+    has_memory_cue: bool,
+}
+
 /// Per-persona affective engine wrapping `atrium_emotion::EmotionEngine`.
 pub struct PersonaEmotionSession {
     persona_id: PersonaId,
@@ -63,21 +102,14 @@ pub struct PersonaEmotionSession {
     last_direction: EmotionDirection,
     has_memory_cue: bool,
     dirty: bool,
+    dirty_seq: u64,
 }
 
 impl PersonaEmotionSession {
     /// Creates a new emotion session initialized from a persona's baseline PAD and decay rate.
     #[must_use]
     pub fn new(persona_id: PersonaId, baseline_pad: [f32; 3], decay_rate: f32) -> Self {
-        let seed = deterministic_seed(persona_id);
-        let default = EmotionState::from_pad(baseline_pad);
-        let engine = EmotionEngine::new(default, decay_rate.clamp(0.0, 1.0))
-            .with_seed(seed)
-            .with_drift(DriftParams::new(0.012, 0.02))
-            .with_circadian(CircadianModulator::default())
-            .with_inertia(EmotionalInertia::default())
-            .with_longing(LongingParams::default(), LongingState::default())
-            .with_reunion_burst(ReunionBurst::default());
+        let engine = build_engine(persona_id, baseline_pad, decay_rate);
 
         Self {
             persona_id,
@@ -85,21 +117,44 @@ impl PersonaEmotionSession {
             last_direction: EmotionDirection::Neutral,
             has_memory_cue: false,
             dirty: false,
+            dirty_seq: 0,
         }
     }
 
-    /// Restores engine state from a persisted [`EmotionSnapshot`] JSON string.
+    /// Rebuilds the underlying engine with updated baseline PAD and decay rate while preserving live state.
+    pub fn update_baseline_and_decay(&mut self, baseline_pad: [f32; 3], decay_rate: f32) {
+        let snap = self.engine.snapshot();
+        let mut rebuilt = build_engine(self.persona_id, baseline_pad, decay_rate);
+        rebuilt.restore(&snap);
+        self.engine = rebuilt;
+        self.mark_dirty();
+    }
+
+    /// Restores engine state from a persisted snapshot JSON string (supports v2 envelope and legacy raw `EmotionSnapshot`).
     pub fn restore_from_json(&mut self, json: &str) -> Result<(), EmotionError> {
-        let snap: EmotionSnapshot = serde_json::from_str(json)?;
-        self.engine.restore(&snap);
+        if let Ok(v2) = serde_json::from_str::<SessionSnapshotV2>(json) {
+            self.engine.restore(&v2.engine);
+            self.last_direction = v2.last_direction.into();
+            self.has_memory_cue = v2.has_memory_cue;
+        } else {
+            let snap: EmotionSnapshot = serde_json::from_str(json)?;
+            self.engine.restore(&snap);
+            self.last_direction = EmotionDirection::Neutral;
+            self.has_memory_cue = false;
+        }
         self.dirty = false;
         Ok(())
     }
 
-    /// Serializes the full engine state (including ChaCha12 RNG state) to JSON.
+    /// Serializes the full engine state, direction, and memory cue flag to JSON.
     pub fn snapshot_json(&self) -> Result<String, EmotionError> {
-        let snap = self.engine.snapshot();
-        Ok(serde_json::to_string(&snap)?)
+        let envelope = SessionSnapshotV2 {
+            version: 2,
+            engine: self.engine.snapshot(),
+            last_direction: DirectionTag::from(&self.last_direction),
+            has_memory_cue: self.has_memory_cue,
+        };
+        Ok(serde_json::to_string(&envelope)?)
     }
 
     /// Applies deterministic affect deltas extracted from a user message.
@@ -109,7 +164,7 @@ impl PersonaEmotionSession {
         self.engine.affect(&mapped.delta);
         self.last_direction = mapped.direction;
         self.has_memory_cue = mapped.has_memory_cue;
-        self.dirty = true;
+        self.mark_dirty();
 
         let after = self.engine.current().pad();
         let mag = ((after[0] - before[0]).powi(2)
@@ -122,17 +177,17 @@ impl PersonaEmotionSession {
         }
     }
 
-    /// Advances the autonomous affective loop (decay + OU drift + circadian + inertia + longing).
+    /// Advances the autonomous affective loop (decay + OU drift + inertia + longing).
     pub fn tick(&mut self) -> EmotionInspectorState {
         self.engine.tick();
-        self.dirty = true;
+        self.mark_dirty();
         self.inspector_view()
     }
 
     /// Advances with an explicit hour (`0..24`), primarily for deterministic tests.
     pub fn tick_with_hour(&mut self, hour: u32) -> EmotionInspectorState {
         self.engine.tick_with_hour(hour);
-        self.dirty = true;
+        self.mark_dirty();
         self.inspector_view()
     }
 
@@ -152,9 +207,27 @@ impl PersonaEmotionSession {
         self.dirty
     }
 
+    /// Returns the monotonic dirty mutation counter.
+    #[must_use]
+    pub const fn dirty_seq(&self) -> u64 {
+        self.dirty_seq
+    }
+
     /// Marks the session clean after persisting a snapshot.
     pub fn mark_clean(&mut self) {
         self.dirty = false;
+    }
+
+    /// Marks the session clean only if `dirty_seq` still matches `expected_seq`.
+    pub fn mark_clean_if_seq(&mut self, expected_seq: u64) {
+        if self.dirty_seq == expected_seq {
+            self.dirty = false;
+        }
+    }
+
+    fn mark_dirty(&mut self) {
+        self.dirty = true;
+        self.dirty_seq = self.dirty_seq.saturating_add(1);
     }
 
     /// Produces a read-only [`EmotionInspectorState`] snapshot for GPUI rendering.
@@ -191,6 +264,44 @@ impl EmotionInspectorState {
         self.compound_label
             .clone()
             .unwrap_or_else(|| self.basic_label.clone())
+    }
+}
+
+fn build_engine(persona_id: PersonaId, baseline_pad: [f32; 3], decay_rate: f32) -> EmotionEngine {
+    let seed = deterministic_seed(persona_id);
+    let safe_pad = [
+        sanitize_pad_axis(baseline_pad[0]),
+        sanitize_pad_axis(baseline_pad[1]),
+        sanitize_pad_axis(baseline_pad[2]),
+    ];
+    let safe_decay = if decay_rate.is_finite() {
+        decay_rate.clamp(0.0, 1.0)
+    } else {
+        0.05
+    };
+    let default = EmotionState::from_pad(safe_pad);
+    let drift = DriftParams {
+        volatility: 0.012,
+        mean_reversion: 0.02,
+        baseline: [
+            f64::from(safe_pad[0]),
+            f64::from(safe_pad[1]),
+            f64::from(safe_pad[2]),
+        ],
+    };
+    EmotionEngine::new(default, safe_decay)
+        .with_seed(seed)
+        .with_drift(drift)
+        .with_inertia(EmotionalInertia::default())
+        .with_longing(LongingParams::default(), LongingState::default())
+        .with_reunion_burst(ReunionBurst::default())
+}
+
+fn sanitize_pad_axis(v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(-1.0, 1.0)
+    } else {
+        0.0
     }
 }
 

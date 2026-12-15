@@ -65,17 +65,31 @@ impl CalendarRepository {
         row.as_ref().map(decode_event_row).transpose()
     }
 
-    /// Deletes a calendar event by ID.
+    /// Deletes a calendar event by ID and clears any linked task reference atomically.
     pub async fn delete_event(&self, id: EventId) -> Result<(), StorageError> {
-        sqlx::query("DELETE FROM calendar_events WHERE id = ?1")
-            .bind(id.to_string())
-            .execute(self.db.pool())
+        let mut tx = self.db.pool().begin().await?;
+        let id_str = id.to_string();
+        sqlx::query("UPDATE tasks SET linked_event_id = NULL WHERE linked_event_id = ?1")
+            .bind(&id_str)
+            .execute(&mut *tx)
             .await?;
+        sqlx::query("DELETE FROM calendar_events WHERE id = ?1")
+            .bind(&id_str)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
         Ok(())
     }
 
-    /// Inserts or replaces a task and its dependency edges transactionally.
+    /// Inserts or updates a task and its dependency edges transactionally.
     pub async fn upsert_task(&self, task: &TaskRecord) -> Result<(), StorageError> {
+        if task.dependencies.contains(&task.id) {
+            return Err(StorageError::InvalidOperation(format!(
+                "task {} cannot depend on itself",
+                task.id
+            )));
+        }
+        let mut seen = std::collections::HashSet::with_capacity(task.dependencies.len());
         let mut tx = self.db.pool().begin().await?;
         insert_task_tx(&mut tx, task).await?;
         sqlx::query("DELETE FROM task_dependencies WHERE task_id = ?1")
@@ -83,8 +97,11 @@ impl CalendarRepository {
             .execute(&mut *tx)
             .await?;
         for dep in &task.dependencies {
+            if !seen.insert(*dep) {
+                continue;
+            }
             sqlx::query(
-                "INSERT OR IGNORE INTO task_dependencies (task_id, depends_on_task_id) VALUES (?1, ?2)",
+                "INSERT INTO task_dependencies (task_id, depends_on_task_id) VALUES (?1, ?2)",
             )
             .bind(task.id.to_string())
             .bind(dep.to_string())
@@ -146,22 +163,36 @@ impl CalendarRepository {
             .collect()
     }
 
-    /// Deletes a task by ID.
+    /// Deletes a task by ID and clears any linked event reference atomically.
     pub async fn delete_task(&self, id: TaskId) -> Result<(), StorageError> {
-        sqlx::query("DELETE FROM tasks WHERE id = ?1")
-            .bind(id.to_string())
-            .execute(self.db.pool())
+        let mut tx = self.db.pool().begin().await?;
+        let id_str = id.to_string();
+        sqlx::query("UPDATE calendar_events SET linked_task_id = NULL WHERE linked_task_id = ?1")
+            .bind(&id_str)
+            .execute(&mut *tx)
             .await?;
+        sqlx::query("DELETE FROM tasks WHERE id = ?1")
+            .bind(&id_str)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
         Ok(())
     }
 
-    /// Inserts or replaces a routine record.
+    /// Inserts or updates a routine record without cascading child deletes.
     pub async fn upsert_routine(&self, routine: &RoutineRecord) -> Result<(), StorageError> {
         sqlx::query(
-            "INSERT OR REPLACE INTO routines (
+            "INSERT INTO routines (
                 id, title, description, timezone, starts_at, rrule, target_kind,
                 default_priority, duration_minutes, active, created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+            ON CONFLICT(id) DO UPDATE SET
+                title = excluded.title, description = excluded.description,
+                timezone = excluded.timezone, starts_at = excluded.starts_at,
+                rrule = excluded.rrule, target_kind = excluded.target_kind,
+                default_priority = excluded.default_priority,
+                duration_minutes = excluded.duration_minutes, active = excluded.active,
+                updated_at = excluded.updated_at",
         )
         .bind(routine.id.to_string())
         .bind(&routine.title)
@@ -233,8 +264,12 @@ impl CalendarRepository {
     /// Inserts or updates a reminder row.
     pub async fn upsert_reminder(&self, rem: &ReminderRecord) -> Result<(), StorageError> {
         sqlx::query(
-            "INSERT OR REPLACE INTO reminders (id, event_id, task_id, remind_at, title, fired_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO reminders (id, event_id, task_id, remind_at, title, fired_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(id) DO UPDATE SET
+                event_id = excluded.event_id, task_id = excluded.task_id,
+                remind_at = excluded.remind_at, title = excluded.title,
+                fired_at = excluded.fired_at",
         )
         .bind(&rem.id)
         .bind(rem.event_id.map(|id| id.to_string()))
@@ -357,10 +392,16 @@ async fn insert_event_tx(
     ev: &CalendarEvent,
 ) -> Result<(), StorageError> {
     sqlx::query(
-        "INSERT OR REPLACE INTO calendar_events (
+        "INSERT INTO calendar_events (
             id, title, description, starts_at, ends_at, timezone, rrule, status,
             linked_task_id, routine_id, created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+        ON CONFLICT(id) DO UPDATE SET
+            title = excluded.title, description = excluded.description,
+            starts_at = excluded.starts_at, ends_at = excluded.ends_at,
+            timezone = excluded.timezone, rrule = excluded.rrule,
+            status = excluded.status, linked_task_id = excluded.linked_task_id,
+            routine_id = excluded.routine_id, updated_at = excluded.updated_at",
     )
     .bind(ev.id.to_string())
     .bind(&ev.title)
@@ -384,10 +425,16 @@ async fn insert_task_tx(
     task: &TaskRecord,
 ) -> Result<(), StorageError> {
     sqlx::query(
-        "INSERT OR REPLACE INTO tasks (
+        "INSERT INTO tasks (
             id, title, description, priority, due_at, status, parent_task_id,
             linked_event_id, routine_id, completed_at, created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+        ON CONFLICT(id) DO UPDATE SET
+            title = excluded.title, description = excluded.description,
+            priority = excluded.priority, due_at = excluded.due_at,
+            status = excluded.status, parent_task_id = excluded.parent_task_id,
+            linked_event_id = excluded.linked_event_id, routine_id = excluded.routine_id,
+            completed_at = excluded.completed_at, updated_at = excluded.updated_at",
     )
     .bind(task.id.to_string())
     .bind(&task.title)

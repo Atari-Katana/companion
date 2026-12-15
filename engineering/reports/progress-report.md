@@ -1,7 +1,7 @@
 # Engineering Progress Report
 
-- **Phase:** Phase 0 — Governance, Baseline & Capability Discovery
-- **Baseline Commit:** `8b60b5a`
-- **Verification Gates:** `./scripts/verify.sh` 8/8 passing on baseline
-- **Issues Tracked:** 31 (`ISS-001`..`ISS-031`) — 0 resolved, 31 pending Wave 1–4 execution
-- **Next Milestone:** Complete baseline Criterion capture, commit `engineering/` Phase 0 baseline, and begin Wave 1 (Pre-fix reproduction -> Proposal -> Dual Review -> Implementation -> Independent Verification -> Post-impl Review).
+- **Phase:** Wave 1 Complete — Proceeding to Wave 2 (`ISS-010`..`ISS-019`)
+- **Latest Verified State:** `main` (commit `Wave 1` pending below)
+- **Verification Gates:** `./scripts/verify.sh` 8/8 passing (`80/80` workspace tests)
+- **Issues Tracked:** 31 (`ISS-001`..`ISS-031`) — **9 resolved (`ISS-001`..`ISS-009`)**, 22 pending (Waves 2–4)
+- **Next Milestone:** Wave 2 pre-fix reproduction and formal proposals (`ISS-010`..`ISS-019`: engine, agents, verify, memory, context, library).

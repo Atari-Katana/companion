@@ -137,152 +137,189 @@ fn phase2_persona_switch_isolates_memory_emotion_and_persists_restart() {
     cfg.typography.fonts_dir = tmp.path().join("fonts");
     cfg.library_dir = tmp.path().join("library");
 
-    let (persona_a_id, _persona_b_id): (PersonaId, PersonaId) = {
-        let (runtime, mut bridge) = AppRuntime::start(cfg.clone()).expect("start runtime");
-        let mut rx = bridge.event_rx.take().expect("rx");
-        let cmd_tx = bridge.cmd_tx.clone();
+    let (persona_a_id, _persona_b_id): (PersonaId, PersonaId) =
+        {
+            let (runtime, mut bridge) = AppRuntime::start(cfg.clone()).expect("start runtime");
+            let mut rx = bridge.event_rx.take().expect("rx");
+            let cmd_tx = bridge.cmd_tx.clone();
 
-        let (persona_a_id, mut active_cid) = helper_rt.block_on(async {
-            let mut cid = None;
-            let mut pid = None;
-            let mut healthy = false;
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-            while tokio::time::Instant::now() < deadline
-                && (cid.is_none() || pid.is_none() || !healthy)
-            {
-                if let Ok(Some(ev)) =
-                    tokio::time::timeout(Duration::from_millis(500), rx.recv()).await
+            let (persona_a_id, mut active_cid) = helper_rt.block_on(async {
+                let mut cid = None;
+                let mut pid = None;
+                let mut healthy = false;
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+                while tokio::time::Instant::now() < deadline
+                    && (cid.is_none() || pid.is_none() || !healthy)
                 {
-                    match ev {
-                        UiEvent::Hydrated {
-                            active_conversation,
-                            ..
-                        } => cid = Some(active_conversation),
-                        UiEvent::PersonasUpdated { active_persona, .. } => {
-                            pid = Some(active_persona.id)
+                    if let Ok(Some(ev)) =
+                        tokio::time::timeout(Duration::from_millis(500), rx.recv()).await
+                    {
+                        match ev {
+                            UiEvent::Hydrated {
+                                active_conversation,
+                                ..
+                            } => cid = Some(active_conversation),
+                            UiEvent::PersonasUpdated { active_persona, .. } => {
+                                pid = Some(active_persona.id)
+                            }
+                            UiEvent::EngineStatus {
+                                state: EngineHealthState::Healthy,
+                                ..
+                            } => healthy = true,
+                            _ => {}
                         }
-                        UiEvent::EngineStatus {
-                            state: EngineHealthState::Healthy,
-                            ..
-                        } => healthy = true,
-                        _ => {}
                     }
                 }
+                (pid.expect("persona A"), cid.expect("cid"))
+            });
+
+            // Seed Persona A isolated Engram memory
+            runtime
+                .block_on(runtime.memory().store_fact(
+                    persona_a_id,
+                    "Persona A secret keyword is ORION_NEBULA_42.",
+                    MemoryTier::Knowledge,
+                    Some("secret"),
+                    Some("user"),
+                ))
+                .expect("store fact for Persona A");
+
+            // Create Persona B and switch to it
+            let persona_b_id = helper_rt.block_on(async {
+                cmd_tx
+                    .send(UiCommand::CreatePersona {
+                        name: "Persona Beta".to_owned(),
+                        system_prompt: "You are Persona Beta, crisp and analytical.".to_owned(),
+                        voice_provider: "kokoro".to_owned(),
+                        voice_id: "af_bella".to_owned(),
+                    })
+                    .await
+                    .expect("create persona");
+                let (personas, _) = recv_until_persona(&mut rx, |list, _| list.len() == 2).await;
+                let pid_b = personas
+                    .iter()
+                    .find(|p| p.name == "Persona Beta")
+                    .expect("Beta exists")
+                    .id;
+
+                cmd_tx
+                    .send(UiCommand::SwitchPersona { persona_id: pid_b })
+                    .await
+                    .expect("switch to Beta");
+
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+                let mut switched_cid = None;
+                let mut switched_p = false;
+                while tokio::time::Instant::now() < deadline
+                    && (switched_cid.is_none() || !switched_p)
+                {
+                    if let Ok(Some(ev)) =
+                        tokio::time::timeout(Duration::from_millis(500), rx.recv()).await
+                    {
+                        match ev {
+                            UiEvent::Hydrated {
+                                active_conversation,
+                                ..
+                            } => switched_cid = Some(active_conversation),
+                            UiEvent::PersonasUpdated { active_persona, .. }
+                                if active_persona.id == pid_b =>
+                            {
+                                switched_p = true
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                active_cid = switched_cid.expect("Beta cid");
+                send_turn_and_wait(&cmd_tx, &mut rx, active_cid, "Recall ORION_NEBULA_42").await;
+                pid_b
+            });
+
+            {
+                let prompts = captured.lock().expect("prompts lock");
+                assert_eq!(prompts.len(), 1);
+                assert!(prompts[0].contains("You are Persona Beta"));
+                assert!(!prompts[0].contains("ORION_NEBULA_42"));
             }
-            (pid.expect("persona A"), cid.expect("cid"))
-        });
 
-        // Seed Persona A isolated Engram memory
-        runtime
-            .block_on(runtime.memory().store_fact(
-                persona_a_id,
-                "Persona A secret keyword is ORION_NEBULA_42.",
-                MemoryTier::Knowledge,
-                Some("secret"),
-                Some("user"),
-            ))
-            .expect("store fact for Persona A");
+            // Switch back to Persona A and verify its Engram secret IS recalled
+            helper_rt.block_on(async {
+                cmd_tx
+                    .send(UiCommand::SwitchPersona {
+                        persona_id: persona_a_id,
+                    })
+                    .await
+                    .expect("switch back to A");
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+                let mut switched_cid = None;
+                let mut switched_p = false;
+                while tokio::time::Instant::now() < deadline
+                    && (switched_cid.is_none() || !switched_p)
+                {
+                    if let Ok(Some(ev)) =
+                        tokio::time::timeout(Duration::from_millis(500), rx.recv()).await
+                    {
+                        match ev {
+                            UiEvent::Hydrated {
+                                active_conversation,
+                                ..
+                            } => switched_cid = Some(active_conversation),
+                            UiEvent::PersonasUpdated { active_persona, .. }
+                                if active_persona.id == persona_a_id =>
+                            {
+                                switched_p = true
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                let cid_a = switched_cid.expect("A cid");
+                send_turn_and_wait(&cmd_tx, &mut rx, cid_a, "Tell me ORION_NEBULA_42").await;
+            });
 
-        // Create Persona B and switch to it
-        let persona_b_id = helper_rt.block_on(async {
+            {
+                let prompts = captured.lock().expect("prompts lock");
+                assert_eq!(prompts.len(), 2);
+                assert!(prompts[1].contains("ORION_NEBULA_42"));
+            }
+
+            // Attempt cross-persona SelectConversation while Persona A is active -> must fail and keep A's active conv
+            helper_rt.block_on(async {
+            let beta_convs = runtime
+                .repo()
+                .list_conversations(persona_b_id)
+                .await
+                .expect("beta convs");
+            let beta_cid = beta_convs[0].id;
             cmd_tx
-                .send(UiCommand::CreatePersona {
-                    name: "Persona Beta".to_owned(),
-                    system_prompt: "You are Persona Beta, crisp and analytical.".to_owned(),
-                    voice_provider: "kokoro".to_owned(),
-                    voice_id: "af_bella".to_owned(),
+                .send(UiCommand::SelectConversation {
+                    conversation_id: beta_cid,
                 })
                 .await
-                .expect("create persona");
-            let (personas, _) = recv_until_persona(&mut rx, |list, _| list.len() == 2).await;
-            let pid_b = personas
-                .iter()
-                .find(|p| p.name == "Persona Beta")
-                .expect("Beta exists")
-                .id;
-
-            cmd_tx
-                .send(UiCommand::SwitchPersona { persona_id: pid_b })
-                .await
-                .expect("switch to Beta");
-
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-            let mut switched_cid = None;
-            let mut switched_p = false;
-            while tokio::time::Instant::now() < deadline && (switched_cid.is_none() || !switched_p)
-            {
+                .expect("send cross select");
+            let mut got_err = false;
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+            while tokio::time::Instant::now() < deadline {
                 if let Ok(Some(ev)) =
-                    tokio::time::timeout(Duration::from_millis(500), rx.recv()).await
+                    tokio::time::timeout(Duration::from_millis(300), rx.recv()).await
+                    && let UiEvent::StreamError { error, .. } = ev
+                    && error.contains("failed to select conversation")
                 {
-                    match ev {
-                        UiEvent::Hydrated {
-                            active_conversation,
-                            ..
-                        } => switched_cid = Some(active_conversation),
-                        UiEvent::PersonasUpdated { active_persona, .. }
-                            if active_persona.id == pid_b =>
-                        {
-                            switched_p = true
-                        }
-                        _ => {}
-                    }
+                    got_err = true;
+                    break;
                 }
             }
-            active_cid = switched_cid.expect("Beta cid");
-            send_turn_and_wait(&cmd_tx, &mut rx, active_cid, "Recall ORION_NEBULA_42").await;
-            pid_b
+            assert!(got_err, "cross-persona SelectConversation must emit StreamError");
+            assert_ne!(
+                runtime.persona_manager().active_snapshot().active_conversation,
+                beta_cid,
+                "active conversation must remain on Persona A after rejected cross-persona select"
+            );
         });
 
-        {
-            let prompts = captured.lock().expect("prompts lock");
-            assert_eq!(prompts.len(), 1);
-            assert!(prompts[0].contains("You are Persona Beta"));
-            assert!(!prompts[0].contains("ORION_NEBULA_42"));
-        }
-
-        // Switch back to Persona A and verify its Engram secret IS recalled
-        helper_rt.block_on(async {
-            cmd_tx
-                .send(UiCommand::SwitchPersona {
-                    persona_id: persona_a_id,
-                })
-                .await
-                .expect("switch back to A");
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-            let mut switched_cid = None;
-            let mut switched_p = false;
-            while tokio::time::Instant::now() < deadline && (switched_cid.is_none() || !switched_p)
-            {
-                if let Ok(Some(ev)) =
-                    tokio::time::timeout(Duration::from_millis(500), rx.recv()).await
-                {
-                    match ev {
-                        UiEvent::Hydrated {
-                            active_conversation,
-                            ..
-                        } => switched_cid = Some(active_conversation),
-                        UiEvent::PersonasUpdated { active_persona, .. }
-                            if active_persona.id == persona_a_id =>
-                        {
-                            switched_p = true
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            let cid_a = switched_cid.expect("A cid");
-            send_turn_and_wait(&cmd_tx, &mut rx, cid_a, "Tell me ORION_NEBULA_42").await;
-        });
-
-        {
-            let prompts = captured.lock().expect("prompts lock");
-            assert_eq!(prompts.len(), 2);
-            assert!(prompts[1].contains("ORION_NEBULA_42"));
-        }
-
-        runtime.shutdown();
-        (persona_a_id, persona_b_id)
-    };
+            runtime.shutdown();
+            (persona_a_id, persona_b_id)
+        };
 
     // Restart and confirm active persona and history restore cleanly
     let (runtime2, mut bridge2) = AppRuntime::start(cfg).expect("restart");

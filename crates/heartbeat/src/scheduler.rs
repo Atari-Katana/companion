@@ -6,13 +6,14 @@
 //! 4. Dependencies: `tokio`, `tokio-util`, `async-trait`, `chrono`, `tracing`.
 //! 5. Relationships: Instantiated in `crates/app` and inspected by `crates/ui`.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use tokio::sync::watch;
+use tokio::task::JoinSet;
 use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
@@ -26,7 +27,7 @@ pub struct HeartbeatContext {
     pub tick_seq: u64,
     /// UTC timestamp when the tick fired.
     pub now: DateTime<Utc>,
-    /// Cancellation token linked to scheduler shutdown.
+    /// Cancellation token linked to scheduler shutdown and per-run timeout.
     pub cancel: CancellationToken,
 }
 
@@ -49,7 +50,8 @@ pub trait HeartbeatSubscriber: Send + Sync {
 struct RegisteredSubscriber {
     subscriber: Arc<dyn HeartbeatSubscriber>,
     in_flight: Arc<AtomicBool>,
-    last_dispatched_at: Option<Instant>,
+    cadence_ticks: u64,
+    next_due_tick: u64,
     stats: Arc<Mutex<SubscriberStats>>,
 }
 
@@ -67,10 +69,19 @@ impl Drop for RunningGuard {
     }
 }
 
+struct AbortOnDrop(tokio::task::AbortHandle);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 /// Centralized 1-second heartbeat scheduler.
 pub struct HeartbeatService {
     tick_period: Duration,
     subscribers: Arc<Mutex<Vec<RegisteredSubscriber>>>,
+    latest_tick_seq: Arc<AtomicU64>,
     diag_tx: watch::Sender<HeartbeatDiagnostics>,
     diag_rx: watch::Receiver<HeartbeatDiagnostics>,
     cancel: CancellationToken,
@@ -90,6 +101,7 @@ impl HeartbeatService {
         Self {
             tick_period: tick_period.max(Duration::from_millis(10)),
             subscribers: Arc::new(Mutex::new(Vec::new())),
+            latest_tick_seq: Arc::new(AtomicU64::new(0)),
             diag_tx,
             diag_rx,
             cancel,
@@ -98,9 +110,16 @@ impl HeartbeatService {
 
     /// Registers a subscriber before or during execution.
     pub fn register(&self, subscriber: Arc<dyn HeartbeatSubscriber>) {
+        let period_ms = u64::try_from(self.tick_period.as_millis())
+            .unwrap_or(1000)
+            .max(1);
+        let sub_ms = u64::try_from(subscriber.cadence().as_millis()).unwrap_or(u64::MAX);
+        let cadence_ticks = sub_ms.div_ceil(period_ms).max(1);
+        let current_seq = self.latest_tick_seq.load(Ordering::Acquire);
+
         let stats = SubscriberStats {
             id: subscriber.id().to_owned(),
-            cadence_ms: u64::try_from(subscriber.cadence().as_millis()).unwrap_or(u64::MAX),
+            cadence_ms: sub_ms,
             timeout_ms: u64::try_from(subscriber.timeout().as_millis()).unwrap_or(u64::MAX),
             currently_running: false,
             last_run_at: None,
@@ -117,11 +136,12 @@ impl HeartbeatService {
             subs.push(RegisteredSubscriber {
                 subscriber,
                 in_flight: Arc::new(AtomicBool::new(false)),
-                last_dispatched_at: None,
+                cadence_ticks,
+                next_due_tick: current_seq.saturating_add(1),
                 stats: Arc::new(Mutex::new(stats)),
             });
         }
-        self.publish_snapshot(0, None);
+        publish_diagnostics(&self.diag_tx, current_seq, None, &self.subscribers);
     }
 
     /// Returns a live watch receiver for UI diagnostics.
@@ -134,6 +154,7 @@ impl HeartbeatService {
     pub fn spawn(&self) -> tokio::task::JoinHandle<()> {
         let tick_period = self.tick_period;
         let subscribers = Arc::clone(&self.subscribers);
+        let latest_tick_seq = Arc::clone(&self.latest_tick_seq);
         let diag_tx = self.diag_tx.clone();
         let cancel = self.cancel.clone();
 
@@ -141,6 +162,7 @@ impl HeartbeatService {
             let mut interval = tokio::time::interval(tick_period);
             interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
             let mut tick_seq: u64 = 0;
+            let mut join_set = JoinSet::new();
 
             loop {
                 tokio::select! {
@@ -149,39 +171,52 @@ impl HeartbeatService {
                         tracing::info!("HeartbeatService shutting down cleanly");
                         break;
                     }
+                    Some(_) = join_set.join_next(), if !join_set.is_empty() => {}
                     _ = interval.tick() => {
                         tick_seq = tick_seq.saturating_add(1);
+                        latest_tick_seq.store(tick_seq, Ordering::Release);
                         let now_utc = Utc::now();
-                        let now_inst = Instant::now();
-                        dispatch_tick(tick_seq, now_utc, now_inst, &subscribers, &diag_tx, &cancel);
+                        dispatch_tick(
+                            tick_seq,
+                            now_utc,
+                            &subscribers,
+                            &latest_tick_seq,
+                            &diag_tx,
+                            &cancel,
+                            &mut join_set,
+                        );
                     }
                 }
             }
-        })
-    }
 
-    fn publish_snapshot(&self, tick_seq: u64, last_tick_at: Option<DateTime<Utc>>) {
-        let snap = build_diagnostics(tick_seq, last_tick_at, &self.subscribers);
-        let _ = self.diag_tx.send(snap);
+            let drain = tokio::time::timeout(Duration::from_secs(2), async {
+                while join_set.join_next().await.is_some() {}
+            })
+            .await;
+            if drain.is_err() {
+                tracing::warn!(
+                    "HeartbeatService shutdown drain timed out; aborting remaining tasks"
+                );
+                join_set.abort_all();
+                while join_set.join_next().await.is_some() {}
+            }
+        })
     }
 }
 
 fn dispatch_tick(
     tick_seq: u64,
     now_utc: DateTime<Utc>,
-    now_inst: Instant,
     subscribers: &Arc<Mutex<Vec<RegisteredSubscriber>>>,
+    latest_tick_seq: &Arc<AtomicU64>,
     diag_tx: &watch::Sender<HeartbeatDiagnostics>,
     cancel: &CancellationToken,
+    join_set: &mut JoinSet<()>,
 ) {
     let mut to_spawn = Vec::new();
     if let Ok(mut subs) = subscribers.lock() {
         for entry in subs.iter_mut() {
-            let cadence = entry.subscriber.cadence();
-            let due = entry
-                .last_dispatched_at
-                .is_none_or(|prev| now_inst.duration_since(prev) >= cadence);
-            if !due {
+            if tick_seq < entry.next_due_tick {
                 continue;
             }
 
@@ -190,13 +225,14 @@ fn dispatch_tick(
                 .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
                 .is_err()
             {
+                entry.next_due_tick = tick_seq.saturating_add(entry.cadence_ticks);
                 if let Ok(mut st) = entry.stats.lock() {
                     st.overlap_skip_count = st.overlap_skip_count.saturating_add(1);
                 }
                 continue;
             }
 
-            entry.last_dispatched_at = Some(now_inst);
+            entry.next_due_tick = tick_seq.saturating_add(entry.cadence_ticks);
             if let Ok(mut st) = entry.stats.lock() {
                 st.currently_running = true;
             }
@@ -208,19 +244,22 @@ fn dispatch_tick(
         }
     }
 
-    let _ = diag_tx.send(build_diagnostics(tick_seq, Some(now_utc), subscribers));
+    publish_diagnostics(diag_tx, tick_seq, Some(now_utc), subscribers);
 
     for (sub, in_flight, stats) in to_spawn {
         let subs_ref = Arc::clone(subscribers);
+        let latest_ref = Arc::clone(latest_tick_seq);
         let diag_ref = diag_tx.clone();
+        let run_cancel = cancel.child_token();
         let ctx = HeartbeatContext {
             tick_seq,
             now: now_utc,
-            cancel: cancel.clone(),
+            cancel: run_cancel.clone(),
         };
-        tokio::spawn(async move {
-            run_isolated_subscriber(sub, in_flight, stats, ctx).await;
-            let _ = diag_ref.send(build_diagnostics(tick_seq, Some(Utc::now()), &subs_ref));
+        join_set.spawn(async move {
+            run_isolated_subscriber(sub, in_flight, stats, ctx, run_cancel).await;
+            let cur_seq = latest_ref.load(Ordering::Acquire);
+            publish_diagnostics(&diag_ref, cur_seq, Some(Utc::now()), &subs_ref);
         });
     }
 }
@@ -230,6 +269,7 @@ async fn run_isolated_subscriber(
     in_flight: Arc<AtomicBool>,
     stats: Arc<Mutex<SubscriberStats>>,
     ctx: HeartbeatContext,
+    run_cancel: CancellationToken,
 ) {
     let _guard = RunningGuard {
         flag: in_flight,
@@ -240,7 +280,7 @@ async fn run_isolated_subscriber(
     let started = Instant::now();
 
     let handle = tokio::spawn(async move { sub.on_tick(ctx).await });
-    let abort_handle = handle.abort_handle();
+    let abort_guard = AbortOnDrop(handle.abort_handle());
 
     let outcome = tokio::time::timeout(timeout_dur, handle).await;
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -276,7 +316,8 @@ async fn run_isolated_subscriber(
                 }
             }
             Err(_) => {
-                abort_handle.abort();
+                run_cancel.cancel();
+                abort_guard.0.abort();
                 st.timeout_count = st.timeout_count.saturating_add(1);
                 st.last_error = Some(format!("timed out after {}ms", timeout_dur.as_millis()));
                 tracing::warn!(
@@ -286,14 +327,18 @@ async fn run_isolated_subscriber(
                 );
             }
         }
+    } else if outcome.is_err() {
+        run_cancel.cancel();
+        abort_guard.0.abort();
     }
 }
 
-fn build_diagnostics(
+fn publish_diagnostics(
+    diag_tx: &watch::Sender<HeartbeatDiagnostics>,
     tick_seq: u64,
     last_tick_at: Option<DateTime<Utc>>,
     subscribers: &Arc<Mutex<Vec<RegisteredSubscriber>>>,
-) -> HeartbeatDiagnostics {
+) {
     let list = subscribers
         .lock()
         .map(|subs| {
@@ -302,9 +347,15 @@ fn build_diagnostics(
                 .collect()
         })
         .unwrap_or_default();
-    HeartbeatDiagnostics {
-        tick_seq,
-        last_tick_at,
-        subscribers: list,
-    }
+
+    diag_tx.send_if_modified(|diag| {
+        let next_seq = tick_seq.max(diag.tick_seq);
+        let next_ts = last_tick_at.or(diag.last_tick_at);
+        *diag = HeartbeatDiagnostics {
+            tick_seq: next_seq,
+            last_tick_at: next_ts,
+            subscribers: list,
+        };
+        true
+    });
 }

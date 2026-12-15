@@ -21,6 +21,8 @@ pub struct MappedAffect {
 
 const POSITIVE_WORDS: &[(&str, f32, f32)] = &[
     ("thank", 0.18, 0.06),
+    ("thanks", 0.18, 0.06),
+    ("thankful", 0.20, 0.06),
     ("grateful", 0.22, 0.08),
     ("awesome", 0.20, 0.14),
     ("great", 0.15, 0.08),
@@ -34,13 +36,18 @@ const POSITIVE_WORDS: &[(&str, f32, f32)] = &[
     ("proud", 0.18, 0.10),
     ("calm", 0.08, -0.12),
     ("relax", 0.10, -0.14),
+    ("relaxed", 0.10, -0.14),
 ];
 
 const NEGATIVE_WORDS: &[(&str, f32, f32, f32)] = &[
+    ("unhappy", -0.22, 0.05, -0.10),
+    ("upset", -0.20, 0.12, -0.06),
+    ("disappointed", -0.18, 0.04, -0.08),
     ("broken", -0.18, 0.14, -0.05),
     ("crash", -0.22, 0.20, -0.10),
     ("error", -0.14, 0.12, -0.04),
     ("fail", -0.16, 0.12, -0.08),
+    ("failed", -0.16, 0.12, -0.08),
     ("frustrated", -0.22, 0.18, -0.06),
     ("angry", -0.25, 0.24, 0.10),
     ("sad", -0.22, -0.10, -0.14),
@@ -49,6 +56,24 @@ const NEGATIVE_WORDS: &[(&str, f32, f32, f32)] = &[
     ("sorry", -0.10, 0.02, -0.12),
     ("miss", -0.10, -0.06, -0.10),
     ("terrible", -0.24, 0.16, -0.08),
+];
+
+const NEGATION_WORDS: &[&str] = &[
+    "not",
+    "no",
+    "never",
+    "don't",
+    "didn't",
+    "isn't",
+    "wasn't",
+    "aren't",
+    "can't",
+    "won't",
+    "couldn't",
+    "wouldn't",
+    "shouldn't",
+    "hardly",
+    "neither",
 ];
 
 const MEMORY_CUES: &[&str] = &[
@@ -65,22 +90,46 @@ const MEMORY_CUES: &[&str] = &[
 #[must_use]
 pub fn map_text_to_affect(text: &str) -> MappedAffect {
     let lower = text.to_ascii_lowercase();
+    let tokens: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphabetic() && c != '\'')
+        .map(|tok| tok.trim_matches('\''))
+        .filter(|tok| !tok.is_empty())
+        .collect();
+    let normalized = format!(" {} ", tokens.join(" "));
+
     let mut dp = 0.0_f32;
     let mut da = 0.0_f32;
     let mut dd = 0.0_f32;
 
-    for (kw, p, a) in POSITIVE_WORDS {
-        if lower.contains(kw) {
-            dp += *p;
-            da += *a;
-            dd += 0.04;
+    for (idx, &tok) in tokens.iter().enumerate() {
+        let start = idx.saturating_sub(2);
+        let negated = tokens[start..idx]
+            .iter()
+            .any(|prev| NEGATION_WORDS.contains(prev));
+
+        for &(kw, p, a) in POSITIVE_WORDS {
+            if tok == kw {
+                if negated {
+                    dp -= p * 0.75;
+                    da += a.abs() * 0.25;
+                    dd -= 0.04;
+                } else {
+                    dp += p;
+                    da += a;
+                    dd += 0.04;
+                }
+            }
         }
-    }
-    for (kw, p, a, d) in NEGATIVE_WORDS {
-        if lower.contains(kw) {
-            dp += *p;
-            da += *a;
-            dd += *d;
+        for &(kw, p, a, d) in NEGATIVE_WORDS {
+            if tok == kw {
+                if negated {
+                    dp -= p * 0.35;
+                } else {
+                    dp += p;
+                    da += a;
+                    dd += d;
+                }
+            }
         }
     }
 
@@ -93,13 +142,22 @@ pub fn map_text_to_affect(text: &str) -> MappedAffect {
 
     let mut direction = infer_direction(text);
     if direction == EmotionDirection::Neutral {
-        if lower.contains("you ") || lower.contains("thanks") || lower.contains("help me") {
+        if tokens.contains(&"you")
+            || tokens.contains(&"thanks")
+            || tokens.contains(&"thank")
+            || normalized.contains(" help me ")
+        {
             direction = EmotionDirection::UserDirected;
-        } else if lower.contains("i did") || lower.contains("my ") || lower.contains("i feel") {
+        } else if normalized.contains(" i did ")
+            || tokens.contains(&"my")
+            || normalized.contains(" i feel ")
+        {
             direction = EmotionDirection::SelfDirected;
         }
     }
-    let has_memory_cue = MEMORY_CUES.iter().any(|kw| lower.contains(kw))
+    let has_memory_cue = MEMORY_CUES
+        .iter()
+        .any(|kw| normalized.contains(&format!(" {kw} ")))
         || direction == EmotionDirection::MemoryDirected;
 
     MappedAffect {

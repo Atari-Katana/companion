@@ -1,6 +1,6 @@
 {
   "baseline_commit": "8b60b5a",
-  "updated_at": "2026-12-15T01:56:00Z",
+  "updated_at": "2026-12-15T02:39:30Z",
   "issues": [
     {
       "id": "ISS-001",
@@ -36,13 +36,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Replace INSERT OR REPLACE with INSERT ... ON CONFLICT(id) DO UPDATE SET ...; replace INSERT OR IGNORE with ON CONFLICT DO NOTHING; clear counterpart links on delete.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W1",
+          "timestamp": "2026-12-15T02:38:57Z",
+          "proposal": "engineering/proposals/wave1-storage-persona-emotion.md",
+          "verification": "engineering/verification/regression/wave1.md"
+        }
+      ],
       "acceptance_criteria": "New storage/calendar tests prove reminders, reverse deps, subtasks, and routine materializations survive updates.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates (80/80 tests); mutation spot-checks 3/3 killed (wave1.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-002",
@@ -73,13 +80,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Drop active read guard or construct snapshot directly from held guard without re-acquiring self.active.read().",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W1",
+          "timestamp": "2026-12-15T02:38:57Z",
+          "proposal": "engineering/proposals/wave1-storage-persona-emotion.md",
+          "verification": "engineering/verification/regression/wave1.md"
+        }
+      ],
       "acceptance_criteria": "Concurrent self-switch + 1s emotion tick stress test completes cleanly.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates (80/80 tests); mutation spot-checks 3/3 killed (wave1.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-003",
@@ -112,13 +126,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Acquire switch_lock and verify conversation ownership in select_conversation; verify conversation.persona_id == msg.persona_id in insert_message.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W1",
+          "timestamp": "2026-12-15T02:38:57Z",
+          "proposal": "engineering/proposals/wave1-storage-persona-emotion.md",
+          "verification": "engineering/verification/regression/wave1.md"
+        }
+      ],
       "acceptance_criteria": "Tests confirm selecting or inserting into another persona's conversation fails with error.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates (80/80 tests); mutation spot-checks 3/3 killed (wave1.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-004",
@@ -151,13 +172,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Disable runaway 1Hz circadian additive saturation, anchor drift to clamped/NaN-safe baseline_pad, persist direction/has_memory_cue cleanly, tokenize mapper, reorder prose valence check.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W1",
+          "timestamp": "2026-12-15T02:38:57Z",
+          "proposal": "engineering/proposals/wave1-storage-persona-emotion.md",
+          "verification": "engineering/verification/regression/wave1.md"
+        }
+      ],
       "acceptance_criteria": "30-tick idle test stays near baseline; snapshot round-trip preserves compound emotion; mapper/prose tests pass.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates (80/80 tests); mutation spot-checks 3/3 killed (wave1.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-005",
@@ -196,13 +224,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Serialize delete/flush with switch_lock; reload active session conversations/messages from SQLite; mark_clean post-commit; cleanup persona beacons/cursors; BEGIN IMMEDIATE in repo.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W1",
+          "timestamp": "2026-12-15T02:38:57Z",
+          "proposal": "engineering/proposals/wave1-storage-persona-emotion.md",
+          "verification": "engineering/verification/regression/wave1.md"
+        }
+      ],
       "acceptance_criteria": "Regression tests verify chat history preserved on inactive delete, flush failure retains dirty flag, corrupted snapshot falls back.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates (80/80 tests); mutation spot-checks 3/3 killed (wave1.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-006",
@@ -230,13 +265,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Guard create_dir_all with !parent.as_os_str().is_empty().",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W1",
+          "timestamp": "2026-12-15T02:38:57Z",
+          "proposal": "engineering/proposals/wave1-core-hb-progress.md",
+          "verification": "engineering/verification/regression/wave1.md"
+        }
+      ],
       "acceptance_criteria": "Unit test saves and loads bare relative filename in temp CWD.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates (80/80 tests); mutation spot-checks 3/3 killed (wave1.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-007",
@@ -266,13 +308,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Schedule via integer tick_seq counters, track max tick_seq atomically, track JoinSet/tasks on shutdown, pass child CancellationToken per run.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W1",
+          "timestamp": "2026-12-15T02:38:57Z",
+          "proposal": "engineering/proposals/wave1-core-hb-progress.md",
+          "verification": "engineering/verification/regression/wave1.md"
+        }
+      ],
       "acceptance_criteria": "Heartbeat tests verify deterministic 1Hz cadence, monotonic tick_seq, child-token timeout, and clean shutdown.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates (80/80 tests); mutation spot-checks 3/3 killed (wave1.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-008",
@@ -302,13 +351,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Enforce cancellable check, retain entry until Drop/finish with cancelled state suppressing fail banner, add hysteresis to should_show_window, gate hidden monitor updates.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W1",
+          "timestamp": "2026-12-15T02:38:57Z",
+          "proposal": "engineering/proposals/wave1-core-hb-progress.md",
+          "verification": "engineering/verification/regression/wave1.md"
+        }
+      ],
       "acceptance_criteria": "Progress tests prove no false failure on cancel, non-cancellable guard, and overlap hysteresis.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates (80/80 tests); mutation spot-checks 3/3 killed (wave1.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-009",
@@ -342,13 +398,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Handle '{}' in get_report; add status!='declined' guard and rows_affected checks; return canonical row in upsert_file; add missing-file cleanup method.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W1",
+          "timestamp": "2026-12-15T02:38:57Z",
+          "proposal": "engineering/proposals/wave1-storage-persona-emotion.md",
+          "verification": "engineering/verification/regression/wave1.md"
+        }
+      ],
       "acceptance_criteria": "Storage tests verify '{}' handling, declined protection, and canonical upsert_file id.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates (80/80 tests); mutation spot-checks 3/3 killed (wave1.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-010",

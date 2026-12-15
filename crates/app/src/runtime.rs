@@ -48,6 +48,7 @@ pub struct AppRuntime {
     event_bus: EventBus,
     progress: ProgressService,
     heartbeat: HeartbeatService,
+    heartbeat_handle: Option<tokio::task::JoinHandle<()>>,
     client: DreadnoughtClient,
     repo: ChatRepository,
     verify_repo: VerifyRepository,
@@ -180,8 +181,8 @@ impl AppRuntime {
             event_tx: event_tx.clone(),
         }));
 
-        tokio_rt.enter().tap(|| {
-            drop(heartbeat.spawn());
+        let heartbeat_handle = tokio_rt.enter().tap(|| {
+            let hb = heartbeat.spawn();
             drop(progress.spawn_monitor(shutdown.clone()));
             spawn_beacon_event_listener(
                 event_bus.clone(),
@@ -190,6 +191,7 @@ impl AppRuntime {
                 event_tx.clone(),
                 shutdown.clone(),
             );
+            hb
         });
 
         let init_cid = initial_snap.active_conversation;
@@ -287,6 +289,7 @@ impl AppRuntime {
                 event_bus,
                 progress,
                 heartbeat,
+                heartbeat_handle: Some(heartbeat_handle),
                 client,
                 repo,
                 verify_repo,
@@ -379,16 +382,18 @@ impl AppRuntime {
         self.tokio_rt.block_on(fut)
     }
 
-    /// Cancels background tasks, flushes active emotion snapshot, and closes SQLite WAL cleanly.
+    /// Cancels background tasks, awaits heartbeat drain, flushes emotion snapshot, and closes SQLite WAL cleanly.
     pub fn shutdown(mut self) {
         self.shutdown.cancel();
+        if let Some(hb_handle) = self.heartbeat_handle.take() {
+            let _ = self.tokio_rt.block_on(hb_handle);
+        }
         let pm = Arc::clone(&self.persona_mgr);
         self.tokio_rt.block_on(async move {
             let _ = pm.flush_active_emotion_if_dirty().await;
         });
         if let Some(db) = self.db.take() {
             self.tokio_rt.block_on(async move {
-                tokio::time::sleep(Duration::from_millis(50)).await;
                 db.close().await;
             });
         }
@@ -397,12 +402,13 @@ impl AppRuntime {
 }
 
 trait EnterTap {
-    fn tap<F: FnOnce()>(self, f: F);
+    fn tap<R, F: FnOnce() -> R>(self, f: F) -> R;
 }
 impl EnterTap for tokio::runtime::EnterGuard<'_> {
-    fn tap<F: FnOnce()>(self, f: F) {
-        f();
+    fn tap<R, F: FnOnce() -> R>(self, f: F) -> R {
+        let out = f();
         drop(self);
+        out
     }
 }
 

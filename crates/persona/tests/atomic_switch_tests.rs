@@ -1,9 +1,15 @@
 //! Integration tests verifying zero state bleed during atomic persona switching and restarts.
 
-use companion_core::{EventBus, VoiceMetadata};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use companion_core::{
+    EventBus, MessageId, MessageRecord, MessageRole, MessageStatus, VoiceMetadata,
+};
 use companion_memory::EngramMemoryService;
 use companion_persona::{PersonaCreateParams, PersonaManager};
-use companion_storage::Database;
+use companion_storage::{ChatRepository, Database, PersonaRepository};
 use engram::MemoryTier;
 
 #[tokio::test]
@@ -98,4 +104,218 @@ async fn atomic_persona_switch_isolates_emotion_memory_and_survives_restart() {
     mgr2.delete_persona(p_b_id).await.expect("delete B");
     assert_eq!(mgr2.list_personas().await.expect("list").len(), 1);
     db2.close().await;
+}
+
+#[tokio::test]
+async fn repro_iss002_self_switch_does_not_deadlock_under_tick_contention() {
+    let db = Database::open_in_memory().await.expect("db");
+    let bus = EventBus::new(16);
+    let mem = EngramMemoryService::open(&db, bus.clone())
+        .await
+        .expect("mem");
+    let mgr = Arc::new(
+        PersonaManager::initialize(&db, mem, bus)
+            .await
+            .expect("init"),
+    );
+    let active_id = mgr.active_snapshot().persona.id;
+    let stop = Arc::new(AtomicBool::new(false));
+
+    let tick_mgr = Arc::clone(&mgr);
+    let tick_stop = Arc::clone(&stop);
+    let ticker = std::thread::spawn(move || {
+        while !tick_stop.load(Ordering::Acquire) {
+            let _ = tick_mgr.tick_active_emotion();
+            std::thread::yield_now();
+        }
+    });
+
+    let sw_mgr = Arc::clone(&mgr);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("rt");
+        rt.block_on(async move {
+            for _ in 0..500 {
+                let _ = sw_mgr.switch_persona(active_id).await;
+            }
+        });
+        let _ = tx.send(());
+    });
+
+    let completed = rx.recv_timeout(Duration::from_secs(2));
+    stop.store(true, Ordering::Release);
+    if completed.is_ok() {
+        let _ = ticker.join();
+    }
+    assert!(
+        completed.is_ok(),
+        "switch_persona(active_id) deadlocked due to re-entrant RwLock::read() under writer contention"
+    );
+}
+
+#[tokio::test]
+async fn repro_iss003_select_conversation_rejects_cross_persona_ownership() {
+    let db = Database::open_in_memory().await.expect("db");
+    let bus = EventBus::new(16);
+    let mem = EngramMemoryService::open(&db, bus.clone())
+        .await
+        .expect("mem");
+    let mgr = PersonaManager::initialize(&db, mem, bus)
+        .await
+        .expect("init");
+
+    let conv_a = mgr.active_snapshot().active_conversation;
+    let p_b = mgr
+        .create_persona(PersonaCreateParams {
+            name: "Beta".to_owned(),
+            system_prompt: "Beta".to_owned(),
+            portrait_path: None,
+            voice_config: VoiceMetadata::default(),
+            baseline_pad: [0.0; 3],
+            decay_rate: 0.05,
+        })
+        .await
+        .expect("create B");
+
+    mgr.switch_persona(p_b.id).await.expect("switch B");
+    let res = mgr.select_conversation(conv_a).await;
+    assert!(
+        res.is_err(),
+        "select_conversation allowed Persona B to select Persona A's conversation"
+    );
+}
+
+#[tokio::test]
+async fn repro_iss005_delete_persona_preserves_live_turns() {
+    let db = Database::open_in_memory().await.expect("db");
+    let bus = EventBus::new(16);
+    let mem = EngramMemoryService::open(&db, bus.clone())
+        .await
+        .expect("mem");
+    let mgr = PersonaManager::initialize(&db, mem, bus)
+        .await
+        .expect("init");
+    let snap_init = mgr.active_snapshot();
+    let p_a = snap_init.persona.id;
+    let cid_a = snap_init.active_conversation;
+    let ts = snap_init.persona.created_at;
+
+    let p_b = mgr
+        .create_persona(PersonaCreateParams {
+            name: "Disposable".to_owned(),
+            system_prompt: "temp".to_owned(),
+            portrait_path: None,
+            voice_config: VoiceMetadata::default(),
+            baseline_pad: [0.0; 3],
+            decay_rate: 0.05,
+        })
+        .await
+        .expect("create B");
+
+    let chat = ChatRepository::new(db.clone());
+    chat.insert_message(&MessageRecord {
+        id: MessageId::new(),
+        conversation_id: cid_a,
+        persona_id: p_a,
+        role: MessageRole::User,
+        content: "Keep this live chat turn!".to_owned(),
+        reasoning_content: None,
+        status: MessageStatus::Completed,
+        token_count: None,
+        created_at: ts,
+    })
+    .await
+    .expect("insert turn");
+
+    let snap_after_del = mgr.delete_persona(p_b.id).await.expect("delete B");
+    assert_eq!(
+        snap_after_del.messages.len(),
+        1,
+        "delete_persona returned stale snapshot (0 messages) that would wipe live chat UI"
+    );
+}
+
+#[tokio::test]
+async fn repro_iss005_flush_failure_retains_dirty_flag() {
+    let db = Database::open_in_memory().await.expect("db");
+    let bus = EventBus::new(16);
+    let mem = EngramMemoryService::open(&db, bus.clone())
+        .await
+        .expect("mem");
+    let mgr = PersonaManager::initialize(&db, mem, bus)
+        .await
+        .expect("init");
+
+    let _ = mgr.apply_user_affect("Thank you! That was awesome!");
+    db.close().await;
+    let first_flush = mgr.flush_active_emotion_if_dirty().await;
+    assert!(first_flush.is_err(), "flush on closed DB must fail");
+    let second_flush = mgr.flush_active_emotion_if_dirty().await;
+    assert!(
+        second_flush.is_err(),
+        "dirty flag was cleared prematurely before DB write succeeded (second flush returned {second_flush:?})"
+    );
+}
+
+#[tokio::test]
+async fn accept_iss005_corrupt_emotion_snapshot_falls_back_to_baseline() {
+    let db = Database::open_in_memory().await.expect("db");
+    let chat = ChatRepository::new(db.clone());
+    let personas = PersonaRepository::new(db.clone());
+    let pid = chat.ensure_default_persona().await.expect("default");
+    personas
+        .save_emotion_snapshot(pid, "{not-valid-emotion-json")
+        .await
+        .expect("seed corrupt json");
+
+    let bus = EventBus::new(16);
+    let mem = EngramMemoryService::open(&db, bus.clone())
+        .await
+        .expect("mem");
+    let mgr = PersonaManager::initialize(&db, mem, bus)
+        .await
+        .expect("corrupt emotion snapshot must fall back cleanly instead of failing init");
+    assert_eq!(mgr.active_snapshot().persona.id, pid);
+}
+
+#[tokio::test]
+async fn accept_iss005_update_persona_updates_active_baseline_without_losing_direction() {
+    let db = Database::open_in_memory().await.expect("db");
+    let bus = EventBus::new(16);
+    let mem = EngramMemoryService::open(&db, bus.clone())
+        .await
+        .expect("mem");
+    let mgr = PersonaManager::initialize(&db, mem, bus)
+        .await
+        .expect("init");
+
+    let _ = mgr.apply_user_affect("Thank you for helping me!");
+    let mut updated = mgr.active_snapshot().persona;
+    updated.baseline_pad = [0.65, 0.25, 0.30];
+    updated.decay_rate = 0.5;
+    mgr.update_persona(updated).await.expect("update persona");
+
+    let snap_after_update = mgr.active_snapshot();
+    assert_eq!(snap_after_update.persona.baseline_pad, [0.65, 0.25, 0.30]);
+    assert!(
+        snap_after_update
+            .emotion_prose
+            .contains("oriented warmly/attentively toward the user"),
+        "direction lost after update_persona: {}",
+        snap_after_update.emotion_prose
+    );
+
+    // Ticking should now pull PAD toward the updated [0.65, 0.25, 0.30] baseline
+    let mut view = snap_after_update.emotion_inspector;
+    for _ in 0..10 {
+        view = mgr.tick_active_emotion();
+    }
+    assert!(
+        view.pad[0] > 0.45,
+        "expected PAD pleasure to converge toward new baseline 0.65, got {:?}",
+        view.pad
+    );
 }

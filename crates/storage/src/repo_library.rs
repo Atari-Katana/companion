@@ -29,6 +29,15 @@ impl LibraryRepository {
 
     /// Inserts or updates a file record transactionally by `rel_path`.
     pub async fn upsert_file(&self, rec: &LibraryFileRecord) -> Result<(), StorageError> {
+        let _ = self.upsert_file_canonical(rec).await?;
+        Ok(())
+    }
+
+    /// Inserts or updates a file record by `rel_path` and returns the canonical persisted [`LibraryFileId`].
+    pub async fn upsert_file_canonical(
+        &self,
+        rec: &LibraryFileRecord,
+    ) -> Result<LibraryFileId, StorageError> {
         let mut tx = self.db.pool().begin().await?;
         sqlx::query(
             "INSERT INTO library_files (
@@ -62,8 +71,18 @@ impl LibraryRepository {
         .bind(rec.updated_at.to_rfc3339())
         .execute(&mut *tx)
         .await?;
+
+        let id_str: String = sqlx::query_scalar("SELECT id FROM library_files WHERE rel_path = ?1")
+            .bind(&rec.rel_path)
+            .fetch_one(&mut *tx)
+            .await?;
         tx.commit().await?;
-        Ok(())
+        id_str
+            .parse::<LibraryFileId>()
+            .map_err(|e| StorageError::CorruptData {
+                field: "library_files.id",
+                details: e.to_string(),
+            })
     }
 
     /// Fetches a single file record by its relative path.
@@ -150,7 +169,7 @@ impl LibraryRepository {
         Ok(())
     }
 
-    /// Marks a file as [`LibraryFileStatus::Deferred`] until `until`.
+    /// Marks a file as [`LibraryFileStatus::Deferred`] until `until`, refusing declined files.
     pub async fn mark_deferred(
         &self,
         id: LibraryFileId,
@@ -160,7 +179,7 @@ impl LibraryRepository {
         let res = sqlx::query(
             "UPDATE library_files
              SET status = 'deferred', deferred_until = ?2, last_error = NULL, updated_at = ?3
-             WHERE id = ?1",
+             WHERE id = ?1 AND status != 'declined'",
         )
         .bind(id.to_string())
         .bind(until.to_rfc3339())
@@ -169,7 +188,7 @@ impl LibraryRepository {
         .await?;
         if res.rows_affected() == 0 {
             return Err(StorageError::InvalidOperation(format!(
-                "library file {id} not found"
+                "library file {id} not found or permanently declined"
             )));
         }
         Ok(())
@@ -203,23 +222,28 @@ impl LibraryRepository {
         Ok(())
     }
 
-    /// Records an exact ingestion error string on `id`.
+    /// Records an exact ingestion error string on `id`, refusing declined files.
     pub async fn mark_failed(
         &self,
         id: LibraryFileId,
         err: &str,
         now: DateTime<Utc>,
     ) -> Result<(), StorageError> {
-        let _ = sqlx::query(
+        let res = sqlx::query(
             "UPDATE library_files
              SET status = 'failed', last_error = ?2, updated_at = ?3
-             WHERE id = ?1",
+             WHERE id = ?1 AND status != 'declined'",
         )
         .bind(id.to_string())
         .bind(err)
         .bind(now.to_rfc3339())
         .execute(self.db.pool())
         .await?;
+        if res.rows_affected() == 0 {
+            return Err(StorageError::InvalidOperation(format!(
+                "library file {id} not found or permanently declined"
+            )));
+        }
         Ok(())
     }
 }

@@ -166,24 +166,38 @@ impl PersonaRepository {
     /// Deletes `id` inside a transaction, refusing to delete the last remaining persona.
     pub async fn delete_persona(&self, id: PersonaId) -> Result<(), StorageError> {
         let mut tx = self.db.pool().begin().await?;
-        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM personas;")
-            .fetch_one(&mut *tx)
-            .await?;
-        if count <= 1 {
-            return Err(StorageError::InvalidOperation(
-                "cannot delete the sole remaining persona".to_owned(),
-            ));
-        }
+        let id_str = id.to_string();
+        let res = sqlx::query(
+            "DELETE FROM personas WHERE id = ?1 AND (SELECT COUNT(*) FROM personas) > 1;",
+        )
+        .bind(&id_str)
+        .execute(&mut *tx)
+        .await?;
 
-        let res = sqlx::query("DELETE FROM personas WHERE id = ?1;")
-            .bind(id.to_string())
-            .execute(&mut *tx)
-            .await?;
         if res.rows_affected() == 0 {
+            let exists: Option<String> =
+                sqlx::query_scalar("SELECT id FROM personas WHERE id = ?1;")
+                    .bind(&id_str)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            if exists.is_some() {
+                return Err(StorageError::InvalidOperation(
+                    "cannot delete the sole remaining persona".to_owned(),
+                ));
+            }
             return Err(StorageError::InvalidOperation(format!(
                 "persona {id} not found"
             )));
         }
+
+        sqlx::query("DELETE FROM app_state WHERE key = ?1;")
+            .bind(format!("persona_cursor_{id}"))
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM attention_beacons WHERE scope_key = ?1;")
+            .bind(format!("persona:{id}"))
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }

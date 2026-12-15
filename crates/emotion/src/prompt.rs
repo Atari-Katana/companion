@@ -45,12 +45,14 @@ pub fn project_to_english_prose(
         EmotionDirection::Neutral => "balanced and situational",
     };
 
-    let tone_hint = if current.arousal > 0.45 {
+    let tone_hint = if current.pleasure < -0.35 && current.arousal > 0.45 {
+        "Respond calmly, empathetically, and constructively without escalating tension."
+    } else if current.pleasure < -0.35 {
+        "Respond empathetically and thoughtfully without losing clarity."
+    } else if current.arousal > 0.45 {
         "Respond with engaged, alert energy."
     } else if current.arousal < -0.25 {
         "Respond with a calm, unhurried cadence."
-    } else if current.pleasure < -0.35 {
-        "Respond empathetically and thoughtfully without losing clarity."
     } else {
         "Keep tone natural, grounded, and attentive."
     };

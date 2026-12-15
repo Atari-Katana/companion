@@ -140,3 +140,206 @@ async fn panic_timeout_and_overlap_are_isolated_from_healthy_subscribers() {
         .unwrap();
     assert!(timeouter.timeout_count >= 1);
 }
+
+struct ExactCadenceSub {
+    cadence: Duration,
+    runs: Arc<AtomicUsize>,
+}
+
+#[async_trait]
+impl HeartbeatSubscriber for ExactCadenceSub {
+    fn id(&self) -> &'static str {
+        "exact_cadence"
+    }
+    fn cadence(&self) -> Duration {
+        self.cadence
+    }
+    fn timeout(&self) -> Duration {
+        Duration::from_millis(200)
+    }
+    async fn on_tick(&self, _ctx: HeartbeatContext) -> Result<(), SubscriberError> {
+        self.runs.fetch_add(1, Ordering::AcqRel);
+        Ok(())
+    }
+}
+
+struct SlowSeqSub;
+
+#[async_trait]
+impl HeartbeatSubscriber for SlowSeqSub {
+    fn id(&self) -> &'static str {
+        "slow_seq"
+    }
+    fn cadence(&self) -> Duration {
+        Duration::from_millis(20)
+    }
+    fn timeout(&self) -> Duration {
+        Duration::from_millis(500)
+    }
+    async fn on_tick(&self, _ctx: HeartbeatContext) -> Result<(), SubscriberError> {
+        tokio::time::sleep(Duration::from_millis(110)).await;
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn repro_iss007_1s_cadence_does_not_skip_ticks_on_jitter() {
+    let cancel = CancellationToken::new();
+    let period = Duration::from_millis(30);
+    let svc = HeartbeatService::with_tick_period(period, cancel.clone());
+    let runs = Arc::new(AtomicUsize::new(0));
+    svc.register(Arc::new(ExactCadenceSub {
+        cadence: period,
+        runs: Arc::clone(&runs),
+    }));
+
+    let handle = svc.spawn();
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    cancel.cancel();
+    handle.await.expect("scheduler exit");
+
+    let diag = svc.diagnostics().borrow().clone();
+    let total_ticks = diag.tick_seq;
+    let actual_runs = runs.load(Ordering::Acquire) as u64;
+    assert!(total_ticks >= 8, "expected >=8 ticks, got {total_ticks}");
+    assert!(
+        actual_runs + 1 >= total_ticks,
+        "1:1 cadence subscriber skipped ticks due to Instant jitter: runs={actual_runs}, tick_seq={total_ticks}"
+    );
+}
+
+#[tokio::test]
+async fn repro_iss007_tick_seq_never_rewinds_on_slow_subscriber_completion() {
+    let cancel = CancellationToken::new();
+    let svc = HeartbeatService::with_tick_period(Duration::from_millis(20), cancel.clone());
+    svc.register(Arc::new(SlowSeqSub));
+
+    let mut rx = svc.diagnostics();
+    let handle = svc.spawn();
+
+    let mut max_seen = 0_u64;
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(220);
+    while tokio::time::Instant::now() < deadline {
+        if let Ok(Ok(())) = tokio::time::timeout(Duration::from_millis(50), rx.changed()).await {
+            let seq = rx.borrow().tick_seq;
+            assert!(
+                seq >= max_seen,
+                "tick_seq rewound backwards from {max_seen} to {seq} on slow subscriber completion"
+            );
+            max_seen = seq;
+        }
+    }
+
+    cancel.cancel();
+    handle.await.expect("scheduler exit");
+    assert!(max_seen >= 4);
+}
+
+use std::sync::atomic::AtomicBool;
+
+struct ChildTokenGuard<'a>(&'a CancellationToken, &'a AtomicBool);
+
+impl Drop for ChildTokenGuard<'_> {
+    fn drop(&mut self) {
+        if self.0.is_cancelled() {
+            self.1.store(true, Ordering::Release);
+        }
+    }
+}
+
+struct TimeoutChildTokenSub {
+    started: Arc<tokio::sync::Notify>,
+    child_cancelled_on_drop: Arc<AtomicBool>,
+}
+
+#[async_trait]
+impl HeartbeatSubscriber for TimeoutChildTokenSub {
+    fn id(&self) -> &'static str {
+        "timeout_child_token"
+    }
+    fn cadence(&self) -> Duration {
+        Duration::from_millis(20)
+    }
+    fn timeout(&self) -> Duration {
+        Duration::from_millis(30)
+    }
+    async fn on_tick(&self, ctx: HeartbeatContext) -> Result<(), SubscriberError> {
+        let _drop_guard = ChildTokenGuard(&ctx.cancel, &self.child_cancelled_on_drop);
+        self.started.notify_one();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        Ok(())
+    }
+}
+
+struct GracefulDrainSub {
+    started: Arc<tokio::sync::Notify>,
+    finished: Arc<AtomicBool>,
+}
+
+#[async_trait]
+impl HeartbeatSubscriber for GracefulDrainSub {
+    fn id(&self) -> &'static str {
+        "graceful_drain"
+    }
+    fn cadence(&self) -> Duration {
+        Duration::from_millis(20)
+    }
+    fn timeout(&self) -> Duration {
+        Duration::from_millis(500)
+    }
+    async fn on_tick(&self, ctx: HeartbeatContext) -> Result<(), SubscriberError> {
+        self.started.notify_one();
+        ctx.cancel.cancelled().await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        self.finished.store(true, Ordering::Release);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn accept_iss007_shutdown_drains_tasks_child_token_cancels_and_late_register_keeps_seq() {
+    let cancel = CancellationToken::new();
+    let svc = HeartbeatService::with_tick_period(Duration::from_millis(20), cancel.clone());
+    let timeout_started = Arc::new(tokio::sync::Notify::new());
+    let child_cancelled = Arc::new(AtomicBool::new(false));
+    let drain_started = Arc::new(tokio::sync::Notify::new());
+    let drain_finished = Arc::new(AtomicBool::new(false));
+
+    svc.register(Arc::new(TimeoutChildTokenSub {
+        started: Arc::clone(&timeout_started),
+        child_cancelled_on_drop: Arc::clone(&child_cancelled),
+    }));
+    svc.register(Arc::new(GracefulDrainSub {
+        started: Arc::clone(&drain_started),
+        finished: Arc::clone(&drain_finished),
+    }));
+
+    let handle = svc.spawn();
+    timeout_started.notified().await;
+    drain_started.notified().await;
+    tokio::time::sleep(Duration::from_millis(60)).await;
+
+    assert!(
+        child_cancelled.load(Ordering::Acquire),
+        "timeout must cancel per-run child_token without cancelling scheduler token"
+    );
+    assert!(!cancel.is_cancelled());
+
+    let seq_before_reg = svc.diagnostics().borrow().tick_seq;
+    assert!(seq_before_reg >= 1);
+    svc.register(Arc::new(ExactCadenceSub {
+        cadence: Duration::from_millis(20),
+        runs: Arc::new(AtomicUsize::new(0)),
+    }));
+    assert!(
+        svc.diagnostics().borrow().tick_seq >= seq_before_reg,
+        "late register() reset tick_seq"
+    );
+
+    cancel.cancel();
+    handle.await.expect("scheduler exit");
+    assert!(
+        drain_finished.load(Ordering::Acquire),
+        "spawn() returned before in-flight subscriber drained"
+    );
+}
