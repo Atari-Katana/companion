@@ -331,6 +331,11 @@ impl BeaconService {
         Ok(beacon)
     }
 
+    /// Fetches a single beacon by ID without changing its state.
+    pub async fn get_beacon(&self, id: BeaconId) -> Result<Option<Beacon>, BeaconError> {
+        Ok(self.repo.get_beacon(id).await?)
+    }
+
     /// Lists beacons visible to `persona_id` (`Global | Persona(persona_id)`), strictly isolated per persona.
     pub async fn list_for_persona(
         &self,

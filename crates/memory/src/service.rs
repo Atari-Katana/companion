@@ -6,15 +6,16 @@
 //! 4. Dependencies: `jamjet-engram`, `companion-{core,engine,storage}`, `tracing`.
 //! 5. Relationships: Owned by `crates/app` and `crates/persona`, inspected by `crates/ui`.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use companion_core::{DomainEvent, EventBus, PersonaId};
 use companion_engine::DreadnoughtClient;
 use companion_storage::Database;
 use engram::{
-    CharTokenEstimator, ConsolidationConfig, ConsolidationResult, EmbeddingProvider,
-    ExtractionConfig, Fact, FactFilter, FactId, LlmClient, Memory, MemoryTier, Message, Scope,
-    SqliteFactStore, SqliteGraphStore, TokenEstimator, memory::RecallQuery,
+    CharTokenEstimator, ConsolidationConfig, ConsolidationOp, ConsolidationResult,
+    EmbeddingProvider, ExtractionConfig, Fact, FactFilter, FactId, LlmClient, Memory, MemoryTier,
+    Message, Scope, SqliteFactStore, SqliteGraphStore, TokenEstimator, memory::RecallQuery,
 };
 
 use crate::embedder::DeterministicLexicalEmbedder;
@@ -23,11 +24,19 @@ use crate::llm_adapter::DreadnoughtLlmAdapter;
 use crate::vector_store::{ScopedSqliteVectorStore, scope_partition_key};
 
 const ORG_ID: &str = "companion";
+const LIBRARY_USER_ID: &str = "library";
+const FACT_PAGE_LIMIT: u32 = 200;
 
 /// Returns the strict Engram [`Scope`] for `persona_id`.
 #[must_use]
 pub fn persona_scope(persona_id: PersonaId) -> Scope {
     Scope::user(ORG_ID, persona_id.to_string())
+}
+
+/// Returns the shared Engram [`Scope`] for ingested `~/library` chunks.
+#[must_use]
+pub fn library_scope() -> Scope {
+    Scope::user(ORG_ID, LIBRARY_USER_ID)
 }
 
 /// Returns the canonical partition key for `persona_id`.
@@ -77,30 +86,94 @@ impl EngramMemoryService {
         })
     }
 
-    /// Stage 1: Recalls relevant valid facts strictly within `persona_id`'s scope.
+    /// Stage 1: Recalls relevant valid facts within `persona_id`'s scope plus shared `~/library` chunks.
     pub async fn recall_for_turn(
         &self,
         persona_id: PersonaId,
         query: &str,
         max_results: usize,
     ) -> Result<Vec<Fact>, MemoryServiceError> {
-        let scope = persona_scope(persona_id);
-        let q = RecallQuery {
-            query: query.to_owned(),
-            scope: Some(scope.clone()),
-            max_results: max_results.max(1),
-            as_of: None,
-            min_score: Some(0.05),
-        };
-        let mut facts = self.memory.recall(&q).await?;
-        facts.retain(|f| scope.contains(&f.scope));
+        let cap = max_results.max(1);
+        let p_scope = persona_scope(persona_id);
+        let lib_scope = library_scope();
+
+        let p_facts = self
+            .memory
+            .recall(&RecallQuery {
+                query: query.to_owned(),
+                scope: Some(p_scope.clone()),
+                max_results: cap,
+                as_of: None,
+                min_score: Some(0.05),
+            })
+            .await?;
+        let lib_facts = self
+            .memory
+            .recall(&RecallQuery {
+                query: query.to_owned(),
+                scope: Some(lib_scope.clone()),
+                max_results: cap,
+                as_of: None,
+                min_score: Some(0.05),
+            })
+            .await?;
+
+        let mut seen = HashSet::new();
+        let mut merged = Vec::new();
+        for f in p_facts.into_iter().chain(lib_facts) {
+            if (p_scope.contains(&f.scope) || lib_scope.contains(&f.scope)) && seen.insert(f.id) {
+                merged.push(f);
+            }
+        }
+
+        let q_vec = self.embedder.embed_one(query);
+        let mut scored: Vec<(f32, Fact)> = merged
+            .into_iter()
+            .map(|f| {
+                let score = if f.embedding.len() == q_vec.len() {
+                    cosine_vec(&q_vec, &f.embedding)
+                } else {
+                    let fallback = self.embedder.embed_one(&f.text);
+                    cosine_vec(&q_vec, &fallback)
+                };
+                (score, f)
+            })
+            .collect();
+        scored.sort_by(|a, b| {
+            b.0.partial_cmp(&a.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| b.1.created_at.cmp(&a.1.created_at))
+                .then_with(|| a.1.id.cmp(&b.1.id))
+        });
+        scored.truncate(cap);
+        Ok(scored.into_iter().map(|(_, f)| f).collect())
+    }
+
+    /// Recalls relevant chunks strictly within the shared `~/library` scope.
+    pub async fn recall_library(
+        &self,
+        query: &str,
+        max_results: usize,
+    ) -> Result<Vec<Fact>, MemoryServiceError> {
+        let lib_scope = library_scope();
+        let mut facts = self
+            .memory
+            .recall(&RecallQuery {
+                query: query.to_owned(),
+                scope: Some(lib_scope.clone()),
+                max_results: max_results.max(1),
+                as_of: None,
+                min_score: Some(0.05),
+            })
+            .await?;
+        facts.retain(|f| lib_scope.contains(&f.scope));
         Ok(facts)
     }
 
     /// Stages 2 & 3: Formats recalled facts under a hard `token_budget` with provenance metadata.
     #[must_use]
     pub fn format_recalled_context(&self, facts: &[Fact], token_budget: usize) -> String {
-        if facts.is_empty() || token_budget == 0 {
+        if facts.is_empty() || token_budget <= 8 {
             return String::new();
         }
         let est = CharTokenEstimator;
@@ -116,7 +189,7 @@ impl EngramMemoryService {
             let line = format!("- [{tier} | {src}] {}", f.text);
             let cost = est.estimate(&line) + 1;
             if used + cost > token_budget {
-                break;
+                continue;
             }
             used += cost;
             lines.push(line);
@@ -137,7 +210,61 @@ impl EngramMemoryService {
         category: Option<&str>,
         source: Option<&str>,
     ) -> Result<FactId, MemoryServiceError> {
-        let scope = persona_scope(persona_id);
+        self.store_scoped_fact(persona_scope(persona_id), text, tier, category, source)
+            .await
+    }
+
+    /// Stores a `~/library` document chunk in the shared global library Engram scope.
+    pub async fn store_library_chunk(
+        &self,
+        text: &str,
+        provenance: &str,
+    ) -> Result<FactId, MemoryServiceError> {
+        self.store_scoped_fact(
+            library_scope(),
+            text,
+            MemoryTier::Knowledge,
+            Some("library"),
+            Some(provenance),
+        )
+        .await
+    }
+
+    /// Lists all valid `FactId`s belonging to `library:{rel_path}#chunk:*` in the shared library scope.
+    pub async fn list_library_chunk_ids(
+        &self,
+        rel_path: &str,
+    ) -> Result<Vec<FactId>, MemoryServiceError> {
+        let prefix = format!("library:{rel_path}#chunk:");
+        let facts = self
+            .list_scoped_facts_all(library_scope(), Some(MemoryTier::Knowledge))
+            .await?;
+        Ok(facts
+            .into_iter()
+            .filter(|f| f.source.as_deref().is_some_and(|s| s.starts_with(&prefix)))
+            .map(|f| f.id)
+            .collect())
+    }
+
+    /// Invalidates facts and removes vector index entries for the supplied `FactId`s.
+    pub async fn rollback_fact_ids(&self, ids: &[FactId]) -> Result<u64, MemoryServiceError> {
+        let mut removed = 0_u64;
+        for &id in ids {
+            self.memory.fact_store().invalidate_fact(id).await?;
+            self.memory.vector_store().delete(id).await?;
+            removed += 1;
+        }
+        Ok(removed)
+    }
+
+    async fn store_scoped_fact(
+        &self,
+        scope: Scope,
+        text: &str,
+        tier: MemoryTier,
+        category: Option<&str>,
+        source: Option<&str>,
+    ) -> Result<FactId, MemoryServiceError> {
         let mut embeddings = self.embedder.embed(&[text]).await?;
         let embedding = embeddings
             .pop()
@@ -191,14 +318,49 @@ impl EngramMemoryService {
         persona_id: PersonaId,
         llm: Option<&dyn LlmClient>,
     ) -> Result<ConsolidationResult, MemoryServiceError> {
-        let cfg = ConsolidationConfig {
+        let scope = persona_scope(persona_id);
+        let mut cfg = ConsolidationConfig {
             summarize_threshold: 25,
             ..ConsolidationConfig::default()
         };
-        let res = self
-            .memory
-            .consolidate(&persona_scope(persona_id), llm, cfg)
+
+        let conv_facts = self
+            .list_scoped_facts_all(scope.clone(), Some(MemoryTier::Conversation))
             .await?;
+        let unsummarized = conv_facts
+            .iter()
+            .filter(|f| {
+                f.metadata
+                    .get("summarized")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+            })
+            .count();
+        if unsummarized < cfg.summarize_threshold {
+            cfg.enabled_ops
+                .retain(|op| *op != ConsolidationOp::Summarize);
+        }
+
+        let knowledge_facts = self
+            .list_scoped_facts_all(scope.clone(), Some(MemoryTier::Knowledge))
+            .await?;
+        let latest_reflect_at = knowledge_facts
+            .iter()
+            .filter(|f| f.source.as_deref() == Some("consolidation:reflect"))
+            .map(|f| f.created_at)
+            .max();
+        let new_knowledge = knowledge_facts
+            .iter()
+            .filter(|f| {
+                f.source.as_deref() != Some("consolidation:reflect")
+                    && latest_reflect_at.is_none_or(|ts| f.created_at > ts)
+            })
+            .count();
+        if new_knowledge < cfg.reflect_min_facts {
+            cfg.enabled_ops.retain(|op| *op != ConsolidationOp::Reflect);
+        }
+
+        let res = self.memory.consolidate(&scope, llm, cfg).await?;
         let merged = res.facts_deduped + res.facts_summarized + res.facts_promoted;
         self.event_bus.publish(DomainEvent::MemoryConsolidated {
             persona_id,
@@ -208,13 +370,36 @@ impl EngramMemoryService {
         Ok(res)
     }
 
-    /// Lists currently valid facts strictly inside `persona_id`'s scope.
+    /// Lists all currently valid facts strictly inside `persona_id`'s scope (paginated).
     pub async fn list_persona_facts(
         &self,
         persona_id: PersonaId,
     ) -> Result<Vec<Fact>, MemoryServiceError> {
-        let filter = FactFilter::new().with_scope(persona_scope(persona_id));
-        Ok(self.memory.fact_store().list_facts(&filter).await?)
+        self.list_scoped_facts_all(persona_scope(persona_id), None)
+            .await
+    }
+
+    async fn list_scoped_facts_all(
+        &self,
+        scope: Scope,
+        tier: Option<MemoryTier>,
+    ) -> Result<Vec<Fact>, MemoryServiceError> {
+        let mut out = Vec::new();
+        let mut offset = 0_u32;
+        loop {
+            let mut filter = FactFilter::new().with_scope(scope.clone());
+            filter.tier = tier.clone();
+            filter.limit = FACT_PAGE_LIMIT;
+            filter.offset = offset;
+            let page = self.memory.fact_store().list_facts(&filter).await?;
+            let count = page.len();
+            out.extend(page);
+            if count < FACT_PAGE_LIMIT as usize {
+                break;
+            }
+            offset = offset.saturating_add(FACT_PAGE_LIMIT);
+        }
+        Ok(out)
     }
 
     /// Hard-deletes all facts, vectors, and graph entries belonging solely to `persona_id`.
@@ -227,4 +412,14 @@ impl EngramMemoryService {
             .delete_user_data(persona_scope(persona_id))
             .await?)
     }
+}
+
+fn cosine_vec(a: &[f32], b: &[f32]) -> f32 {
+    let a_norm = a.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let b_norm = b.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if a_norm == 0.0 || b_norm == 0.0 || a.len() != b.len() {
+        return 0.0;
+    }
+    let dot: f32 = a.iter().zip(b.iter()).map(|(x, y)| x * y).sum();
+    dot / (a_norm * b_norm)
 }

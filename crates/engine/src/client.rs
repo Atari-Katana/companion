@@ -10,7 +10,6 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use companion_core::{EngineConfig, EngineHealthState};
-use futures::StreamExt;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -18,6 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::EngineError;
 use crate::reasoning_parser::{ParsedSegment, ReasoningStreamParser};
+use crate::sse::drive_sse_stream;
 use crate::types::{ChatCompletion, ChatRequest, EngineHealthReport, ModelInfo, StreamEvent};
 
 /// Shared, thread-safe HTTP/SSE client for Dreadnought.
@@ -62,7 +62,7 @@ impl DreadnoughtClient {
     /// Probes `GET /health` and reports reachability and latency.
     pub async fn health(&self) -> EngineHealthReport {
         let cfg = self.config();
-        let url = format!("{}/health", normalize_root(&cfg.base_url));
+        let url = format!("{}/health", normalize_root_url(&cfg.base_url));
         let start = Instant::now();
         let res = self
             .http
@@ -105,7 +105,7 @@ impl DreadnoughtClient {
     /// Fetches available served models via `GET /v1/models`.
     pub async fn list_models(&self) -> Result<Vec<ModelInfo>, EngineError> {
         let cfg = self.config();
-        let url = format!("{}/v1/models", normalize_root(&cfg.base_url));
+        let url = format!("{}/v1/models", normalize_root_url(&cfg.base_url));
         let resp = self
             .http
             .get(&url)
@@ -136,7 +136,7 @@ impl DreadnoughtClient {
     /// Executes a non-streaming `POST /v1/chat/completions` request.
     pub async fn chat_complete(&self, req: ChatRequest) -> Result<ChatCompletion, EngineError> {
         let cfg = self.config();
-        let url = format!("{}/v1/chat/completions", normalize_root(&cfg.base_url));
+        let url = format!("{}/v1/chat/completions", normalize_root_url(&cfg.base_url));
         let payload = build_chat_body(&req, &cfg, false);
         let resp = self
             .http
@@ -166,7 +166,11 @@ impl DreadnoughtClient {
         let mut content = String::new();
         let mut reasoning = String::new();
 
-        if let Some(rc) = msg.get("reasoning_content").and_then(Value::as_str) {
+        if let Some(rc) = msg
+            .get("reasoning_content")
+            .or_else(|| msg.get("thinking"))
+            .and_then(Value::as_str)
+        {
             reasoning.push_str(rc);
         }
         for seg in parser
@@ -218,21 +222,28 @@ impl DreadnoughtClient {
         cancel: CancellationToken,
     ) -> Result<mpsc::Receiver<Result<StreamEvent, EngineError>>, EngineError> {
         let cfg = self.config();
-        let url = format!("{}/v1/chat/completions", normalize_root(&cfg.base_url));
+        let url = format!("{}/v1/chat/completions", normalize_root_url(&cfg.base_url));
         let payload = build_chat_body(&req, &cfg, true);
 
         let resp = tokio::select! {
+            biased;
             _ = cancel.cancelled() => return Err(EngineError::Cancelled),
             res = self
                 .http
                 .post(&url)
                 .headers(auth_headers(cfg.api_key.as_deref())?)
+                .timeout(Duration::from_secs(cfg.request_timeout_secs.max(5)))
                 .json(&payload)
                 .send() => res?,
         };
 
         if !resp.status().is_success() {
-            return Err(parse_http_error(resp).await);
+            let err = tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Err(EngineError::Cancelled),
+                err = parse_http_error(resp) => err,
+            };
+            return Err(err);
         }
 
         let (tx, rx) = mpsc::channel(128);
@@ -244,168 +255,18 @@ impl DreadnoughtClient {
     }
 }
 
-async fn drive_sse_stream(
-    resp: reqwest::Response,
-    idle_secs: u64,
-    cancel: CancellationToken,
-    tx: mpsc::Sender<Result<StreamEvent, EngineError>>,
-) {
-    let mut byte_stream = resp.bytes_stream();
-    let mut parser = ReasoningStreamParser::new();
-    let mut sse_buf = String::new();
-    let mut finish_reason: Option<String> = None;
-
+/// Strips trailing slashes and any repeated `/v1` path suffixes from a Dreadnought base URL.
+#[must_use]
+pub fn normalize_root_url(raw: &str) -> String {
+    let mut cur = raw.trim();
     loop {
-        let next_chunk = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => {
-                drop(byte_stream);
-                flush_parser(&mut parser, &tx).await;
-                let _ = tx.send(Ok(StreamEvent::Cancelled)).await;
-                return;
-            }
-            step = tokio::time::timeout(Duration::from_secs(idle_secs), byte_stream.next()) => {
-                match step {
-                    Ok(chunk) => chunk,
-                    Err(_) => {
-                        let _ = tx.send(Err(EngineError::StreamIdleTimeout(idle_secs))).await;
-                        return;
-                    }
-                }
-            }
-        };
-
-        let Some(chunk_res) = next_chunk else {
-            break;
-        };
-        let bytes = match chunk_res {
-            Ok(b) => b,
-            Err(err) => {
-                let _ = tx.send(Err(EngineError::Network(err))).await;
-                return;
-            }
-        };
-
-        sse_buf.push_str(&String::from_utf8_lossy(&bytes));
-        while let Some(newline_pos) = sse_buf.find('\n') {
-            let line = sse_buf[..newline_pos].trim_end_matches('\r').to_owned();
-            sse_buf.drain(..=newline_pos);
-            let Some(data) = line.strip_prefix("data:") else {
-                continue;
-            };
-            let data = data.trim();
-            if data.is_empty() {
-                continue;
-            }
-            if data == "[DONE]" {
-                flush_parser(&mut parser, &tx).await;
-                let _ = tx
-                    .send(Ok(StreamEvent::Finished {
-                        finish_reason: finish_reason.take(),
-                    }))
-                    .await;
-                return;
-            }
-            if let Err(err) = handle_sse_json(data, &mut parser, &mut finish_reason, &tx).await {
-                let _ = tx.send(Err(err)).await;
-                return;
-            }
+        let no_slash = cur.trim_end_matches('/');
+        if let Some(stripped) = no_slash.strip_suffix("/v1") {
+            cur = stripped;
+        } else {
+            return no_slash.to_owned();
         }
     }
-
-    flush_parser(&mut parser, &tx).await;
-    let _ = tx.send(Ok(StreamEvent::Finished { finish_reason })).await;
-}
-
-async fn handle_sse_json(
-    data: &str,
-    parser: &mut ReasoningStreamParser,
-    finish_reason: &mut Option<String>,
-    tx: &mpsc::Sender<Result<StreamEvent, EngineError>>,
-) -> Result<(), EngineError> {
-    let val: Value =
-        serde_json::from_str(data).map_err(|e| EngineError::Parse(format!("{e}: {data}")))?;
-    if let Some(err_obj) = val.get("error") {
-        let msg = err_obj
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("unknown stream error")
-            .to_owned();
-        return Err(EngineError::ServerError {
-            status: 500,
-            message: msg,
-        });
-    }
-
-    if let Some(usage) = val.get("usage").filter(|u| !u.is_null()) {
-        let prompt_tokens = usage
-            .get("prompt_tokens")
-            .and_then(Value::as_u64)
-            .and_then(|n| u32::try_from(n).ok())
-            .unwrap_or(0);
-        let completion_tokens = usage
-            .get("completion_tokens")
-            .and_then(Value::as_u64)
-            .and_then(|n| u32::try_from(n).ok())
-            .unwrap_or(0);
-        let _ = tx
-            .send(Ok(StreamEvent::Usage {
-                prompt_tokens,
-                completion_tokens,
-            }))
-            .await;
-    }
-
-    let Some(choice) = val
-        .get("choices")
-        .and_then(Value::as_array)
-        .and_then(|a| a.first())
-    else {
-        return Ok(());
-    };
-
-    if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
-        *finish_reason = Some(reason.to_owned());
-    }
-
-    if let Some(delta) = choice.get("delta") {
-        if let Some(rc) = delta
-            .get("reasoning_content")
-            .or_else(|| delta.get("thinking"))
-            .and_then(Value::as_str)
-            && let Some(ParsedSegment::Reasoning(text)) = parser.push_reasoning_field(rc)
-        {
-            let _ = tx.send(Ok(StreamEvent::ReasoningDelta(text))).await;
-        }
-        if let Some(content) = delta.get("content").and_then(Value::as_str) {
-            for seg in parser.push_content(content) {
-                emit_segment(seg, tx).await;
-            }
-        }
-    }
-    Ok(())
-}
-
-async fn flush_parser(
-    parser: &mut ReasoningStreamParser,
-    tx: &mpsc::Sender<Result<StreamEvent, EngineError>>,
-) {
-    for seg in parser.finish() {
-        emit_segment(seg, tx).await;
-    }
-}
-
-async fn emit_segment(seg: ParsedSegment, tx: &mpsc::Sender<Result<StreamEvent, EngineError>>) {
-    let ev = match seg {
-        ParsedSegment::Content(s) => StreamEvent::ContentDelta(s),
-        ParsedSegment::Reasoning(s) => StreamEvent::ReasoningDelta(s),
-    };
-    let _ = tx.send(Ok(ev)).await;
-}
-
-fn normalize_root(raw: &str) -> String {
-    let trimmed = raw.trim().trim_end_matches('/');
-    trimmed.strip_suffix("/v1").unwrap_or(trimmed).to_owned()
 }
 
 fn auth_headers(api_key: Option<&str>) -> Result<HeaderMap, EngineError> {
@@ -424,7 +285,18 @@ fn build_chat_body(req: &ChatRequest, cfg: &EngineConfig, stream: bool) -> Value
         "messages": req.messages,
         "stream": stream,
     });
-    if let Some(model) = req.model.as_deref().or(cfg.model_id.as_deref()) {
+    let effective_model = req
+        .model
+        .as_deref()
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .or_else(|| {
+            cfg.model_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|m| !m.is_empty())
+        });
+    if let Some(model) = effective_model {
         body["model"] = json!(model);
     }
     if let Some(max_tok) = req.max_completion_tokens {

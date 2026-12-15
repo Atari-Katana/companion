@@ -204,13 +204,19 @@ pub(crate) async fn handle_ui_command(cmd: UiCommand, ctx: &CommandContext) {
             allow_declined,
         } => {
             let pid = ctx.persona_mgr.active_snapshot().persona.id;
-            match ctx.library.ingest_file(file_id, pid, allow_declined).await {
-                Ok(_) => {
-                    emit_library_files(&ctx.library, &ctx.event_tx).await;
-                    emit_persona_state(&ctx.persona_mgr, &ctx.memory, &ctx.event_tx).await;
+            let library = ctx.library.clone();
+            let persona_mgr = Arc::clone(&ctx.persona_mgr);
+            let memory = ctx.memory.clone();
+            let event_tx = ctx.event_tx.clone();
+            tokio::spawn(async move {
+                match library.ingest_file(file_id, pid, allow_declined).await {
+                    Ok(_) => {
+                        emit_library_files(&library, &event_tx).await;
+                        emit_persona_state(&persona_mgr, &memory, &event_tx).await;
+                    }
+                    Err(err) => emit_err(&event_tx, format!("library ingest failed: {err}")).await,
                 }
-                Err(err) => emit_err(&ctx.event_tx, format!("library ingest failed: {err}")).await,
-            }
+            });
         }
         UiCommand::DeferLibraryFile { file_id } => {
             match ctx.library.defer_file(file_id, 24).await {

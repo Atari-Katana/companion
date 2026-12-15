@@ -12,7 +12,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use bytes::Bytes;
-use companion_engine::DreadnoughtClient;
+use companion_engine::{DreadnoughtClient, normalize_root_url};
 use futures::StreamExt;
 use http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode};
 use reqwest::header::AUTHORIZATION;
@@ -21,6 +21,7 @@ use rig_core::http_client::{
     self, BoxedStream, HttpClientExt, LazyBody, MultipartForm, StreamingResponse,
 };
 use rig_core::operation::Completion;
+use rig_core::providers::openai::wire::Auth;
 use rig_core::providers::openai::{OpenAIConfig, Route};
 use tokio_util::sync::CancellationToken;
 
@@ -61,6 +62,13 @@ impl DreadnoughtHttpTransport {
         let mut has_auth = false;
         for (name, val) in &parts.headers {
             if name.as_str().eq_ignore_ascii_case("authorization") {
+                let empty_bearer = val
+                    .to_str()
+                    .ok()
+                    .is_some_and(|s| s.trim().eq_ignore_ascii_case("bearer"));
+                if empty_bearer {
+                    continue;
+                }
                 has_auth = true;
             }
             if let Ok(r_name) = reqwest::header::HeaderName::from_bytes(name.as_str().as_bytes())
@@ -107,6 +115,18 @@ fn convert_status_and_headers(resp: &reqwest::Response) -> (StatusCode, HeaderMa
     (status, headers)
 }
 
+#[allow(clippy::result_large_err)]
+async fn read_bytes_cancellable(
+    resp: reqwest::Response,
+    cancel: &CancellationToken,
+) -> http_client::Result<Bytes> {
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Err(http_client::Error::permanent(AgentError::Cancelled)),
+        res = resp.bytes() => res.map_err(http_client::Error::transient),
+    }
+}
+
 impl HttpClientExt for DreadnoughtHttpTransport {
     fn send(
         &self,
@@ -117,15 +137,16 @@ impl HttpClientExt for DreadnoughtHttpTransport {
             let resp = this.execute_request(req).await?;
             let (status, headers) = convert_status_and_headers(&resp);
             if !status.is_success() {
-                let bytes = resp.bytes().await.unwrap_or_default();
+                let bytes = read_bytes_cancellable(resp, &this.cancel).await?;
                 let body_str = String::from_utf8_lossy(&bytes).into_owned();
                 return Err(http_client::Error::non_success_with_details(
                     status, headers, body_str,
                 ));
             }
 
+            let cancel = this.cancel.clone();
             let lazy: LazyBody =
-                Box::pin(async move { resp.bytes().await.map_err(http_client::Error::transient) });
+                Box::pin(async move { read_bytes_cancellable(resp, &cancel).await });
             let mut builder = Response::builder().status(status);
             if let Some(map) = builder.headers_mut() {
                 *map = headers;
@@ -155,7 +176,7 @@ impl HttpClientExt for DreadnoughtHttpTransport {
             let resp = this.execute_request(req).await?;
             let (status, headers) = convert_status_and_headers(&resp);
             if !status.is_success() {
-                let bytes = resp.bytes().await.unwrap_or_default();
+                let bytes = read_bytes_cancellable(resp, &this.cancel).await?;
                 let body_str = String::from_utf8_lossy(&bytes).into_owned();
                 return Err(http_client::Error::non_success_with_details(
                     status, headers, body_str,
@@ -163,15 +184,27 @@ impl HttpClientExt for DreadnoughtHttpTransport {
             }
 
             let cancel = this.cancel.clone();
-            #[allow(clippy::result_large_err)]
-            fn map_stream_err(chunk: reqwest::Result<Bytes>) -> http_client::Result<Bytes> {
-                chunk.map_err(http_client::Error::transient)
-            }
-            let stream: BoxedStream = Box::pin(
-                resp.bytes_stream()
-                    .take_until(async move { cancel.cancelled().await })
-                    .map(map_stream_err),
-            );
+            let stream: BoxedStream = Box::pin(futures::stream::unfold(
+                Some((resp.bytes_stream(), cancel)),
+                |state| async move {
+                    let (mut byte_stream, cancel) = state?;
+                    tokio::select! {
+                        biased;
+                        _ = cancel.cancelled() => Some((
+                            Err(http_client::Error::permanent(AgentError::Cancelled)),
+                            None,
+                        )),
+                        next = byte_stream.next() => match next {
+                            Some(Ok(chunk)) => Some((Ok(chunk), Some((byte_stream, cancel)))),
+                            Some(Err(err)) => Some((
+                                Err(http_client::Error::transient(err)),
+                                Some((byte_stream, cancel)),
+                            )),
+                            None => None,
+                        }
+                    }
+                },
+            ));
             let mut builder = Response::builder().status(status);
             if let Some(map) = builder.headers_mut() {
                 *map = headers;
@@ -188,27 +221,49 @@ pub async fn build_dreadnought_model(
     cancel: CancellationToken,
 ) -> Result<(DynModel<Completion>, String), AgentError> {
     let cfg = client.config();
-    let model_id = if let Some(explicit) = model_override.or(cfg.model_id.as_deref()) {
+    let explicit = model_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            cfg.model_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        });
+    let model_id = if let Some(explicit) = explicit {
         explicit.to_owned()
     } else {
-        let models = client.list_models().await?;
+        let deadline =
+            Duration::from_secs(cfg.connect_timeout_secs.max(1).saturating_mul(2).max(5));
+        let models = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(AgentError::Cancelled),
+            timed = tokio::time::timeout(deadline, client.list_models()) => {
+                match timed {
+                    Ok(res) => res?,
+                    Err(_) => return Err(AgentError::TimedOut(deadline.as_secs())),
+                }
+            }
+        };
         models
             .into_iter()
-            .next()
-            .map(|m| m.id)
+            .map(|m| m.id.trim().to_owned())
+            .find(|id| !id.is_empty())
             .unwrap_or_else(|| "default".to_owned())
     };
 
-    let root = cfg.base_url.trim_end_matches('/');
+    let root = normalize_root_url(&cfg.base_url);
     let api_base = format!("{root}/v1");
     let api_key = cfg
         .api_key
         .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or("dreadnought-local");
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("");
 
     let transport = DreadnoughtHttpTransport::new(client.clone(), cancel);
     let openai = OpenAIConfig::new(api_key)
+        .with_auth(Auth::OptionalBearer)
         .with_base_url(api_base)
         .with_route(Route::Chat)
         .connect(transport);

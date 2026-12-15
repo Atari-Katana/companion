@@ -32,24 +32,29 @@ impl DeterministicLexicalEmbedder {
     #[must_use]
     pub fn embed_one(&self, text: &str) -> Vec<f32> {
         let mut vec = vec![0.0_f32; self.dims];
-        let lower = text.to_ascii_lowercase();
+        let lower = text.to_lowercase();
         if lower.trim().is_empty() {
             return vec;
         }
 
-        // Word unigrams (higher weight) + bigrams
+        // Word unigrams (including 1-char tokens like "C") + Unicode char trigrams + bigrams.
         let tokens: Vec<&str> = lower
             .split(|c: char| !c.is_alphanumeric())
-            .filter(|t| t.len() >= 2)
+            .filter(|t| !t.is_empty())
             .collect();
 
         for tok in &tokens {
             add_feature(&mut vec, tok.as_bytes(), 1.5);
-            // Character 3-grams for morphological resilience
-            let bytes = tok.as_bytes();
-            if bytes.len() >= 3 {
-                for tri in bytes.windows(3) {
-                    add_feature(&mut vec, tri, 0.5);
+            let chars: Vec<char> = tok.chars().collect();
+            if chars.len() >= 3 {
+                for tri in chars.windows(3) {
+                    let mut buf = [0_u8; 12];
+                    let mut len = 0;
+                    for &ch in tri {
+                        let encoded = ch.encode_utf8(&mut buf[len..]);
+                        len += encoded.len();
+                    }
+                    add_feature(&mut vec, &buf[..len], 0.5);
                 }
             }
         }

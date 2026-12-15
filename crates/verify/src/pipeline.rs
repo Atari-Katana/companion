@@ -8,16 +8,18 @@
 
 use chrono::Utc;
 use companion_core::{
-    DiscrepancySeverity, DomainEvent, EventBus, MessageId, MessageRecord, PersonaId,
-    VerificationDiscrepancy, VerificationQa, VerificationReport, VerifyConfig, VerifyStage,
+    DomainEvent, EventBus, MessageId, MessageRecord, PersonaId, VerificationDiscrepancy,
+    VerificationQa, VerificationReport, VerifyConfig, VerifyStage,
 };
 use companion_engine::{ChatPromptMessage, ChatRequest, DreadnoughtClient};
 use companion_memory::EngramMemoryService;
-use serde::Deserialize;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::VerifyError;
+use crate::helpers::{
+    build_blind_evidence, build_revise_messages, parse_cross_check_json, parse_questions_json,
+};
 
 /// Inputs required to verify an assistant turn.
 pub struct VerifyTurnRequest {
@@ -53,32 +55,6 @@ pub struct VerificationPipeline {
     event_bus: EventBus,
 }
 
-#[derive(Debug, Deserialize)]
-struct QuestionsPayload {
-    #[serde(default)]
-    questions: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct CrossCheckItem {
-    claim: String,
-    expected_from_evidence: String,
-    #[serde(default = "default_severity")]
-    severity: String,
-    #[serde(default)]
-    evidence_refs: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct CrossCheckPayload {
-    #[serde(default)]
-    discrepancies: Vec<CrossCheckItem>,
-}
-
-fn default_severity() -> String {
-    "unsupported".to_owned()
-}
-
 impl VerificationPipeline {
     /// Creates a new [`VerificationPipeline`].
     #[must_use]
@@ -103,7 +79,6 @@ impl VerificationPipeline {
         stage_tx: Option<mpsc::Sender<VerifyStage>>,
         cancel: CancellationToken,
     ) -> Result<VerificationOutcome, VerifyError> {
-        // Step 1: Internal Draft (kept strictly internal; never returned unless confirmed/revised).
         check_cancel(&cancel)?;
         emit_stage(&stage_tx, VerifyStage::Drafting).await;
         let draft = self
@@ -116,6 +91,34 @@ impl VerificationPipeline {
             )
             .await?;
 
+        self.verify_steps_2_to_7(req, draft, stage_tx, cancel).await
+    }
+
+    /// Verifies an externally produced non-empty `draft` (e.g., after tool execution) through Steps 2–7.
+    pub async fn verify_draft(
+        &self,
+        req: VerifyTurnRequest,
+        draft: String,
+        stage_tx: Option<mpsc::Sender<VerifyStage>>,
+        cancel: CancellationToken,
+    ) -> Result<VerificationOutcome, VerifyError> {
+        check_cancel(&cancel)?;
+        if draft.trim().is_empty() {
+            return Err(VerifyError::EngineStep {
+                step: "step1_draft",
+                details: "draft output was empty and cannot be verified".to_owned(),
+            });
+        }
+        self.verify_steps_2_to_7(req, draft, stage_tx, cancel).await
+    }
+
+    async fn verify_steps_2_to_7(
+        &self,
+        req: VerifyTurnRequest,
+        draft: String,
+        stage_tx: Option<mpsc::Sender<VerifyStage>>,
+        cancel: CancellationToken,
+    ) -> Result<VerificationOutcome, VerifyError> {
         // Step 2: Verification question planning.
         check_cancel(&cancel)?;
         emit_stage(&stage_tx, VerifyStage::PlanningQuestions).await;
@@ -159,6 +162,7 @@ impl VerificationPipeline {
             let revised = self
                 .revise_draft(
                     req.model_id.clone(),
+                    &req.prompt_messages,
                     &draft,
                     &qa_items,
                     &discrepancies,
@@ -200,7 +204,7 @@ impl VerificationPipeline {
             ChatPromptMessage {
                 role: "system".to_owned(),
                 content: format!(
-                    "Extract up to {max_q} atomic factual verification questions needed to fact-check the draft. Respond strictly as JSON {{\"questions\": [\"...\"]}}."
+                    "Extract up to {max_q} atomic factual verification questions needed to fact-check the draft. Respond strictly as JSON {{\"questions\": [\"...\"]}} (or {{\"questions\": []}} if no factual claims require checking)."
                 ),
             },
             ChatPromptMessage {
@@ -211,21 +215,10 @@ impl VerificationPipeline {
         let raw = self
             .complete_step("step2_plan_questions", model_id, msgs, true, cancel)
             .await?;
-        if let Ok(parsed) = serde_json::from_str::<QuestionsPayload>(raw.trim()) {
-            let qs: Vec<String> = parsed
-                .questions
-                .into_iter()
-                .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty())
-                .take(max_q)
-                .collect();
-            if !qs.is_empty() {
-                return Ok(qs);
-            }
-        }
-        Ok(vec![
-            "Verify all specific factual claims in the draft.".to_owned(),
-        ])
+        parse_questions_json(&raw, max_q).map_err(|details| VerifyError::EngineStep {
+            step: "step2_plan_questions",
+            details,
+        })
     }
 
     async fn answer_question_blindly(
@@ -240,26 +233,10 @@ impl VerificationPipeline {
             .recall_for_turn(req.persona_id, question, cap)
             .await?;
 
-        let mut evidence_snippets = Vec::new();
-        let mut evidence_sources = Vec::new();
-        for f in facts.into_iter().take(cap) {
-            let src = f.source.unwrap_or_else(|| "engram:memory".to_owned());
-            evidence_sources.push(src);
-            evidence_snippets.push(f.text);
-        }
-        if !req.app_data_evidence.trim().is_empty() && evidence_snippets.len() < cap {
-            evidence_sources.push("app:operational_state".to_owned());
-            evidence_snippets.push(req.app_data_evidence.trim().to_owned());
-        }
-        for msg in req.recent_history.iter().rev().take(3) {
-            if evidence_snippets.len() >= cap {
-                break;
-            }
-            if !msg.content.trim().is_empty() {
-                evidence_sources.push(format!("conversation:{}", msg.role.as_str()));
-                evidence_snippets.push(msg.content.clone());
-            }
-        }
+        let fact_pairs: Vec<(String, Option<String>)> =
+            facts.into_iter().map(|f| (f.text, f.source)).collect();
+        let (evidence_snippets, evidence_sources) =
+            build_blind_evidence(cap, fact_pairs, &req.app_data_evidence, &req.recent_history);
 
         let formatted_evidence = if evidence_snippets.is_empty() {
             "(No supporting evidence found in memory, library, or conversation history.)".to_owned()
@@ -339,67 +316,22 @@ impl VerificationPipeline {
         let raw = self
             .complete_step("step4_cross_check", model_id, msgs, true, cancel)
             .await?;
-        let parsed =
-            serde_json::from_str::<CrossCheckPayload>(raw.trim()).unwrap_or(CrossCheckPayload {
-                discrepancies: Vec::new(),
-            });
-
-        Ok(parsed
-            .discrepancies
-            .into_iter()
-            .map(|d| VerificationDiscrepancy {
-                claim: d.claim,
-                expected_from_evidence: d.expected_from_evidence,
-                severity: match d.severity.to_ascii_lowercase().as_str() {
-                    "contradiction" => DiscrepancySeverity::Contradiction,
-                    "minor" => DiscrepancySeverity::Minor,
-                    _ => DiscrepancySeverity::Unsupported,
-                },
-                evidence_refs: d.evidence_refs,
-            })
-            .collect())
+        parse_cross_check_json(&raw).map_err(|details| VerifyError::EngineStep {
+            step: "step4_cross_check",
+            details,
+        })
     }
 
     async fn revise_draft(
         &self,
         model_id: Option<String>,
+        prompt_messages: &[ChatPromptMessage],
         draft: &str,
         qa_items: &[VerificationQa],
         discrepancies: &[VerificationDiscrepancy],
         cancel: &CancellationToken,
     ) -> Result<String, VerifyError> {
-        let disc_text = discrepancies
-            .iter()
-            .map(|d| {
-                format!(
-                    "- [{:?}] Claim: '{}' | Verified Evidence: '{}' (Sources: {})",
-                    d.severity,
-                    d.claim,
-                    d.expected_from_evidence,
-                    d.evidence_refs.join(", ")
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        let answers_text = qa_items
-            .iter()
-            .map(|q| format!("Q: {} -> {}", q.question, q.independent_answer))
-            .collect::<Vec<_>>()
-            .join("\n");
-
-        let msgs = vec![
-            ChatPromptMessage {
-                role: "system".to_owned(),
-                content: "Revise the draft so every claim aligns strictly with verified evidence and discrepancies are corrected or clearly qualified. Emit only the final user-facing answer.".to_owned(),
-            },
-            ChatPromptMessage {
-                role: "user".to_owned(),
-                content: format!(
-                    "Original Draft:\n{draft}\n\nFlagged Discrepancies:\n{disc_text}\n\nVerified Findings:\n{answers_text}"
-                ),
-            },
-        ];
-
+        let msgs = build_revise_messages(prompt_messages, draft, qa_items, discrepancies);
         self.complete_step("step6_revise", model_id, msgs, false, cancel)
             .await
     }
@@ -413,11 +345,16 @@ impl VerificationPipeline {
         cancel: &CancellationToken,
     ) -> Result<String, VerifyError> {
         check_cancel(cancel)?;
-        let _ = json_mode;
+        let token_cap = if matches!(step, "step1_draft" | "step6_revise") {
+            self.config.max_tokens_per_step.max(2048)
+        } else {
+            self.config.max_tokens_per_step.max(512)
+        };
         let req = ChatRequest {
             model: model_id,
             temperature: Some(0.1),
-            max_completion_tokens: Some(self.config.max_tokens_per_step.max(128)),
+            max_completion_tokens: Some(token_cap),
+            response_format: json_mode.then(|| serde_json::json!({ "type": "json_object" })),
             ..ChatRequest::new(messages)
         };
         let fut = self.client.chat_complete(req);
@@ -426,6 +363,12 @@ impl VerificationPipeline {
             _ = cancel.cancelled() => return Err(VerifyError::Cancelled),
             res = fut => res.map_err(|e| VerifyError::EngineStep { step, details: e.to_string() })?,
         };
+        if resp.content.trim().is_empty() {
+            return Err(VerifyError::EngineStep {
+                step,
+                details: "empty visible content (reasoning token budget exhausted)".to_owned(),
+            });
+        }
         Ok(resp.content)
     }
 }

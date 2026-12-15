@@ -9,6 +9,7 @@
 //! 5. Relationships: Invoked conditionally by `crates/app/src/turn_runner.rs`; reports stored via `VerifyRepository`.
 
 pub mod error;
+mod helpers;
 pub mod pipeline;
 
 pub use error::VerifyError;

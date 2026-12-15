@@ -11,9 +11,10 @@
 pub mod client;
 pub mod error;
 pub mod reasoning_parser;
+mod sse;
 pub mod types;
 
-pub use client::DreadnoughtClient;
+pub use client::{DreadnoughtClient, normalize_root_url};
 pub use error::EngineError;
 pub use reasoning_parser::{ParsedSegment, ReasoningStreamParser};
 pub use types::{

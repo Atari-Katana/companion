@@ -12,7 +12,20 @@ use rig_core::tool::{Tool, ToolContext, ToolExecutionError, args_schema};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::calendar::parse_utc_rfc3339;
+use super::calendar::{map_calendar_error, parse_utc_rfc3339};
+
+fn parse_task_status(raw: &str) -> Result<TaskStatus, ToolExecutionError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "todo" => Ok(TaskStatus::Todo),
+        "in_progress" => Ok(TaskStatus::InProgress),
+        "blocked" => Ok(TaskStatus::Blocked),
+        "done" => Ok(TaskStatus::Done),
+        "cancelled" => Ok(TaskStatus::Cancelled),
+        _ => Err(ToolExecutionError::invalid_args(format!(
+            "unsupported status `{raw}`"
+        ))),
+    }
+}
 
 /// Arguments for `task_list`.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -71,16 +84,16 @@ impl Tool for TaskListTool {
         _context: &mut ToolContext,
         args: Self::Args,
     ) -> Result<Self::Output, Self::Error> {
+        let filter = args.status.as_deref().map(parse_task_status).transpose()?;
         let tasks = self
             .calendar
             .list_tasks()
             .await
-            .map_err(ToolExecutionError::from_error)?;
-        let filter = args.status.as_deref().map(str::to_ascii_lowercase);
+            .map_err(map_calendar_error)?;
 
         Ok(tasks
             .into_iter()
-            .filter(|t| filter.as_deref().is_none_or(|f| t.status.as_str() == f))
+            .filter(|t| filter.is_none_or(|f| t.status == f))
             .map(|t| TaskSummaryItem {
                 id: t.id.to_string(),
                 title: t.title,
@@ -146,25 +159,33 @@ impl Tool for TaskCreateTool {
             return Err(ToolExecutionError::invalid_args("title must not be empty"));
         }
         let priority = match args.priority.as_deref() {
-            None | Some("medium") => TaskPriority::Medium,
-            Some("low") => TaskPriority::Low,
-            Some("high") => TaskPriority::High,
-            Some("critical") => TaskPriority::Critical,
-            Some(other) => {
-                return Err(ToolExecutionError::invalid_args(format!(
-                    "unsupported priority `{other}`"
-                )));
-            }
+            None => TaskPriority::Medium,
+            Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
+                "medium" => TaskPriority::Medium,
+                "low" => TaskPriority::Low,
+                "high" => TaskPriority::High,
+                "critical" => TaskPriority::Critical,
+                _ => {
+                    return Err(ToolExecutionError::invalid_args(format!(
+                        "unsupported priority `{raw}`"
+                    )));
+                }
+            },
         };
         let due_at = match args.due_at.as_deref() {
-            Some(raw) if !raw.trim().is_empty() => Some(parse_utc_rfc3339(raw, "due_at")?),
-            _ => None,
+            None => None,
+            Some(raw) if raw.trim().is_empty() => {
+                return Err(ToolExecutionError::invalid_args(
+                    "due_at must not be blank when provided",
+                ));
+            }
+            Some(raw) => Some(parse_utc_rfc3339(raw, "due_at")?),
         };
         let task = self
             .calendar
             .create_task(CreateTaskParams {
                 title: title.to_owned(),
-                description: args.description,
+                description: args.description.trim().to_owned(),
                 priority,
                 due_at,
                 parent_task_id: None,
@@ -172,7 +193,7 @@ impl Tool for TaskCreateTool {
                 linked_event_id: None,
             })
             .await
-            .map_err(ToolExecutionError::from_error)?;
+            .map_err(map_calendar_error)?;
 
         Ok(TaskSummaryItem {
             id: task.id.to_string(),
@@ -241,22 +262,11 @@ impl Tool for TaskSetStatusTool {
             .trim()
             .parse()
             .map_err(|_| ToolExecutionError::invalid_args("invalid task_id UUID"))?;
-        let status = match args.status.trim() {
-            "todo" => TaskStatus::Todo,
-            "in_progress" => TaskStatus::InProgress,
-            "blocked" => TaskStatus::Blocked,
-            "done" => TaskStatus::Done,
-            "cancelled" => TaskStatus::Cancelled,
-            other => {
-                return Err(ToolExecutionError::invalid_args(format!(
-                    "unsupported status `{other}`"
-                )));
-            }
-        };
+        let status = parse_task_status(&args.status)?;
         self.calendar
             .set_task_status(task_id, status, SyncOrigin::Direct)
             .await
-            .map_err(ToolExecutionError::from_error)?;
+            .map_err(map_calendar_error)?;
 
         Ok(TaskSetStatusOutput {
             task_id: task_id.to_string(),

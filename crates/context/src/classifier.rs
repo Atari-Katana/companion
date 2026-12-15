@@ -124,25 +124,6 @@ fn classify_rules(trimmed: &str, lower: &str, word_count: usize) -> Classificati
     if contains_any(
         lower,
         &[
-            "[active attention beacons]",
-            "quiet hours",
-            "focus mode",
-            "upcoming deadline",
-            "engine health",
-            "beacon alert",
-            "system notice:",
-        ],
-    ) {
-        return make_decision(
-            PersistenceCategory::AlwaysInjectedOperational,
-            0.90,
-            "live operational alert or beacon directive",
-        );
-    }
-
-    if contains_any(
-        lower,
-        &[
             "thank you for",
             "remember how we",
             "between us",
@@ -180,6 +161,25 @@ fn classify_rules(trimmed: &str, lower: &str, word_count: usize) -> Classificati
             PersistenceCategory::LongTermSemantic,
             0.88,
             "durable identity, preference, or standing truth marker",
+        );
+    }
+
+    if contains_any(
+        lower,
+        &[
+            "[active attention beacons]",
+            "quiet hours",
+            "focus mode",
+            "upcoming deadline",
+            "engine health",
+            "beacon alert",
+            "system notice:",
+        ],
+    ) {
+        return make_decision(
+            PersistenceCategory::AlwaysInjectedOperational,
+            0.90,
+            "live operational alert or beacon directive",
         );
     }
 
@@ -224,10 +224,10 @@ fn classify_rules(trimmed: &str, lower: &str, word_count: usize) -> Classificati
         );
     }
 
-    // Longer substantive questions or nuanced explanations fall back cleanly,
-    // marking short ambiguous queries as uncertain for optional Tier-2 review.
+    // Unmatched conversational turns (including >=12-word biographical or nuanced prompts)
+    // stay in TemporaryContext by default but are flagged uncertain for optional Tier-2 review.
     let (confidence, rationale) = if word_count >= 12 {
-        (0.72, "substantive current-session conversational turn")
+        (0.58, "unmatched substantive conversational turn")
     } else {
         (0.55, "ambiguous short conversational prompt")
     };

@@ -16,13 +16,13 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
 tempfile = { workspace = true }
-tokio = { workspace = true }
 
 [[bench]]
 name = "vector_bench"

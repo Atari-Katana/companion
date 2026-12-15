@@ -14,7 +14,7 @@ use companion_core::{LibraryFileId, LibraryFileStatus, PersonaId};
 use companion_memory::EngramMemoryService;
 use companion_progress::{OperationKind, ProgressService};
 use companion_storage::LibraryRepository;
-use engram::MemoryTier;
+use engram::FactId;
 use lopdf::Document;
 
 use crate::error::LibraryError;
@@ -27,7 +27,7 @@ const MAX_PDF_DECOMPRESSED_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) async fn run_ingestion(
     root_dir: &Path,
     file_id: LibraryFileId,
-    persona_id: PersonaId,
+    _persona_id: PersonaId,
     allow_declined_override: bool,
     repo: &LibraryRepository,
     memory: &EngramMemoryService,
@@ -45,24 +45,47 @@ pub(crate) async fn run_ingestion(
     let op = progress.start(
         format!("Ingesting {}", rec.rel_path),
         OperationKind::LibraryIngestion,
-        false,
+        true,
     );
 
+    let prior_ids = match memory.list_library_chunk_ids(&rec.rel_path).await {
+        Ok(ids) => ids,
+        Err(err) => {
+            let lib_err = LibraryError::Memory(err);
+            let msg = lib_err.to_string();
+            let _ = repo.mark_failed(file_id, &msg, Utc::now()).await;
+            op.fail(msg);
+            return Err(lib_err);
+        }
+    };
+
     let abs_path = root_dir.join(&rec.rel_path);
-    let outcome = perform_ingest(
-        &abs_path,
-        &rec.rel_path,
-        &rec.extension,
-        persona_id,
-        memory,
-        &op,
-    )
-    .await;
+    let outcome = perform_ingest(&abs_path, &rec.rel_path, &rec.extension, memory, &op).await;
 
     match outcome {
-        Ok((hash, chunk_count)) => {
-            repo.mark_ingested(file_id, &hash, chunk_count, Utc::now())
-                .await?;
+        Ok((hash, chunk_count, inserted_ids)) => {
+            if let Err(err) = repo
+                .mark_ingested_with_override(
+                    file_id,
+                    &hash,
+                    chunk_count as usize,
+                    allow_declined_override,
+                    Utc::now(),
+                )
+                .await
+            {
+                let _ = memory.rollback_fact_ids(&inserted_ids).await;
+                let lib_err = LibraryError::Storage(err);
+                let msg = lib_err.to_string();
+                let _ = repo.mark_failed(file_id, &msg, Utc::now()).await;
+                op.fail(msg);
+                return Err(lib_err);
+            }
+            if !prior_ids.is_empty()
+                && let Err(err) = memory.rollback_fact_ids(&prior_ids).await
+            {
+                tracing::warn!(rel_path = %rec.rel_path, error = %err, "Failed removing prior library chunks");
+            }
             op.complete();
             Ok(chunk_count)
         }
@@ -79,10 +102,9 @@ async fn perform_ingest(
     abs_path: &Path,
     rel_path: &str,
     ext: &str,
-    persona_id: PersonaId,
     memory: &EngramMemoryService,
     op: &companion_progress::OperationHandle,
-) -> Result<(String, u32), LibraryError> {
+) -> Result<(String, u32, Vec<FactId>), LibraryError> {
     let meta = fs::metadata(abs_path).map_err(|source| LibraryError::Io {
         path: abs_path.to_path_buf(),
         source,
@@ -118,27 +140,27 @@ async fn perform_ingest(
 
     let total = chunks.len() as u64;
     let cancel_token = op.cancellation_token();
+    let mut inserted_ids = Vec::with_capacity(chunks.len());
     for (idx, chunk) in chunks.iter().enumerate() {
         if cancel_token.is_cancelled() {
+            let _ = memory.rollback_fact_ids(&inserted_ids).await;
             return Err(LibraryError::Validation(
                 "library ingestion cancelled by user".to_owned(),
             ));
         }
         let provenance = format!("library:{rel_path}#chunk:{idx}");
-        memory
-            .store_fact(
-                persona_id,
-                chunk,
-                MemoryTier::Knowledge,
-                Some("library"),
-                Some(&provenance),
-            )
-            .await?;
+        match memory.store_library_chunk(chunk, &provenance).await {
+            Ok(id) => inserted_ids.push(id),
+            Err(err) => {
+                let _ = memory.rollback_fact_ids(&inserted_ids).await;
+                return Err(err.into());
+            }
+        }
         op.set_progress((idx as u64) + 1, total);
     }
 
     let count = u32::try_from(chunks.len()).unwrap_or(u32::MAX);
-    Ok((hash, count))
+    Ok((hash, count, inserted_ids))
 }
 
 fn extract_text_from_file(path: &Path, ext: &str, rel_path: &str) -> Result<String, LibraryError> {
@@ -161,24 +183,43 @@ fn extract_text_from_file(path: &Path, ext: &str, rel_path: &str) -> Result<Stri
                 path: path.to_path_buf(),
                 details: e.to_string(),
             })?;
-            let pages: Vec<u32> = doc.get_pages().keys().copied().collect();
+            let mut pages: Vec<u32> = doc.get_pages().keys().copied().collect();
             if pages.is_empty() {
                 return Err(LibraryError::PdfExtraction {
                     path: path.to_path_buf(),
                     details: "PDF contains zero pages".to_owned(),
                 });
             }
+            pages.sort_unstable();
             let mut combined = String::new();
+            let mut cumulative_bytes = 0_usize;
             for page in pages {
-                let text = doc
-                    .extract_text_with_limit(&[page], MAX_PDF_DECOMPRESSED_BYTES)
-                    .map_err(|e| LibraryError::PdfExtraction {
-                        path: path.to_path_buf(),
-                        details: format!("page {page}: {e}"),
-                    })?;
-                if !text.trim().is_empty() {
-                    combined.push_str(&format!("[Page {page}]\n{}\n\n", text.trim()));
+                let remaining = MAX_PDF_DECOMPRESSED_BYTES.saturating_sub(cumulative_bytes);
+                if remaining == 0 {
+                    tracing::warn!(
+                        %rel_path,
+                        limit = MAX_PDF_DECOMPRESSED_BYTES,
+                        "Reached cumulative PDF decompression cap; stopping extraction"
+                    );
+                    break;
                 }
+                match doc.extract_text_with_limit(&[page], remaining) {
+                    Ok(text) => {
+                        cumulative_bytes = cumulative_bytes.saturating_add(text.len());
+                        if !text.trim().is_empty() {
+                            combined.push_str(&format!("[Page {page}]\n{}\n\n", text.trim()));
+                        }
+                    }
+                    Err(e) => {
+                        tracing::warn!(%rel_path, page, error = %e, "Skipping unreadable PDF page");
+                    }
+                }
+            }
+            if combined.trim().is_empty() {
+                return Err(LibraryError::PdfExtraction {
+                    path: path.to_path_buf(),
+                    details: "no extractable text across PDF pages".to_owned(),
+                });
             }
             Ok(combined)
         }

@@ -12,6 +12,20 @@ use rig_core::tool::{Tool, ToolContext, ToolExecutionError, args_schema};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+fn map_library_error(err: LibraryError) -> ToolExecutionError {
+    match err {
+        LibraryError::NotFound(_) => ToolExecutionError::not_found(err.to_string()),
+        LibraryError::UnsupportedType(_) | LibraryError::Validation(_) => {
+            ToolExecutionError::invalid_args(err.to_string())
+        }
+        LibraryError::DeclinedBlocked(_) => ToolExecutionError::refused(err.to_string()),
+        LibraryError::Io { .. }
+        | LibraryError::Storage(_)
+        | LibraryError::Memory(_)
+        | LibraryError::PdfExtraction { .. } => ToolExecutionError::other(err.to_string()),
+    }
+}
+
 /// Arguments for `library_list`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct LibraryListArgs {
@@ -69,22 +83,24 @@ impl Tool for LibraryListTool {
     ) -> Result<Self::Output, Self::Error> {
         let filter = match args.status.as_deref() {
             None => None,
-            Some("new") => Some(LibraryFileStatus::New),
-            Some("deferred") => Some(LibraryFileStatus::Deferred),
-            Some("declined") => Some(LibraryFileStatus::Declined),
-            Some("ingested") => Some(LibraryFileStatus::Ingested),
-            Some("failed") => Some(LibraryFileStatus::Failed),
-            Some(other) => {
-                return Err(ToolExecutionError::invalid_args(format!(
-                    "invalid status filter `{other}`"
-                )));
-            }
+            Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
+                "new" => Some(LibraryFileStatus::New),
+                "deferred" => Some(LibraryFileStatus::Deferred),
+                "declined" => Some(LibraryFileStatus::Declined),
+                "ingested" => Some(LibraryFileStatus::Ingested),
+                "failed" => Some(LibraryFileStatus::Failed),
+                _ => {
+                    return Err(ToolExecutionError::invalid_args(format!(
+                        "invalid status filter `{raw}`"
+                    )));
+                }
+            },
         };
         let files = self
             .library
             .list_files(filter)
             .await
-            .map_err(ToolExecutionError::from_error)?;
+            .map_err(map_library_error)?;
 
         Ok(files
             .into_iter()
@@ -167,7 +183,7 @@ impl Tool for LibrarySearchTool {
             .library
             .search_library(self.persona_id, q, args.limit.clamp(1, 15))
             .await
-            .map_err(ToolExecutionError::from_error)?;
+            .map_err(map_library_error)?;
         Ok(hits
             .into_iter()
             .map(|h| LibrarySearchOutputItem {
@@ -242,7 +258,7 @@ impl Tool for LibraryStatusTool {
             .library
             .file_status(rel)
             .await
-            .map_err(ToolExecutionError::from_error)?;
+            .map_err(map_library_error)?;
         Ok(match rec {
             Some(r) => LibraryStatusOutput {
                 found: true,
@@ -324,7 +340,7 @@ impl Tool for LibraryIngestDeferredTool {
             .library
             .file_status(rel)
             .await
-            .map_err(ToolExecutionError::from_error)?
+            .map_err(map_library_error)?
             .ok_or_else(|| {
                 ToolExecutionError::not_found(format!("library file `{rel}` not tracked"))
             })?;
@@ -348,7 +364,7 @@ impl Tool for LibraryIngestDeferredTool {
             Err(LibraryError::DeclinedBlocked(_)) => Err(ToolExecutionError::refused(format!(
                 "file `{rel}` is permanently declined"
             ))),
-            Err(err) => Err(ToolExecutionError::from_error(err)),
+            Err(err) => Err(map_library_error(err)),
         }
     }
 }

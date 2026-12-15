@@ -1,8 +1,13 @@
 //! Integration tests verifying SQLite WAL mode, migrations, restart recovery, and cascades.
 
 use chrono::Utc;
-use companion_core::{MessageId, MessageRecord, MessageRole, MessageStatus, VoiceMetadata};
-use companion_storage::{ChatRepository, Database, PersonaRepository, StorageError};
+use companion_core::{
+    LibraryFileId, LibraryFileRecord, LibraryFileStatus, MessageId, MessageRecord, MessageRole,
+    MessageStatus, VoiceMetadata,
+};
+use companion_storage::{
+    ChatRepository, Database, LibraryRepository, PersonaRepository, StorageError,
+};
 
 #[tokio::test]
 async fn wal_mode_restart_recovery_and_redundant_write_avoidance() {
@@ -221,4 +226,50 @@ async fn persona_crud_safeguarded_delete_and_emotion_snapshot_persistence() {
     assert_eq!(p_repo2.list_personas().await.expect("list").len(), 1);
     assert!(p_repo2.delete_persona(p1_id).await.is_err());
     db2.close().await;
+}
+
+#[tokio::test]
+async fn library_mark_ingested_refuses_declined_and_delete_by_rel_path_works() {
+    let db = Database::open_in_memory().await.expect("open db");
+    let lib_repo = LibraryRepository::new(db.clone());
+    let now = Utc::now();
+    let rec = LibraryFileRecord {
+        id: LibraryFileId::new(),
+        rel_path: "declined_doc.md".to_owned(),
+        size_bytes: 42,
+        mtime_ns: 1234,
+        content_hash: Some("abc".to_owned()),
+        extension: "md".to_owned(),
+        status: LibraryFileStatus::New,
+        deferred_until: None,
+        declined_at: None,
+        chunk_count: 0,
+        last_error: None,
+        updated_at: now,
+    };
+    let cid = lib_repo.upsert_file_canonical(&rec).await.expect("upsert");
+    lib_repo.mark_declined(cid, now).await.expect("decline");
+
+    let err = lib_repo
+        .mark_ingested(cid, "def", 3, now)
+        .await
+        .expect_err("mark_ingested must refuse Declined");
+    assert!(err.to_string().contains("declined"));
+
+    let row = lib_repo.get_by_id(cid).await.expect("get").expect("exists");
+    assert_eq!(row.status, LibraryFileStatus::Declined);
+
+    assert!(
+        lib_repo
+            .delete_by_rel_path("declined_doc.md")
+            .await
+            .expect("delete")
+    );
+    assert!(
+        lib_repo
+            .get_by_id(cid)
+            .await
+            .expect("get after delete")
+            .is_none()
+    );
 }

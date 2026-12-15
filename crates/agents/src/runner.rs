@@ -7,11 +7,14 @@
 //! 5. Relationships: Invoked by `crates/app/src/agent_runner.rs` and Phase 5 integration tests.
 
 use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
-use companion_core::{MessageId, MessageRecord, MessageRole, PersonaId, ToolExecutionRecord};
+use companion_core::{
+    Beacon, MessageId, MessageRecord, MessageRole, MessageStatus, PersonaId, ToolExecutionRecord,
+};
 use companion_engine::DreadnoughtClient;
 use companion_library::LibraryService;
 use companion_memory::EngramMemoryService;
@@ -123,6 +126,8 @@ pub struct AgentRunResult {
     pub model_id: String,
     /// Chronological list of executed or denied tool records.
     pub tool_executions: Vec<ToolExecutionRecord>,
+    /// Toast-eligible Attention Beacons emitted via `beacons_create` during this run.
+    pub toast_beacons: Vec<Beacon>,
 }
 
 /// Converts persisted [`MessageRecord`] history into chronological Rig messages.
@@ -130,7 +135,7 @@ pub struct AgentRunResult {
 pub fn to_rig_history(messages: &[MessageRecord]) -> Vec<RigMessage> {
     messages
         .iter()
-        .filter(|m| !m.content.trim().is_empty())
+        .filter(|m| m.status == MessageStatus::Completed && !m.content.trim().is_empty())
         .filter_map(|m| match m.role {
             MessageRole::System => Some(RigMessage::system(m.content.clone())),
             MessageRole::User => Some(RigMessage::user(m.content.clone())),
@@ -179,6 +184,8 @@ impl AgentExecutionService {
             services.updates_tx.clone(),
         );
 
+        let toast_sink: Arc<Mutex<Vec<Beacon>>> = Arc::new(Mutex::new(Vec::new()));
+
         let agent = AgentBuilder::new(model)
             .name(&def.name)
             .preamble(&def.preamble)
@@ -211,12 +218,22 @@ impl AgentExecutionService {
                 services.persona_id,
                 services.beacons.clone(),
             ))
-            .tool(BeaconsAcknowledgeTool::new(services.beacons.clone()))
-            .tool(BeaconsSnoozeTool::new(services.beacons.clone()))
-            .tool(BeaconsResolveTool::new(services.beacons.clone()))
-            .tool(BeaconsCreateTool::new(
+            .tool(BeaconsAcknowledgeTool::with_persona(
                 services.persona_id,
                 services.beacons.clone(),
+            ))
+            .tool(BeaconsSnoozeTool::with_persona(
+                services.persona_id,
+                services.beacons.clone(),
+            ))
+            .tool(BeaconsResolveTool::with_persona(
+                services.persona_id,
+                services.beacons.clone(),
+            ))
+            .tool(BeaconsCreateTool::with_toast_sink(
+                services.persona_id,
+                services.beacons.clone(),
+                Arc::clone(&toast_sink),
             ))
             .add_hook(hook.clone())
             .build();
@@ -234,20 +251,35 @@ impl AgentExecutionService {
         let deadline = Duration::from_secs(def.max_duration_secs);
         let run_result = tokio::select! {
             biased;
-            _ = cancel.cancelled() => return Err(AgentError::Cancelled),
+            _ = cancel.cancelled() => {
+                hook.finalize_in_flight("cancelled by user").await;
+                return Err(AgentError::Cancelled);
+            }
             timed = tokio::time::timeout(deadline, runner.run()) => {
                 match timed {
                     Ok(Ok(resp)) => resp,
-                    Ok(Err(err)) => return Err(AgentError::Prompt(Box::new(err))),
-                    Err(_) => return Err(AgentError::TimedOut(def.max_duration_secs)),
+                    Ok(Err(err)) => {
+                        hook.finalize_in_flight(&err.to_string()).await;
+                        return Err(AgentError::Prompt(Box::new(err)));
+                    }
+                    Err(_) => {
+                        hook.finalize_in_flight(&format!("agent run timed out after {}s", def.max_duration_secs)).await;
+                        return Err(AgentError::TimedOut(def.max_duration_secs));
+                    }
                 }
             }
         };
+
+        let toast_beacons = toast_sink
+            .lock()
+            .map(|mut g| std::mem::take(&mut *g))
+            .unwrap_or_default();
 
         Ok(AgentRunResult {
             final_text: run_result.output().to_owned(),
             model_id,
             tool_executions: hook.snapshot_records(),
+            toast_beacons,
         })
     }
 }

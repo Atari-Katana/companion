@@ -28,6 +28,7 @@ enum ParserMode {
 #[derive(Debug, Clone)]
 pub struct ReasoningStreamParser {
     mode: ParserMode,
+    seen_tag_transition: bool,
     pending: String,
 }
 
@@ -43,6 +44,17 @@ impl ReasoningStreamParser {
     pub fn new() -> Self {
         Self {
             mode: ParserMode::Content,
+            seen_tag_transition: false,
+            pending: String::new(),
+        }
+    }
+
+    /// Creates a new parser starting in thinking mode (for templates prefilling `<think>`).
+    #[must_use]
+    pub fn new_thinking() -> Self {
+        Self {
+            mode: ParserMode::Thinking,
+            seen_tag_transition: true,
             pending: String::new(),
         }
     }
@@ -66,32 +78,74 @@ impl ReasoningStreamParser {
         let mut out = Vec::new();
 
         loop {
-            let tag = match self.mode {
-                ParserMode::Content => OPEN_TAG,
-                ParserMode::Thinking => CLOSE_TAG,
-            };
-
-            if let Some(pos) = self.pending.find(tag) {
-                if pos > 0 {
-                    let prefix = self.pending[..pos].to_owned();
-                    push_segment(&mut out, self.mode, prefix);
+            match self.mode {
+                ParserMode::Content => {
+                    let open_pos = self.pending.find(OPEN_TAG);
+                    let close_pos = if !self.seen_tag_transition {
+                        self.pending.find(CLOSE_TAG)
+                    } else {
+                        None
+                    };
+                    match (open_pos, close_pos) {
+                        (Some(o), Some(c)) if c < o => {
+                            let prefix = self.pending[..c].to_owned();
+                            push_segment(&mut out, ParserMode::Thinking, prefix);
+                            self.pending.drain(..c + CLOSE_TAG.len());
+                            self.seen_tag_transition = true;
+                            continue;
+                        }
+                        (None, Some(c)) => {
+                            let prefix = self.pending[..c].to_owned();
+                            push_segment(&mut out, ParserMode::Thinking, prefix);
+                            self.pending.drain(..c + CLOSE_TAG.len());
+                            self.seen_tag_transition = true;
+                            continue;
+                        }
+                        (Some(o), _) => {
+                            let prefix = self.pending[..o].to_owned();
+                            push_segment(&mut out, ParserMode::Content, prefix);
+                            self.pending.drain(..o + OPEN_TAG.len());
+                            self.mode = ParserMode::Thinking;
+                            self.seen_tag_transition = true;
+                            continue;
+                        }
+                        (None, None) => {
+                            let hold_open = trailing_tag_prefix_len(&self.pending, OPEN_TAG);
+                            let hold_close = if !self.seen_tag_transition {
+                                trailing_tag_prefix_len(&self.pending, CLOSE_TAG)
+                            } else {
+                                0
+                            };
+                            let hold = hold_open.max(hold_close);
+                            let emit_len = self.pending.len().saturating_sub(hold);
+                            if emit_len > 0 {
+                                let emit = self.pending[..emit_len].to_owned();
+                                self.pending.drain(..emit_len);
+                                push_segment(&mut out, ParserMode::Content, emit);
+                            }
+                            break;
+                        }
+                    }
                 }
-                self.pending.drain(..pos + tag.len());
-                self.mode = match self.mode {
-                    ParserMode::Content => ParserMode::Thinking,
-                    ParserMode::Thinking => ParserMode::Content,
-                };
-                continue;
+                ParserMode::Thinking => {
+                    if let Some(pos) = self.pending.find(CLOSE_TAG) {
+                        let prefix = self.pending[..pos].to_owned();
+                        push_segment(&mut out, ParserMode::Thinking, prefix);
+                        self.pending.drain(..pos + CLOSE_TAG.len());
+                        self.mode = ParserMode::Content;
+                        self.seen_tag_transition = true;
+                        continue;
+                    }
+                    let hold = trailing_tag_prefix_len(&self.pending, CLOSE_TAG);
+                    let emit_len = self.pending.len().saturating_sub(hold);
+                    if emit_len > 0 {
+                        let emit = self.pending[..emit_len].to_owned();
+                        self.pending.drain(..emit_len);
+                        push_segment(&mut out, ParserMode::Thinking, emit);
+                    }
+                    break;
+                }
             }
-
-            let hold = trailing_tag_prefix_len(&self.pending, tag);
-            let emit_len = self.pending.len().saturating_sub(hold);
-            if emit_len > 0 {
-                let emit = self.pending[..emit_len].to_owned();
-                self.pending.drain(..emit_len);
-                push_segment(&mut out, self.mode, emit);
-            }
-            break;
         }
         out
     }

@@ -125,7 +125,8 @@ pub(crate) async fn run_agent_turn(args: AgentTurnArgs) {
             if !res.tool_executions.is_empty() {
                 emit_calendar_state(&args.calendar, &args.event_tx).await;
                 emit_library_files(&args.library, &args.event_tx).await;
-                emit_beacons_for_persona(&args.beacons, args.persona_id, &args.event_tx, None)
+                let toast = res.toast_beacons.into_iter().next();
+                emit_beacons_for_persona(&args.beacons, args.persona_id, &args.event_tx, toast)
                     .await;
                 if let Ok(facts) = args.memory.list_persona_facts(args.persona_id).await {
                     let _ = args
@@ -138,34 +139,16 @@ pub(crate) async fn run_agent_turn(args: AgentTurnArgs) {
                 }
             }
 
-            let mem = args.memory.clone();
-            let cli = args.client.clone();
-            let tx = args.event_tx.clone();
-            let pid = args.persona_id;
-            let u_txt = args.user_text;
-            let a_txt = res.final_text;
-            let m_id = args.model_pref;
-            let initial = args.initial_class;
-            tokio::spawn(async move {
-                let final_class =
-                    disambiguate_with_dreadnought(&cli, m_id.clone(), &u_txt, initial).await;
-                if !final_class.category.should_extract_to_engram() {
-                    return;
-                }
-                if mem
-                    .extract_turn_facts(pid, &u_txt, &a_txt, &cli, m_id)
-                    .await
-                    .is_ok()
-                    && let Ok(facts) = mem.list_persona_facts(pid).await
-                {
-                    let _ = tx
-                        .send(UiEvent::MemoryFactsUpdated {
-                            persona_id: pid,
-                            fact_count: facts.len(),
-                        })
-                        .await;
-                }
-            });
+            spawn_engram_extraction(
+                args.memory,
+                args.client,
+                args.event_tx,
+                args.persona_id,
+                args.user_text,
+                res.final_text,
+                args.model_pref,
+                args.initial_class,
+            );
         }
         Err(AgentError::Cancelled) => {
             let _ = args
@@ -210,4 +193,40 @@ pub(crate) async fn run_agent_turn(args: AgentTurnArgs) {
     }
 
     cleanup_stream(&args.active_streams, args.conversation_id, args.message_id);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn spawn_engram_extraction(
+    mem: EngramMemoryService,
+    cli: DreadnoughtClient,
+    tx: mpsc::Sender<UiEvent>,
+    pid: PersonaId,
+    u_txt: String,
+    a_txt: String,
+    m_id: Option<String>,
+    initial: ClassificationDecision,
+) {
+    tokio::spawn(async move {
+        let final_class = disambiguate_with_dreadnought(&cli, m_id.clone(), &u_txt, initial).await;
+        if !final_class.category.should_extract_to_engram() {
+            tracing::debug!(
+                category = ?final_class.category,
+                "Skipping Engram extraction for non-persistent category"
+            );
+            return;
+        }
+        if let Err(err) = mem
+            .extract_turn_facts(pid, &u_txt, &a_txt, &cli, m_id)
+            .await
+        {
+            tracing::debug!(%err, %pid, "Post-turn Engram extraction skipped");
+        } else if let Ok(facts) = mem.list_persona_facts(pid).await {
+            let _ = tx
+                .send(UiEvent::MemoryFactsUpdated {
+                    persona_id: pid,
+                    fact_count: facts.len(),
+                })
+                .await;
+        }
+    });
 }

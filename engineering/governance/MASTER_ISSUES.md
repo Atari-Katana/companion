@@ -1,16 +1,16 @@
 # Master Issue Register
 
-**Baseline Commit:** `8b60b5a` (`main`) | **Last Updated:** 2026-12-15T02:39:30Z
+**Baseline Commit:** `8b60b5a` (`main`) | **Last Updated:** 2026-12-15T03:27:00Z
 
 ## Live Issue Dashboard
 | Status | Count |
 |---|---:|
 | Discovered | 31 |
 | Active / In Progress | 0 |
-| Pending Proposal / Review | 22 |
+| Pending Proposal / Review | 12 |
 | Implementing | 0 |
 | Verifying | 0 |
-| Resolved | 9 |
+| Resolved | 19 |
 | Blocked / Deferred / Rejected | 0 |
 
 ## Issue Index (Authoritative Schema: `engineering/governance/issues.json`)
@@ -26,16 +26,16 @@
 | ISS-007 | W1 | HIGH | CONFIRMED | `heartbeat` | `Instant` phase drift skips ~50% of 1s ticks; `tick_seq` rewind; unawaited shutdown | resolved |
 | ISS-008 | W1 | HIGH | CONFIRMED | `progress` | `cancel()` ignores `cancellable`, emits false failure; window flash; 20Hz UI noise | resolved |
 | ISS-009 | W1 | MED | CONFIRMED | `storage` | `VerifyRepository::get_report` fails on `{}`; `LibraryRepository` decline/upsert bugs | resolved |
-| ISS-010 | W2 | CRIT | CONFIRMED | `engine`/`app` | SSE split UTF-8 corruption, silent truncation, no header timeout, prefilled `</think>` leak | pending |
-| ISS-011 | W2 | CRIT | CONFIRMED | `agents` | `/v1/v1` 404 on `/v1` `base_url`; fake Bearer auth; cancel/timeout transport gaps | pending |
-| ISS-012 | W2 | CRIT | CONFIRMED | `verify`/`app` | CoV discards `json_mode`, rubber-stamps non-JSON as Confirmed, starves evidence | pending |
-| ISS-013 | W2 | HIGH | CONFIRMED | `agents`/`app` | Redacted tool errors; beacon tool scope leak; stuck `Running` cards; error history bleed | pending |
-| ISS-014 | W2 | HIGH | CONFIRMED | `memory` | `list_persona_facts` caps at 50; 5-min consolidation duplicates Knowledge facts endlessly | pending |
-| ISS-015 | W2 | MED | CONFIRMED | `memory` | `ScopedSqliteVectorStore` cache race; `format_recalled_context` break; non-ASCII embedder | pending |
-| ISS-016 | W2 | HIGH | CONFIRMED | `context` | `PersistenceClassifier` inverted >=12-word confidence & operational precedence drops facts | pending |
-| ISS-017 | W2 | HIGH | CONFIRMED | `context` | `ContextAssembler` exceeds token budget; injects Error/Cancelled turns; fragile JSON tier | pending |
-| ISS-018 | W2 | CRIT | CONFIRMED | `library`/`app` | Unchanged `New`/`Failed` files re-hashed every 10s; deleted/symlink scan bugs | pending |
-| ISS-019 | W2 | HIGH | CONFIRMED | `library`/`memory`/`app` | Global library vs single-persona Engram conflict; `ingest_file` races & chunk leaks | pending |
+| ISS-010 | W2 | CRIT | CONFIRMED | `engine`/`app` | SSE split UTF-8 corruption, silent truncation, no header timeout, prefilled `</think>` leak | resolved |
+| ISS-011 | W2 | CRIT | CONFIRMED | `agents` | `/v1/v1` 404 on `/v1` `base_url`; fake Bearer auth; cancel/timeout transport gaps | resolved |
+| ISS-012 | W2 | CRIT | CONFIRMED | `verify`/`app` | CoV discards `json_mode`, rubber-stamps non-JSON as Confirmed, starves evidence | resolved |
+| ISS-013 | W2 | HIGH | CONFIRMED | `agents`/`app` | Redacted tool errors; beacon tool scope leak; stuck `Running` cards; error history bleed | resolved |
+| ISS-014 | W2 | HIGH | CONFIRMED | `memory` | `list_persona_facts` caps at 50; 5-min consolidation duplicates Knowledge facts endlessly | resolved |
+| ISS-015 | W2 | MED | CONFIRMED | `memory` | `ScopedSqliteVectorStore` cache race; `format_recalled_context` break; non-ASCII embedder | resolved |
+| ISS-016 | W2 | HIGH | CONFIRMED | `context` | `PersistenceClassifier` inverted >=12-word confidence & operational precedence drops facts | resolved |
+| ISS-017 | W2 | HIGH | CONFIRMED | `context` | `ContextAssembler` exceeds token budget; injects Error/Cancelled turns; fragile JSON tier | resolved |
+| ISS-018 | W2 | CRIT | CONFIRMED | `library`/`app` | Unchanged `New`/`Failed` files re-hashed every 10s; deleted/symlink scan bugs | resolved |
+| ISS-019 | W2 | HIGH | CONFIRMED | `library`/`memory`/`app` | Global library vs single-persona Engram conflict; `ingest_file` races & chunk leaks | resolved |
 | ISS-020 | W3 | HIGH | CONFIRMED | `calendar`/`storage` | `rrule` subsecond truncation drops 1st occurrence; active recurring window miss; clock skew | pending |
 | ISS-021 | W3 | CRIT | CONFIRMED | `beacons`/`core`/`storage` | Non-toasting beacons invisible in UI; cross-persona dedup/cooldown & dismiss-respawn loop | pending |
 | ISS-022 | W3 | HIGH | CONFIRMED | `beacons`/`storage` | Recurring beacons silent; completed/healthy beacons stay open; expired snooze toast; `kind_json` lost | pending |

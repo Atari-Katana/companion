@@ -194,7 +194,7 @@ impl LibraryRepository {
         Ok(())
     }
 
-    /// Updates ingestion completion metadata and hash transactionally.
+    /// Updates ingestion completion metadata and hash transactionally, refusing declined files.
     pub async fn mark_ingested(
         &self,
         id: LibraryFileId,
@@ -202,24 +202,53 @@ impl LibraryRepository {
         chunk_count: u32,
         now: DateTime<Utc>,
     ) -> Result<(), StorageError> {
-        let res = sqlx::query(
+        self.mark_ingested_with_override(id, content_hash, chunk_count as usize, false, now)
+            .await
+    }
+
+    /// Updates ingestion completion metadata and hash, optionally overriding `Declined` status.
+    pub async fn mark_ingested_with_override(
+        &self,
+        id: LibraryFileId,
+        content_hash: &str,
+        chunk_count: usize,
+        allow_declined_override: bool,
+        now: DateTime<Utc>,
+    ) -> Result<(), StorageError> {
+        let sql = if allow_declined_override {
             "UPDATE library_files
              SET status = 'ingested', content_hash = ?2, chunk_count = ?3,
                  deferred_until = NULL, declined_at = NULL, last_error = NULL, updated_at = ?4
-             WHERE id = ?1",
-        )
-        .bind(id.to_string())
-        .bind(content_hash)
-        .bind(i64::from(chunk_count))
-        .bind(now.to_rfc3339())
-        .execute(self.db.pool())
-        .await?;
+             WHERE id = ?1"
+        } else {
+            "UPDATE library_files
+             SET status = 'ingested', content_hash = ?2, chunk_count = ?3,
+                 deferred_until = NULL, declined_at = NULL, last_error = NULL, updated_at = ?4
+             WHERE id = ?1 AND status != 'declined'"
+        };
+        let count_i64 = i64::try_from(chunk_count).unwrap_or(i64::MAX);
+        let res = sqlx::query(sql)
+            .bind(id.to_string())
+            .bind(content_hash)
+            .bind(count_i64)
+            .bind(now.to_rfc3339())
+            .execute(self.db.pool())
+            .await?;
         if res.rows_affected() == 0 {
             return Err(StorageError::InvalidOperation(format!(
-                "library file {id} not found"
+                "library file {id} not found or permanently declined"
             )));
         }
         Ok(())
+    }
+
+    /// Deletes a tracked library file row by `rel_path` when removed from disk.
+    pub async fn delete_by_rel_path(&self, rel_path: &str) -> Result<bool, StorageError> {
+        let res = sqlx::query("DELETE FROM library_files WHERE rel_path = ?1")
+            .bind(rel_path)
+            .execute(self.db.pool())
+            .await?;
+        Ok(res.rows_affected() > 0)
     }
 
     /// Records an exact ingestion error string on `id`, refusing declined files.

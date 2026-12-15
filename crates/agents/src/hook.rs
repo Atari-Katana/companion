@@ -34,7 +34,7 @@ pub fn sanitize_args_json(raw: &str) -> String {
             redact_value(&mut val);
             val.to_string()
         }
-        Err(_) => trimmed.to_owned(),
+        Err(_) => return "[REDACTED: malformed JSON args]".to_owned(),
     };
     truncate_chars(&sanitized, MAX_ARGS_CHARS)
 }
@@ -126,6 +126,38 @@ impl TelemetryPermissionHook {
             .lock()
             .map(|g| g.recorded.clone())
             .unwrap_or_default()
+    }
+
+    /// Finalizes any in-flight tool execution records on cancellation, timeout, or prompt error.
+    pub async fn finalize_in_flight(&self, reason: &str) {
+        let pending = {
+            let Ok(mut guard) = self.state.lock() else {
+                return;
+            };
+            let drained: Vec<_> = guard.in_flight.drain().map(|(_, v)| v).collect();
+            let err_msg = truncate_chars(reason, MAX_RESULT_CHARS);
+            let mut finalized = Vec::with_capacity(drained.len());
+            for active in drained {
+                let mut rec = active.record;
+                rec.duration_ms = Some(
+                    i64::try_from(active.started_at.elapsed().as_millis()).unwrap_or(i64::MAX),
+                );
+                rec.status = ToolExecutionStatus::Failed;
+                rec.error_text = Some(err_msg.clone());
+                guard.recorded.push(rec.clone());
+                finalized.push(rec);
+            }
+            finalized
+        };
+
+        for rec in pending {
+            if let Some(ref tx) = self.updates_tx {
+                let _ = tx.try_send(rec.clone());
+            }
+            if let Err(err) = self.tool_repo.upsert_execution(&rec).await {
+                tracing::warn!(tool = %rec.tool_name, error = %err, "failed to finalize in-flight tool record");
+            }
+        }
     }
 
     async fn emit_and_persist(&self, rec: ToolExecutionRecord) {

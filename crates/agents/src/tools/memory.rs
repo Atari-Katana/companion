@@ -7,11 +7,15 @@
 //! 5. Relationships: Registered by `crates/agents/src/runner.rs`.
 
 use companion_core::PersonaId;
-use companion_memory::EngramMemoryService;
+use companion_memory::{EngramMemoryService, MemoryServiceError};
 use engram::MemoryTier;
 use rig_core::tool::{Tool, ToolContext, ToolExecutionError, args_schema};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+fn map_memory_error(err: MemoryServiceError) -> ToolExecutionError {
+    ToolExecutionError::other(err.to_string())
+}
 
 /// Arguments for `memory_recall`.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -84,7 +88,7 @@ impl Tool for MemoryRecallTool {
             .memory
             .recall_for_turn(self.persona_id, trimmed, limit)
             .await
-            .map_err(ToolExecutionError::from_error)?;
+            .map_err(map_memory_error)?;
 
         Ok(facts
             .into_iter()
@@ -165,26 +169,34 @@ impl Tool for MemoryStoreTool {
             return Err(ToolExecutionError::invalid_args("text must not be empty"));
         }
         let tier = match args.tier.as_deref() {
-            None | Some("knowledge") => MemoryTier::Knowledge,
-            Some("working") => MemoryTier::Working,
-            Some("conversation") => MemoryTier::Conversation,
-            Some(other) => {
-                return Err(ToolExecutionError::invalid_args(format!(
-                    "unsupported tier `{other}`; expected working, conversation, or knowledge"
-                )));
-            }
+            None => MemoryTier::Knowledge,
+            Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
+                "knowledge" => MemoryTier::Knowledge,
+                "working" => MemoryTier::Working,
+                "conversation" => MemoryTier::Conversation,
+                _ => {
+                    return Err(ToolExecutionError::invalid_args(format!(
+                        "unsupported tier `{raw}`; expected working, conversation, or knowledge"
+                    )));
+                }
+            },
         };
+        let category = args
+            .category
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
         let id = self
             .memory
             .store_fact(
                 self.persona_id,
                 text,
                 tier.clone(),
-                args.category.as_deref(),
+                category,
                 Some("agent_tool:memory_store"),
             )
             .await
-            .map_err(ToolExecutionError::from_error)?;
+            .map_err(map_memory_error)?;
 
         Ok(StoredFactOutput {
             fact_id: id.to_string(),

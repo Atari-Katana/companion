@@ -1,6 +1,6 @@
 {
   "baseline_commit": "8b60b5a",
-  "updated_at": "2026-12-15T02:39:30Z",
+  "updated_at": "2026-12-15T03:27:00Z",
   "issues": [
     {
       "id": "ISS-001",
@@ -448,13 +448,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Accumulate raw Vec<u8> lines before UTF-8 decode, require [DONE]/finish_reason for Finished, add stream header timeout & drop-rx exit, guard !err.is_null(), support prefilled </think>, pub normalize_root_url.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R2)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R2)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W2",
+          "timestamp": "2026-12-15T03:26:35Z",
+          "proposal": "engineering/proposals/wave2-engine-agents-verify.md",
+          "verification": "engineering/verification/regression/wave2.md"
+        }
+      ],
       "acceptance_criteria": "Contract tests verify split UTF-8, premature EOF error, error:null, header timeout, and prefilled </think>.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates; mutation spot-checks 3/3 killed (wave2.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-011",
@@ -490,13 +497,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Reuse normalize_root_url, use OptionalBearer or omit empty auth, trim model_id, run model build inside cancel/deadline select, error on cancel in send_streaming.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R2)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R2)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W2",
+          "timestamp": "2026-12-15T03:26:35Z",
+          "proposal": "engineering/proposals/wave2-engine-agents-verify.md",
+          "verification": "engineering/verification/regression/wave2.md"
+        }
+      ],
       "acceptance_criteria": "Agent contract tests verify /v1 base_url, absent auth header, and cancel during model discovery.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates; mutation spot-checks 3/3 killed (wave2.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-012",
@@ -534,13 +548,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Pass response_format, extract JSON robustly, never swallow cross_check parse errors, handle empty questions cleanly, reserve Step 3 evidence slots, pass real app_data_evidence + run Engram extraction in verify_runner.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R2)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R2)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W2",
+          "timestamp": "2026-12-15T03:26:35Z",
+          "proposal": "engineering/proposals/wave2-engine-agents-verify.md",
+          "verification": "engineering/verification/regression/wave2.md"
+        }
+      ],
       "acceptance_criteria": "CoV tests verify fenced JSON, parse failure handling, empty questions, Step 3 draft isolation, and app_data_evidence grounding.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates; mutation spot-checks 3/3 killed (wave2.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-013",
@@ -583,13 +604,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Use explicit ToolExecutionError constructors; enforce persona_id visibility in beacon tools; finalize in_flight tools on cancel/timeout; filter to_rig_history by Completed; harden validation and redaction.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R2)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R2)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W2",
+          "timestamp": "2026-12-15T03:26:35Z",
+          "proposal": "engineering/proposals/wave2-engine-agents-verify.md",
+          "verification": "engineering/verification/regression/wave2.md"
+        }
+      ],
       "acceptance_criteria": "Agent tests prove error detail visibility, cross-persona beacon rejection, cancel cleanup, and history filtering.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates; mutation spot-checks 3/3 killed (wave2.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-014",
@@ -622,13 +650,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Override FactFilter limit (or paginate/high limit); guard consolidate_persona against redundant passes without new facts; set json_object response_format and robust JSON extraction.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R2)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R2)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W2",
+          "timestamp": "2026-12-15T03:26:35Z",
+          "proposal": "engineering/proposals/wave2-memory-context-library.md",
+          "verification": "engineering/verification/regression/wave2.md"
+        }
+      ],
       "acceptance_criteria": "Memory tests store >60 facts and verify full listing + idempotent consolidation + fenced JSON parsing.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates; mutation spot-checks 3/3 killed (wave2.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-015",
@@ -662,13 +697,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Coordinate SQLite+partition cache updates under a store lock or transactional sequence; change break->continue; update embedder to char trigrams and to_lowercase().",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R2)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R2)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W2",
+          "timestamp": "2026-12-15T03:26:35Z",
+          "proposal": "engineering/proposals/wave2-memory-context-library.md",
+          "verification": "engineering/verification/regression/wave2.md"
+        }
+      ],
       "acceptance_criteria": "Tests verify concurrent delete/upsert cleanliness, budget skip-continue, and Unicode/1-char embedding similarity.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates; mutation spot-checks 3/3 killed (wave2.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-016",
@@ -697,13 +739,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Treat unmatched >=12-word inputs as uncertain=true and prioritize explicit personal/semantic indicators ahead of broad operational substring matches.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R2)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R2)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W2",
+          "timestamp": "2026-12-15T03:26:35Z",
+          "proposal": "engineering/proposals/wave2-memory-context-library.md",
+          "verification": "engineering/verification/regression/wave2.md"
+        }
+      ],
       "acceptance_criteria": "Classifier unit tests cover >=12-word biographical statements and operational preference overlap.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates; mutation spot-checks 3/3 killed (wave2.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-017",
@@ -734,13 +783,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Compute remaining budget sequentially from Priority 1, truncate oversized blocks/latest turn safely, filter history to Completed, harden disambiguate_with_dreadnought.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R2)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R2)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W2",
+          "timestamp": "2026-12-15T03:26:35Z",
+          "proposal": "engineering/proposals/wave2-memory-context-library.md",
+          "verification": "engineering/verification/regression/wave2.md"
+        }
+      ],
       "acceptance_criteria": "Context tests assert strict token bounds, status filtering, and fenced disambiguation.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates; mutation spot-checks 3/3 killed (wave2.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-018",
@@ -773,13 +829,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Short-circuit unchanged New/Failed files by size+mtime; reconcile missing DB rows; use symlink_metadata + canonical dir visited set + per-file error isolation.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R2)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R2)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W2",
+          "timestamp": "2026-12-15T03:26:35Z",
+          "proposal": "engineering/proposals/wave2-memory-context-library.md",
+          "verification": "engineering/verification/regression/wave2.md"
+        }
+      ],
       "acceptance_criteria": "Library tests prove unchanged New/Failed files do not re-hash/re-announce, deleted files reconcile, and broken/cyclic symlinks don't abort.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates; mutation spot-checks 3/3 killed (wave2.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-019",
@@ -820,13 +883,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Store/query library chunks in shared global library scope (alongside persona scope in recall_for_turn, directly in search_library), acquire op_lock/guard declined, delete prior chunks on re-ingest/rollback on cancel, spawn ingest in commands.rs.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R2)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R2)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W2",
+          "timestamp": "2026-12-15T03:26:35Z",
+          "proposal": "engineering/proposals/wave2-memory-context-library.md",
+          "verification": "engineering/verification/regression/wave2.md"
+        }
+      ],
       "acceptance_criteria": "Tests verify cross-persona library recall with persona-fact isolation, re-ingest deduplication, and decline race safety.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates; mutation spot-checks 3/3 killed (wave2.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-020",

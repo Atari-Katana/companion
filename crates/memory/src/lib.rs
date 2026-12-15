@@ -17,5 +17,5 @@ pub mod vector_store;
 pub use embedder::DeterministicLexicalEmbedder;
 pub use error::MemoryServiceError;
 pub use llm_adapter::DreadnoughtLlmAdapter;
-pub use service::{EngramMemoryService, persona_scope, scope_key};
+pub use service::{EngramMemoryService, library_scope, persona_scope, scope_key};
 pub use vector_store::ScopedSqliteVectorStore;

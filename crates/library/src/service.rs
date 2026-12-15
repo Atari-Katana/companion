@@ -111,7 +111,7 @@ impl LibraryService {
         Ok(())
     }
 
-    /// Ingests `file_id` into `persona_id`'s Engram scope.
+    /// Ingests `file_id` into the shared library Engram scope.
     /// Rejects `Declined` files unless `allow_declined_override` is explicitly `true`.
     pub async fn ingest_file(
         &self,
@@ -119,6 +119,7 @@ impl LibraryService {
         persona_id: PersonaId,
         allow_declined_override: bool,
     ) -> Result<u32, LibraryError> {
+        let _guard = self.op_lock.lock().await;
         run_ingestion(
             &self.root_dir,
             file_id,
@@ -131,16 +132,16 @@ impl LibraryService {
         .await
     }
 
-    /// Searches ingested library chunks inside `persona_id`'s Engram scope.
+    /// Searches ingested library chunks in the shared global library Engram scope.
     pub async fn search_library(
         &self,
-        persona_id: PersonaId,
+        _persona_id: PersonaId,
         query: &str,
         limit: usize,
     ) -> Result<Vec<LibrarySearchHit>, LibraryError> {
         let facts = self
             .memory
-            .recall_for_turn(persona_id, query, limit.saturating_mul(2).max(6))
+            .recall_library(query, limit.saturating_mul(2).max(6))
             .await?;
         let hits = facts
             .into_iter()

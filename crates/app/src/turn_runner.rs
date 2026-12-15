@@ -11,12 +11,12 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
-use companion_context::{ContextInputs, disambiguate_with_dreadnought};
+use companion_context::ContextInputs;
 use companion_core::{
     ConversationId, EngineHealthState, MessageId, MessageRecord, MessageRole, MessageStatus,
     PersonaId,
 };
-use companion_engine::{ChatRequest, DreadnoughtClient, StreamEvent};
+use companion_engine::{ChatPromptMessage, ChatRequest, DreadnoughtClient, StreamEvent};
 use companion_memory::EngramMemoryService;
 use companion_progress::{OperationKind, ProgressService};
 use companion_storage::ChatRepository;
@@ -24,9 +24,9 @@ use companion_ui::UiEvent;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent_runner::{AgentTurnArgs, run_agent_turn};
+use crate::agent_runner::{AgentTurnArgs, run_agent_turn, spawn_engram_extraction};
 use crate::commands::CommandContext;
-use crate::verify_runner::{VerifyTurnArgs, run_verified_turn};
+use crate::verify_runner::{VerifiedAgentContext, VerifyTurnArgs, run_verified_turn};
 
 /// Tracks an in-flight streaming or verified generation for cancellation.
 pub(crate) struct ActiveStreamState {
@@ -160,9 +160,25 @@ pub(crate) async fn dispatch_send_message(
         );
     }
 
-    if ctx.verify_enabled.load(Ordering::Acquire) {
+    let verify_on = ctx.verify_enabled.load(Ordering::Acquire);
+    let tools_on = ctx.tools_enabled.load(Ordering::Acquire);
+    if verify_on {
+        let app_data_evidence = [beacons_block.trim(), schedule_block.trim()]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let agent_ctx = tools_on.then(|| VerifiedAgentContext {
+            tool_repo: ctx.tool_repo.clone(),
+            library: ctx.library.clone(),
+            calendar: ctx.calendar.clone(),
+            beacons: ctx.beacons.clone(),
+            system_preamble: extract_system_preamble(&assembled.messages),
+            prior_history: prior_turns(&history),
+        });
         let args = VerifyTurnArgs {
             pipeline: ctx.verify_pipeline.clone(),
+            client: ctx.client.clone(),
             verify_repo: ctx.verify_repo.clone(),
             repo: ctx.repo.clone(),
             memory: ctx.memory.clone(),
@@ -174,6 +190,10 @@ pub(crate) async fn dispatch_send_message(
             model_id: ctx.model_pref.clone(),
             prompt_messages: assembled.messages,
             recent_history: history,
+            app_data_evidence,
+            user_text: text,
+            initial_class,
+            agent_ctx,
             cancel,
         };
         tokio::spawn(async move {
@@ -182,17 +202,7 @@ pub(crate) async fn dispatch_send_message(
         return;
     }
 
-    if ctx.tools_enabled.load(Ordering::Acquire) {
-        let system_preamble = assembled
-            .messages
-            .iter()
-            .filter(|m| m.role == "system")
-            .map(|m| m.content.as_str())
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        let prior_history = history
-            .split_last()
-            .map_or_else(Vec::new, |(_, prior)| prior.to_vec());
+    if tools_on {
         let agent_args = AgentTurnArgs {
             client: ctx.client.clone(),
             repo: ctx.repo.clone(),
@@ -206,8 +216,8 @@ pub(crate) async fn dispatch_send_message(
             persona_id,
             conversation_id,
             message_id: asst_id,
-            system_preamble,
-            prior_history,
+            system_preamble: extract_system_preamble(&assembled.messages),
+            prior_history: prior_turns(&history),
             user_text: text,
             initial_class,
             model_pref: ctx.model_pref.clone(),
@@ -370,38 +380,16 @@ async fn run_streaming_turn(args: TurnRunArgs) {
                     token_count: tok_count,
                 })
                 .await;
-            let mem = args.memory.clone();
-            let cli = args.client.clone();
-            let tx = args.event_tx.clone();
-            let pid = args.persona_id;
-            let u_txt = args.user_text;
-            let a_txt = content;
-            let m_id = args.model_pref;
-            let initial = args.initial_class;
-            tokio::spawn(async move {
-                let final_class =
-                    disambiguate_with_dreadnought(&cli, m_id.clone(), &u_txt, initial).await;
-                if !final_class.category.should_extract_to_engram() {
-                    tracing::debug!(
-                        category = ?final_class.category,
-                        "Skipping Engram extraction for non-persistent category"
-                    );
-                    return;
-                }
-                if let Err(err) = mem
-                    .extract_turn_facts(pid, &u_txt, &a_txt, &cli, m_id)
-                    .await
-                {
-                    tracing::debug!(%err, %pid, "Post-turn Engram extraction skipped");
-                } else if let Ok(facts) = mem.list_persona_facts(pid).await {
-                    let _ = tx
-                        .send(UiEvent::MemoryFactsUpdated {
-                            persona_id: pid,
-                            fact_count: facts.len(),
-                        })
-                        .await;
-                }
-            });
+            spawn_engram_extraction(
+                args.memory,
+                args.client,
+                args.event_tx,
+                args.persona_id,
+                args.user_text,
+                content,
+                args.model_pref,
+                args.initial_class,
+            );
         }
         MessageStatus::Cancelled => {
             let _ = args
@@ -422,6 +410,21 @@ async fn run_streaming_turn(args: TurnRunArgs) {
         }
     }
     cleanup_stream(&args.active_streams, args.conversation_id, args.message_id);
+}
+
+fn extract_system_preamble(messages: &[ChatPromptMessage]) -> String {
+    messages
+        .iter()
+        .filter(|m| m.role == "system")
+        .map(|m| m.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn prior_turns(history: &[MessageRecord]) -> Vec<MessageRecord> {
+    history
+        .split_last()
+        .map_or_else(Vec::new, |(_, prior)| prior.to_vec())
 }
 
 pub(crate) fn cleanup_stream(
@@ -451,17 +454,21 @@ pub(crate) async fn probe_and_emit(
         true,
     );
     let health = client.health().await;
+    let fallback_model = model_pref
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
     let model_id = if health.state == EngineHealthState::Healthy {
         match client.list_models().await {
             Ok(models) => models
                 .into_iter()
-                .next()
-                .map(|m| m.id)
-                .or_else(|| model_pref.map(str::to_owned)),
-            Err(_) => model_pref.map(str::to_owned),
+                .map(|m| m.id.trim().to_owned())
+                .find(|id| !id.is_empty())
+                .or(fallback_model),
+            Err(_) => fallback_model,
         }
     } else {
-        model_pref.map(str::to_owned)
+        fallback_model
     };
     op.complete();
 

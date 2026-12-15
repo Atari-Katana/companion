@@ -6,7 +6,7 @@
 //! 4. Dependencies: `companion-{core,engine,memory}`, `jamjet-engram`.
 //! 5. Relationships: Called in `crates/app/src/turn_runner.rs` and `crates/verify` before calling Dreadnought.
 
-use companion_core::MessageRecord;
+use companion_core::{MessageRecord, MessageStatus};
 use companion_engine::ChatPromptMessage;
 use companion_memory::EngramMemoryService;
 use engram::{CharTokenEstimator, Fact, TokenEstimator};
@@ -86,20 +86,43 @@ impl ContextAssembler {
         let total_budget = self
             .config
             .max_context_tokens
-            .saturating_sub(self.config.completion_reserve_tokens)
-            .max(512);
-
-        // Priority 1: Persona system prompt + natural-language emotion state.
-        let mut system_sections = Vec::new();
-        if !inputs.persona_system_prompt.trim().is_empty() {
-            system_sections.push(inputs.persona_system_prompt.trim().to_owned());
+            .saturating_sub(self.config.completion_reserve_tokens);
+        if total_budget <= 4 {
+            return AssembledPrompt {
+                messages: Vec::new(),
+                estimated_tokens: 0,
+                retained_history_turns: 0,
+            };
         }
-        if !inputs.emotion_prose.trim().is_empty() {
-            system_sections.push(inputs.emotion_prose.trim().to_owned());
+
+        let sys_text_budget = total_budget.saturating_sub(4);
+        let mut sys_content = String::new();
+
+        // Priority 1: Persona system prompt + natural-language emotion state (bounded to budget).
+        for piece in [inputs.persona_system_prompt, inputs.emotion_prose] {
+            let trimmed = piece.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let sep_len = if sys_content.is_empty() { 0 } else { 2 };
+            let used = est.estimate(&sys_content);
+            if used + sep_len >= sys_text_budget {
+                break;
+            }
+            let avail = sys_text_budget - used - sep_len;
+            let fitted = fit_to_token_budget(&est, trimmed, avail);
+            if !fitted.is_empty() {
+                if !sys_content.is_empty() {
+                    sys_content.push_str("\n\n");
+                }
+                sys_content.push_str(&fitted);
+            }
         }
 
         // Priority 2: Always-injected operational context (beacons + schedule), capped cleanly.
-        let op_budget = (total_budget * self.config.operational_pct) / 100;
+        let remaining_after_p1 = sys_text_budget.saturating_sub(est.estimate(&sys_content));
+        let op_budget = ((total_budget * self.config.operational_pct) / 100)
+            .min(remaining_after_p1.saturating_sub(2));
         let mut op_block = String::new();
         for piece in [inputs.operational_beacons, inputs.operational_schedule] {
             let t = piece.trim();
@@ -113,38 +136,52 @@ impl ContextAssembler {
             };
             if est.estimate(&cand) <= op_budget {
                 op_block = cand;
+            } else if op_block.is_empty() && op_budget >= 4 {
+                op_block = fit_to_token_budget(&est, t, op_budget);
             }
         }
-        if !op_block.is_empty() {
-            system_sections.push(op_block);
-        }
+        append_system_section(&est, &mut sys_content, &op_block, sys_text_budget);
 
         // Priority 3: Budgeted Engram & Library facts.
-        let mem_budget = (total_budget * self.config.memory_pct) / 100;
+        let remaining_after_p2 = sys_text_budget.saturating_sub(est.estimate(&sys_content));
+        let mem_budget = ((total_budget * self.config.memory_pct) / 100)
+            .min(remaining_after_p2.saturating_sub(2));
         let mem_block = memory.format_recalled_context(inputs.recalled_facts, mem_budget);
-        if !mem_block.is_empty() {
-            system_sections.push(mem_block);
-        }
+        append_system_section(&est, &mut sys_content, &mem_block, sys_text_budget);
 
-        let sys_content = system_sections.join("\n\n");
-        let sys_tokens = est.estimate(&sys_content) + 4;
+        let sys_tokens = if sys_content.is_empty() {
+            0
+        } else {
+            est.estimate(&sys_content) + 4
+        };
         let mut remaining_history_budget = total_budget.saturating_sub(sys_tokens);
 
-        // Priority 4: Pack rolling history newest-first so latest user turn & replies are never dropped.
+        // Priority 4: Pack completed rolling history newest-first within remaining budget.
         let mut packed_rev = Vec::new();
         for msg in inputs.history.iter().rev() {
-            if msg.content.trim().is_empty() {
+            if msg.status != MessageStatus::Completed || msg.content.trim().is_empty() {
                 continue;
             }
             let cost = est.estimate(&msg.content) + 4;
-            if cost > remaining_history_budget && !packed_rev.is_empty() {
+            if cost <= remaining_history_budget {
+                remaining_history_budget = remaining_history_budget.saturating_sub(cost);
+                packed_rev.push(ChatPromptMessage {
+                    role: msg.role.as_str().to_owned(),
+                    content: msg.content.clone(),
+                });
+            } else if packed_rev.is_empty() && remaining_history_budget > 4 {
+                let text_cap = remaining_history_budget - 4;
+                let truncated = fit_to_token_budget(&est, msg.content.trim(), text_cap);
+                if !truncated.is_empty() {
+                    packed_rev.push(ChatPromptMessage {
+                        role: msg.role.as_str().to_owned(),
+                        content: truncated,
+                    });
+                }
+                break;
+            } else {
                 break;
             }
-            remaining_history_budget = remaining_history_budget.saturating_sub(cost);
-            packed_rev.push(ChatPromptMessage {
-                role: msg.role.as_str().to_owned(),
-                content: msg.content.clone(),
-            });
         }
         packed_rev.reverse();
 
@@ -154,11 +191,14 @@ impl ContextAssembler {
             .map(|m| est.estimate(&m.content) + 4)
             .sum();
 
-        let mut messages = Vec::with_capacity(1 + packed_rev.len());
-        messages.push(ChatPromptMessage {
-            role: "system".to_owned(),
-            content: sys_content,
-        });
+        let mut messages =
+            Vec::with_capacity(usize::from(!sys_content.is_empty()) + packed_rev.len());
+        if !sys_content.is_empty() {
+            messages.push(ChatPromptMessage {
+                role: "system".to_owned(),
+                content: sys_content,
+            });
+        }
         messages.extend(packed_rev);
 
         AssembledPrompt {
@@ -167,6 +207,50 @@ impl ContextAssembler {
             retained_history_turns,
         }
     }
+}
+
+fn append_system_section(
+    est: &CharTokenEstimator,
+    sys_content: &mut String,
+    section: &str,
+    sys_text_budget: usize,
+) {
+    if section.is_empty() {
+        return;
+    }
+    let candidate = if sys_content.is_empty() {
+        section.to_owned()
+    } else {
+        format!("{sys_content}\n\n{section}")
+    };
+    if est.estimate(&candidate) <= sys_text_budget {
+        *sys_content = candidate;
+    }
+}
+
+fn fit_to_token_budget(est: &CharTokenEstimator, text: &str, max_tokens: usize) -> String {
+    if max_tokens == 0 || text.is_empty() {
+        return String::new();
+    }
+    if est.estimate(text) <= max_tokens {
+        return text.to_owned();
+    }
+    let suffix = if max_tokens >= 2 { "..." } else { "" };
+    let mut end_idx = text.len().min(max_tokens.saturating_mul(4));
+    while end_idx > 0 && !text.is_char_boundary(end_idx) {
+        end_idx -= 1;
+    }
+    while end_idx > 0 {
+        let candidate = format!("{}{}", text[..end_idx].trim_end(), suffix);
+        if est.estimate(&candidate) <= max_tokens {
+            return candidate;
+        }
+        end_idx = end_idx.saturating_sub(4);
+        while end_idx > 0 && !text.is_char_boundary(end_idx) {
+            end_idx -= 1;
+        }
+    }
+    String::new()
 }
 
 #[cfg(test)]

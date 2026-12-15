@@ -13,6 +13,7 @@ use async_trait::async_trait;
 use chrono::Utc;
 use engram::{FactId, MemoryError, Scope, VectorFilter, VectorMatch, VectorStore};
 use sqlx::{Row, SqlitePool};
+use tokio::sync::Mutex as AsyncMutex;
 
 struct StoredVector {
     id: FactId,
@@ -25,6 +26,7 @@ struct StoredVector {
 pub struct ScopedSqliteVectorStore {
     dimensions: usize,
     pool: SqlitePool,
+    write_gate: AsyncMutex<()>,
     partitions: RwLock<HashMap<String, HashMap<FactId, StoredVector>>>,
 }
 
@@ -67,6 +69,7 @@ impl ScopedSqliteVectorStore {
         Ok(Self {
             dimensions,
             pool,
+            write_gate: AsyncMutex::new(()),
             partitions: RwLock::new(map),
         })
     }
@@ -76,14 +79,29 @@ impl ScopedSqliteVectorStore {
         id: FactId,
         metadata: &serde_json::Value,
     ) -> Result<(String, String, Option<String>), MemoryError> {
-        if let Some(sk) = metadata
+        if let Some(raw_sk) = metadata
             .get("scope_key")
             .and_then(serde_json::Value::as_str)
         {
-            let mut parts = sk.splitn(2, ':');
-            let org = parts.next().unwrap_or("default").to_owned();
-            let user = parts.next().filter(|u| !u.is_empty()).map(str::to_owned);
-            return Ok((sk.to_owned(), org, user));
+            let sk = raw_sk.trim();
+            if sk.is_empty() || !sk.contains(':') {
+                return Err(MemoryError::Serialization(format!(
+                    "invalid scope_key '{raw_sk}' for fact {id}"
+                )));
+            }
+            let Some((org, rest)) = sk.split_once(':') else {
+                return Err(MemoryError::Serialization(format!(
+                    "invalid scope_key '{raw_sk}' for fact {id}"
+                )));
+            };
+            if org.is_empty() {
+                return Err(MemoryError::Serialization(format!(
+                    "invalid scope_key '{raw_sk}' missing org_id for fact {id}"
+                )));
+            }
+            let user = (!rest.is_empty()).then(|| rest.to_owned());
+            let canonical = format_scope_key(org, user.as_deref());
+            return Ok((canonical, org.to_owned(), user));
         }
 
         let row = sqlx::query("SELECT org_id, user_id FROM facts WHERE id = ?1;")
@@ -102,11 +120,9 @@ impl ScopedSqliteVectorStore {
             let sk = format_scope_key(&org_id, user_id.as_deref());
             Ok((sk, org_id, user_id))
         } else {
-            Ok((
-                format_scope_key("default", None),
-                "default".to_owned(),
-                None,
-            ))
+            Err(MemoryError::NotFound(format!(
+                "cannot resolve scope for missing fact {id}"
+            )))
         }
     }
 }
@@ -169,6 +185,7 @@ impl VectorStore for ScopedSqliteVectorStore {
             )));
         }
         let norm = compute_norm(&embedding);
+        let _gate = self.write_gate.lock().await;
         let (sk, org_id, user_id) = self.resolve_scope_for_fact(id, &metadata).await?;
         let blob = encode_f32_blob(&embedding);
         let meta_json = serde_json::to_string(&metadata).unwrap_or_else(|_| "{}".to_owned());
@@ -179,6 +196,8 @@ impl VectorStore for ScopedSqliteVectorStore {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT(fact_id) DO UPDATE SET
                scope_key = excluded.scope_key,
+               org_id = excluded.org_id,
+               user_id = excluded.user_id,
                embedding_blob = excluded.embedding_blob,
                norm = excluded.norm,
                metadata_json = excluded.metadata_json,
@@ -200,6 +219,11 @@ impl VectorStore for ScopedSqliteVectorStore {
             .partitions
             .write()
             .map_err(|e| MemoryError::Database(format!("vector lock poisoned: {e}")))?;
+        for (existing_sk, bucket) in guard.iter_mut() {
+            if existing_sk != &sk {
+                bucket.remove(&id);
+            }
+        }
         guard.entry(sk).or_default().insert(
             id,
             StoredVector {
@@ -278,6 +302,7 @@ impl VectorStore for ScopedSqliteVectorStore {
     }
 
     async fn delete(&self, id: FactId) -> Result<(), MemoryError> {
+        let _gate = self.write_gate.lock().await;
         sqlx::query("DELETE FROM engram_vectors WHERE fact_id = ?1;")
             .bind(id.to_string())
             .execute(&self.pool)
@@ -295,6 +320,7 @@ impl VectorStore for ScopedSqliteVectorStore {
     }
 
     async fn delete_by_scope(&self, scope: &Scope) -> Result<u64, MemoryError> {
+        let _gate = self.write_gate.lock().await;
         let key = scope_partition_key(scope);
         let res = if scope.user_id.is_some() {
             sqlx::query("DELETE FROM engram_vectors WHERE scope_key = ?1;")

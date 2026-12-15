@@ -7,10 +7,23 @@
 //! 5. Relationships: Registered alongside `tools::tasks` by `crates/agents/src/runner.rs`.
 
 use chrono::{DateTime, Duration, Utc};
-use companion_calendar::{CalendarService, CreateEventParams};
+use companion_calendar::{CalendarError, CalendarService, CreateEventParams};
 use rig_core::tool::{Tool, ToolContext, ToolExecutionError, args_schema};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+pub(crate) fn map_calendar_error(err: CalendarError) -> ToolExecutionError {
+    match err {
+        CalendarError::InvalidTimezone(_)
+        | CalendarError::InvalidRrule { .. }
+        | CalendarError::InvalidRange(_)
+        | CalendarError::DependencyCycle { .. } => {
+            ToolExecutionError::invalid_args(err.to_string())
+        }
+        CalendarError::NotFound(_) => ToolExecutionError::not_found(err.to_string()),
+        CalendarError::Storage(_) => ToolExecutionError::other(err.to_string()),
+    }
+}
 
 pub(crate) fn parse_utc_rfc3339(
     raw: &str,
@@ -94,7 +107,7 @@ impl Tool for CalendarListUpcomingTool {
             .calendar
             .list_events_in_window(now - Duration::hours(1), now + Duration::hours(hours))
             .await
-            .map_err(ToolExecutionError::from_error)?;
+            .map_err(map_calendar_error)?;
 
         Ok(events
             .into_iter()
@@ -172,21 +185,33 @@ impl Tool for CalendarCreateEventTool {
         if title.is_empty() {
             return Err(ToolExecutionError::invalid_args("title must not be empty"));
         }
+        let timezone = args.timezone.trim();
+        if timezone.is_empty() {
+            return Err(ToolExecutionError::invalid_args(
+                "timezone must not be empty",
+            ));
+        }
+        let rrule = args
+            .rrule
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
         let starts_at = parse_utc_rfc3339(&args.starts_at, "starts_at")?;
         let ends_at = parse_utc_rfc3339(&args.ends_at, "ends_at")?;
         let ev = self
             .calendar
             .create_event(CreateEventParams {
                 title: title.to_owned(),
-                description: args.description,
+                description: args.description.trim().to_owned(),
                 starts_at,
                 ends_at,
-                timezone: args.timezone,
-                rrule: args.rrule,
+                timezone: timezone.to_owned(),
+                rrule,
                 linked_task_id: None,
             })
             .await
-            .map_err(ToolExecutionError::from_error)?;
+            .map_err(map_calendar_error)?;
 
         Ok(CalendarEventItem {
             id: ev.id.to_string(),
@@ -255,7 +280,7 @@ impl Tool for RoutineListTool {
             .calendar
             .list_routines()
             .await
-            .map_err(ToolExecutionError::from_error)?;
+            .map_err(map_calendar_error)?;
         Ok(routines
             .into_iter()
             .map(|r| RoutineSummaryItem {

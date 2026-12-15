@@ -60,6 +60,7 @@ impl LlmClient for DreadnoughtLlmAdapter {
             model: self.model_id.clone(),
             temperature: Some(0.0),
             max_completion_tokens: Some(1024),
+            response_format: Some(serde_json::json!({ "type": "json_object" })),
             ..ChatRequest::new(vec![
                 ChatPromptMessage {
                     role: "system".to_owned(),
@@ -77,20 +78,81 @@ impl LlmClient for DreadnoughtLlmAdapter {
             .await
             .map_err(|e| MemoryError::Database(format!("Dreadnought LLM error: {e}")))?;
 
-        let trimmed = res.content.trim();
-        let json_slice = strip_markdown_json_fence(trimmed);
-        serde_json::from_str::<serde_json::Value>(json_slice)
-            .map_err(|e| MemoryError::Serialization(format!("invalid JSON from Dreadnought: {e}")))
+        extract_json_value(&res.content)
     }
 }
 
-fn strip_markdown_json_fence(raw: &str) -> &str {
-    let s = raw.trim();
-    if let Some(rest) = s.strip_prefix("```json") {
-        return rest.trim().strip_suffix("```").unwrap_or(rest).trim();
+fn extract_json_value(raw: &str) -> Result<serde_json::Value, MemoryError> {
+    let trimmed = raw.trim();
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
+        return Ok(val);
     }
-    if let Some(rest) = s.strip_prefix("```") {
-        return rest.trim().strip_suffix("```").unwrap_or(rest).trim();
+
+    // Check markdown fenced blocks (```json, ```JSON, or plain ```).
+    let mut rest = trimmed;
+    while let Some(fence_start) = rest.find("```") {
+        let after_fence = &rest[fence_start + 3..];
+        let body_start = after_fence
+            .find('\n')
+            .map_or(after_fence.len(), |nl| nl + 1);
+        let after_tag = &after_fence[body_start..];
+        if let Some(fence_end) = after_tag.find("```") {
+            let candidate = after_tag[..fence_end].trim();
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(candidate) {
+                return Ok(val);
+            }
+            rest = &after_tag[fence_end + 3..];
+        } else {
+            let candidate = after_tag.trim();
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(candidate) {
+                return Ok(val);
+            }
+            break;
+        }
     }
-    s
+
+    // String-literal-aware balanced {...} / [...] extraction for prose wrappers.
+    for (idx, ch) in trimmed.char_indices() {
+        if (ch == '{' || ch == '[')
+            && let Some(end_idx) = find_balanced_json_end(trimmed, idx)
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&trimmed[idx..=end_idx])
+        {
+            return Ok(val);
+        }
+    }
+
+    Err(MemoryError::Serialization(
+        "invalid JSON from Dreadnought: no valid JSON object or array found".to_owned(),
+    ))
+}
+
+fn find_balanced_json_end(s: &str, start: usize) -> Option<usize> {
+    let mut depth = 0_usize;
+    let mut in_string = false;
+    let mut escape = false;
+
+    for (rel_idx, ch) in s[start..].char_indices() {
+        if in_string {
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '{' | '[' => depth += 1,
+            '}' | ']' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(start + rel_idx);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }

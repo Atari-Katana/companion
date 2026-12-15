@@ -8,3 +8,6 @@
 ## 2026-12-15 — Wave 1 Closure
 - Lesson: Adversarial dual review caught 4 subtle concurrency/SQLite/tokenizer defects at the proposal stage (before a single production line changed): apostrophe-splitting breaking `"don't"`, `BEGIN DEFERRED` lock upgrades in `insert_message`, `raw_sql("BEGIN IMMEDIATE")` pool leaks, `tick_seq` TOCTOU rewind, and `active_conv_slot` pre-validation mutation in `commands.rs`.
 - All 3 manual mutation spot-checks (`ISS-001`, `ISS-004`, `ISS-008`) failed immediately on the new regression tests, confirming causal test sensitivity.
+
+## 2026-12-15 — Wave 2 Closure
+- Lesson: Post-Implementation Dual Review (Section 17) caught a genuine behavioral regression that bypassed existing tests: making `LibraryRepository::mark_ingested` refuse `Declined` unconditionally broke `allow_declined_override = true` (`"Override & Ingest"`). Splitting `mark_ingested_with_override` + adding `accept_iss018_declined_override_and_new_file_touch_dedup` resolved it cleanly.

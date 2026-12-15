@@ -6,17 +6,69 @@
 //! 4. Dependencies: `rig-core`, `schemars`, `serde`, `chrono`, `companion-{core,beacons}`.
 //! 5. Relationships: Registered by `crates/agents/src/runner.rs`.
 
+use std::sync::{Arc, Mutex};
+
 use chrono::{Duration, Utc};
-use companion_beacons::{BeaconService, TransitionAction};
-use companion_core::{BeaconId, BeaconScope, BeaconSeverity, BeaconState, PersonaId};
+use companion_beacons::{BeaconError, BeaconService, TransitionAction};
+use companion_core::{Beacon, BeaconId, BeaconScope, BeaconSeverity, BeaconState, PersonaId};
 use rig_core::tool::{Tool, ToolContext, ToolExecutionError, args_schema};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-fn parse_beacon_id(raw: &str) -> Result<BeaconId, ToolExecutionError> {
-    raw.trim()
-        .parse()
-        .map_err(|_| ToolExecutionError::invalid_args("invalid beacon_id UUID"))
+async fn transition_beacon(
+    beacons: &BeaconService,
+    persona_id: Option<PersonaId>,
+    raw_id: &str,
+    action: TransitionAction,
+    reason: &str,
+) -> Result<BeaconTransitionOutput, ToolExecutionError> {
+    let id = raw_id
+        .trim()
+        .parse::<BeaconId>()
+        .map_err(|_| ToolExecutionError::invalid_args("invalid beacon_id UUID"))?;
+    if let Some(pid) = persona_id {
+        let beacon = beacons
+            .get_beacon(id)
+            .await
+            .map_err(map_beacon_error)?
+            .ok_or_else(|| {
+                ToolExecutionError::not_found(format!("attention beacon `{id}` not found"))
+            })?;
+        match beacon.scope {
+            BeaconScope::Global => {}
+            BeaconScope::Persona(owner) if owner == pid => {}
+            BeaconScope::Persona(_) => {
+                return Err(ToolExecutionError::permission_denied(format!(
+                    "beacon `{id}` belongs to another persona and cannot be modified"
+                )));
+            }
+        }
+    }
+    let updated = beacons
+        .transition(id, action, "agent:rig", reason)
+        .await
+        .map_err(map_beacon_error)?;
+    Ok(BeaconTransitionOutput {
+        id: updated.id.to_string(),
+        state: updated.state.state_kind().to_owned(),
+    })
+}
+
+fn parse_severity(raw: &str, field: &str) -> Result<BeaconSeverity, ToolExecutionError> {
+    let norm = raw.trim().to_ascii_lowercase();
+    BeaconSeverity::from_label(&norm)
+        .ok_or_else(|| ToolExecutionError::invalid_args(format!("unsupported {field} `{raw}`")))
+}
+
+fn map_beacon_error(err: BeaconError) -> ToolExecutionError {
+    match err {
+        BeaconError::InvalidInput(_) | BeaconError::InvalidTransition { .. } => {
+            ToolExecutionError::invalid_args(err.to_string())
+        }
+        BeaconError::NotFound(_) => ToolExecutionError::not_found(err.to_string()),
+        BeaconError::RateLimited(_) => ToolExecutionError::rate_limited(err.to_string()),
+        BeaconError::Storage(_) => ToolExecutionError::other(err.to_string()),
+    }
 }
 
 /// Arguments for `beacons_list_active`.
@@ -96,16 +148,27 @@ impl Tool for BeaconsListActiveTool {
     ) -> Result<Self::Output, Self::Error> {
         let min_sev = match args.min_severity.as_deref() {
             None => BeaconSeverity::Ambient,
-            Some(raw) => BeaconSeverity::from_label(raw).ok_or_else(|| {
-                ToolExecutionError::invalid_args(format!("unsupported min_severity `{raw}`"))
-            })?,
+            Some(raw) => parse_severity(raw, "min_severity")?,
         };
-        let scope_mode = args.scope.as_deref().unwrap_or("all").to_ascii_lowercase();
+        let scope_mode = match args.scope.as_deref() {
+            None => "all".to_owned(),
+            Some(raw) => {
+                let norm = raw.trim().to_ascii_lowercase();
+                match norm.as_str() {
+                    "all" | "global" | "persona" => norm,
+                    _ => {
+                        return Err(ToolExecutionError::invalid_args(format!(
+                            "unsupported scope `{raw}`; expected all, global, or persona"
+                        )));
+                    }
+                }
+            }
+        };
         let all = self
             .beacons
             .list_for_persona(self.persona_id, false)
             .await
-            .map_err(ToolExecutionError::from_error)?;
+            .map_err(map_beacon_error)?;
 
         let out = all
             .into_iter()
@@ -152,49 +215,93 @@ pub struct BeaconTransitionOutput {
 /// Rig tool acknowledging an active Attention Beacon.
 #[derive(Clone)]
 pub struct BeaconsAcknowledgeTool {
+    persona_id: Option<PersonaId>,
     beacons: BeaconService,
 }
 
-impl BeaconsAcknowledgeTool {
-    /// Creates a new acknowledge tool.
-    #[must_use]
-    pub const fn new(beacons: BeaconService) -> Self {
-        Self { beacons }
-    }
+/// Rig tool snoozing an active Attention Beacon.
+#[derive(Clone)]
+pub struct BeaconsSnoozeTool {
+    persona_id: Option<PersonaId>,
+    beacons: BeaconService,
 }
 
-impl Tool for BeaconsAcknowledgeTool {
-    const NAME: &'static str = "beacons_acknowledge";
-    type Args = BeaconsAckArgs;
-    type Output = BeaconTransitionOutput;
-    type Error = ToolExecutionError;
-
-    fn description(&self) -> String {
-        "Mark an active Attention Beacon as acknowledged with an optional audit note.".to_owned()
-    }
-
-    fn parameters(&self) -> serde_json::Value {
-        args_schema::<Self::Args>()
-    }
-
-    async fn call(
-        &self,
-        _context: &mut ToolContext,
-        args: Self::Args,
-    ) -> Result<Self::Output, Self::Error> {
-        let id = parse_beacon_id(&args.beacon_id)?;
-        let reason = args.note.unwrap_or_else(|| "agent acknowledged".to_owned());
-        let updated = self
-            .beacons
-            .transition(id, TransitionAction::Acknowledge, "agent:rig", &reason)
-            .await
-            .map_err(ToolExecutionError::from_error)?;
-        Ok(BeaconTransitionOutput {
-            id: updated.id.to_string(),
-            state: updated.state.state_kind().to_owned(),
-        })
-    }
+/// Rig tool transitioning an open Attention Beacon to terminal `Resolved`.
+#[derive(Clone)]
+pub struct BeaconsResolveTool {
+    persona_id: Option<PersonaId>,
+    beacons: BeaconService,
 }
+
+macro_rules! impl_beacon_transition_tool {
+    ($struct:ty, $name:literal, $args:ty, $desc:literal, |$this:ident, $arg:ident| $body:block) => {
+        impl $struct {
+            /// Creates a new transition tool.
+            #[must_use]
+            pub const fn new(beacons: BeaconService) -> Self {
+                Self {
+                    persona_id: None,
+                    beacons,
+                }
+            }
+
+            /// Creates a transition tool scoped strictly to `persona_id` (plus `Global`).
+            #[must_use]
+            pub const fn with_persona(persona_id: PersonaId, beacons: BeaconService) -> Self {
+                Self {
+                    persona_id: Some(persona_id),
+                    beacons,
+                }
+            }
+        }
+
+        impl Tool for $struct {
+            const NAME: &'static str = $name;
+            type Args = $args;
+            type Output = BeaconTransitionOutput;
+            type Error = ToolExecutionError;
+
+            fn description(&self) -> String {
+                $desc.to_owned()
+            }
+            fn parameters(&self) -> serde_json::Value {
+                args_schema::<Self::Args>()
+            }
+            async fn call(
+                &self,
+                _cx: &mut ToolContext,
+                args: Self::Args,
+            ) -> Result<Self::Output, Self::Error> {
+                let $this = self;
+                let $arg = args;
+                $body
+            }
+        }
+    };
+}
+
+impl_beacon_transition_tool!(
+    BeaconsAcknowledgeTool,
+    "beacons_acknowledge",
+    BeaconsAckArgs,
+    "Mark an active Attention Beacon as acknowledged with an optional audit note.",
+    |this, args| {
+        let reason = args
+            .note
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("agent acknowledged");
+        transition_beacon(
+            &this.beacons,
+            this.persona_id,
+            &args.beacon_id,
+            TransitionAction::Acknowledge,
+            reason,
+        )
+        .await
+    }
+);
 
 /// Arguments for `beacons_snooze`.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -205,62 +312,29 @@ pub struct BeaconsSnoozeArgs {
     pub duration_minutes: i64,
 }
 
-/// Rig tool snoozing an active Attention Beacon.
-#[derive(Clone)]
-pub struct BeaconsSnoozeTool {
-    beacons: BeaconService,
-}
-
-impl BeaconsSnoozeTool {
-    /// Creates a new snooze tool.
-    #[must_use]
-    pub const fn new(beacons: BeaconService) -> Self {
-        Self { beacons }
-    }
-}
-
-impl Tool for BeaconsSnoozeTool {
-    const NAME: &'static str = "beacons_snooze";
-    type Args = BeaconsSnoozeArgs;
-    type Output = BeaconTransitionOutput;
-    type Error = ToolExecutionError;
-
-    fn description(&self) -> String {
-        "Snooze an active Attention Beacon for `duration_minutes` minutes.".to_owned()
-    }
-
-    fn parameters(&self) -> serde_json::Value {
-        args_schema::<Self::Args>()
-    }
-
-    async fn call(
-        &self,
-        _context: &mut ToolContext,
-        args: Self::Args,
-    ) -> Result<Self::Output, Self::Error> {
-        let id = parse_beacon_id(&args.beacon_id)?;
+impl_beacon_transition_tool!(
+    BeaconsSnoozeTool,
+    "beacons_snooze",
+    BeaconsSnoozeArgs,
+    "Snooze an active Attention Beacon for `duration_minutes` minutes.",
+    |this, args| {
         if args.duration_minutes < 1 {
             return Err(ToolExecutionError::invalid_args(
                 "duration_minutes must be >= 1",
             ));
         }
         let until = Utc::now() + Duration::minutes(args.duration_minutes.min(7 * 24 * 60));
-        let updated = self
-            .beacons
-            .transition(
-                id,
-                TransitionAction::Snooze { until },
-                "agent:rig",
-                &format!("snoozed {}m via Rig tool", args.duration_minutes),
-            )
-            .await
-            .map_err(ToolExecutionError::from_error)?;
-        Ok(BeaconTransitionOutput {
-            id: updated.id.to_string(),
-            state: updated.state.state_kind().to_owned(),
-        })
+        let reason = format!("snoozed {}m via Rig tool", args.duration_minutes);
+        transition_beacon(
+            &this.beacons,
+            this.persona_id,
+            &args.beacon_id,
+            TransitionAction::Snooze { until },
+            &reason,
+        )
+        .await
     }
-}
+);
 
 /// Arguments for `beacons_resolve`.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -272,55 +346,31 @@ pub struct BeaconsResolveArgs {
     pub resolution_note: Option<String>,
 }
 
-/// Rig tool transitioning an open Attention Beacon to terminal `Resolved`.
-#[derive(Clone)]
-pub struct BeaconsResolveTool {
-    beacons: BeaconService,
-}
-
-impl BeaconsResolveTool {
-    /// Creates a new resolve tool.
-    #[must_use]
-    pub const fn new(beacons: BeaconService) -> Self {
-        Self { beacons }
-    }
-}
-
-impl Tool for BeaconsResolveTool {
-    const NAME: &'static str = "beacons_resolve";
-    type Args = BeaconsResolveArgs;
-    type Output = BeaconTransitionOutput;
-    type Error = ToolExecutionError;
-
-    fn description(&self) -> String {
-        "Resolve an open Attention Beacon once its underlying action is completed.".to_owned()
-    }
-
-    fn parameters(&self) -> serde_json::Value {
-        args_schema::<Self::Args>()
-    }
-
-    async fn call(
-        &self,
-        _context: &mut ToolContext,
-        args: Self::Args,
-    ) -> Result<Self::Output, Self::Error> {
-        let id = parse_beacon_id(&args.beacon_id)?;
-        let note = args.resolution_note;
+impl_beacon_transition_tool!(
+    BeaconsResolveTool,
+    "beacons_resolve",
+    BeaconsResolveArgs,
+    "Resolve an open Attention Beacon once its underlying action is completed.",
+    |this, args| {
+        let note = args
+            .resolution_note
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
         let reason = note
             .clone()
             .unwrap_or_else(|| "resolved via Rig tool".to_owned());
-        let updated = self
-            .beacons
-            .transition(id, TransitionAction::Resolve { note }, "agent:rig", &reason)
-            .await
-            .map_err(ToolExecutionError::from_error)?;
-        Ok(BeaconTransitionOutput {
-            id: updated.id.to_string(),
-            state: updated.state.state_kind().to_owned(),
-        })
+        transition_beacon(
+            &this.beacons,
+            this.persona_id,
+            &args.beacon_id,
+            TransitionAction::Resolve { note },
+            &reason,
+        )
+        .await
     }
-}
+);
 
 /// Arguments for `beacons_create`.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -351,6 +401,7 @@ pub struct BeaconsCreateOutput {
 pub struct BeaconsCreateTool {
     persona_id: PersonaId,
     beacons: BeaconService,
+    toast_sink: Option<Arc<Mutex<Vec<Beacon>>>>,
 }
 
 impl BeaconsCreateTool {
@@ -360,6 +411,21 @@ impl BeaconsCreateTool {
         Self {
             persona_id,
             beacons,
+            toast_sink: None,
+        }
+    }
+
+    /// Creates a custom beacon tool that records toast-eligible beacons into `toast_sink`.
+    #[must_use]
+    pub fn with_toast_sink(
+        persona_id: PersonaId,
+        beacons: BeaconService,
+        toast_sink: Arc<Mutex<Vec<Beacon>>>,
+    ) -> Self {
+        Self {
+            persona_id,
+            beacons,
+            toast_sink: Some(toast_sink),
         }
     }
 }
@@ -383,28 +449,48 @@ impl Tool for BeaconsCreateTool {
         _context: &mut ToolContext,
         args: Self::Args,
     ) -> Result<Self::Output, Self::Error> {
+        let title = args.title.trim();
+        if title.is_empty() {
+            return Err(ToolExecutionError::invalid_args("title must not be empty"));
+        }
+        let summary = args.summary.trim();
+        if summary.is_empty() {
+            return Err(ToolExecutionError::invalid_args(
+                "summary must not be empty",
+            ));
+        }
+        if args.expires_in_minutes.is_some_and(|m| m < 1) {
+            return Err(ToolExecutionError::invalid_args(
+                "expires_in_minutes must be >= 1",
+            ));
+        }
         let sev = match args.severity.as_deref() {
             None => BeaconSeverity::Advisory,
-            Some(raw) => BeaconSeverity::from_label(raw).ok_or_else(|| {
-                ToolExecutionError::invalid_args(format!("unsupported severity `{raw}`"))
-            })?,
+            Some(raw) => parse_severity(raw, "severity")?,
         };
         let out = self
             .beacons
             .create_custom(
                 BeaconScope::Persona(self.persona_id),
-                args.title,
-                args.summary,
+                title.to_owned(),
+                summary.to_owned(),
                 sev,
                 args.expires_in_minutes,
                 "agent:beacons_create",
             )
             .await
-            .map_err(ToolExecutionError::from_error)?;
+            .map_err(map_beacon_error)?;
 
-        Ok(BeaconsCreateOutput {
-            id: out.beacon.as_ref().map(|b| b.id.to_string()),
-            created: out.beacon.is_some(),
-        })
+        let id = out.beacon.as_ref().map(|b| b.id.to_string());
+        let created = out.beacon.is_some();
+        if out.should_toast
+            && let Some(beacon) = out.beacon
+            && let Some(ref sink) = self.toast_sink
+            && let Ok(mut guard) = sink.lock()
+        {
+            guard.push(beacon);
+        }
+
+        Ok(BeaconsCreateOutput { id, created })
     }
 }

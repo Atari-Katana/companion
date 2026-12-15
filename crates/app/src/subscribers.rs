@@ -44,20 +44,30 @@ impl HeartbeatSubscriber for EngineHealthProbeSubscriber {
     }
 
     fn timeout(&self) -> Duration {
-        Duration::from_secs(3)
+        Duration::from_secs(8)
     }
 
     async fn on_tick(&self, ctx: HeartbeatContext) -> Result<(), SubscriberError> {
         let report = self.client.health().await;
+        let fallback_model = self
+            .preferred_model
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
         let model_id = if report.state == EngineHealthState::Healthy {
             self.client
                 .list_models()
                 .await
                 .ok()
-                .and_then(|v| v.into_iter().next().map(|m| m.id))
-                .or_else(|| self.preferred_model.clone())
+                .and_then(|v| {
+                    v.into_iter()
+                        .map(|m| m.id.trim().to_owned())
+                        .find(|id| !id.is_empty())
+                })
+                .or(fallback_model)
         } else {
-            self.preferred_model.clone()
+            fallback_model
         };
 
         let changed = self
@@ -337,5 +347,23 @@ impl HeartbeatSubscriber for BeaconEvaluatorSubscriber {
             });
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn engine_health_probe_timeout_exceeds_connect_timeout() {
+        let (tx, _rx) = mpsc::channel(4);
+        let sub = EngineHealthProbeSubscriber {
+            client: DreadnoughtClient::new(companion_core::EngineConfig::default()).expect("cli"),
+            event_bus: EventBus::new(8),
+            event_tx: tx,
+            preferred_model: None,
+            last_state: Mutex::new(EngineHealthState::Unknown),
+        };
+        assert_eq!(sub.timeout(), Duration::from_secs(8));
     }
 }
