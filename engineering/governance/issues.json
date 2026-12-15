@@ -1,0 +1,1278 @@
+{
+  "baseline_commit": "8b60b5a",
+  "updated_at": "2026-12-15T01:56:00Z",
+  "issues": [
+    {
+      "id": "ISS-001",
+      "wave": "W1",
+      "title": "INSERT OR REPLACE cascade-deletes reminders, dependencies, subtasks, and routine history",
+      "category": "data-integrity",
+      "severity": "CRITICAL",
+      "priority": "P0",
+      "confidence": "CONFIRMED",
+      "subsystem": "storage",
+      "supporting_evidence": "Verified in source inspection of crates/storage/src/repo_calendar.rs, crates/storage/migrations/004_phase4_calendar.sql, crates/calendar/src/service.rs during baseline 16-crate audit.",
+      "root_cause": "SQLite executes INSERT OR REPLACE as DELETE + INSERT when foreign_keys=ON, firing ON DELETE CASCADE/SET NULL.",
+      "affected_files": [
+        "crates/storage/src/repo_calendar.rs",
+        "crates/storage/migrations/004_phase4_calendar.sql",
+        "crates/calendar/src/service.rs"
+      ],
+      "affected_functions": [
+        "insert_event_tx",
+        "insert_task_tx",
+        "upsert_routine",
+        "upsert_task",
+        "delete_event",
+        "delete_task"
+      ],
+      "reproduction_procedure": "Create task B with reminder and dependency C->B, then call add_task_dependency(B, A); observe C->B and reminder wiped.",
+      "expected_behavior": "Updating an event, task, or routine preserves existing reminders, reverse dependencies, subtasks, and routine_materializations.",
+      "actual_behavior": "Reminders, reverse dependencies, subtasks, and materialization history are silently destroyed on update.",
+      "related_issues": [
+        "ISS-020"
+      ],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Replace INSERT OR REPLACE with INSERT ... ON CONFLICT(id) DO UPDATE SET ...; replace INSERT OR IGNORE with ON CONFLICT DO NOTHING; clear counterpart links on delete.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "New storage/calendar tests prove reminders, reverse deps, subtasks, and routine materializations survive updates.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-002",
+      "wave": "W1",
+      "title": "Self-switch re-entrant RwLock::read() deadlock in PersonaManager::switch_persona",
+      "category": "concurrency",
+      "severity": "CRITICAL",
+      "priority": "P0",
+      "confidence": "CONFIRMED",
+      "subsystem": "persona",
+      "supporting_evidence": "Verified in source inspection of crates/persona/src/manager.rs during baseline 16-crate audit.",
+      "root_cause": "switch_persona holds active.read() while calling active_snapshot() which calls active.read() again on the same thread.",
+      "affected_files": [
+        "crates/persona/src/manager.rs"
+      ],
+      "affected_functions": [
+        "PersonaManager::switch_persona",
+        "PersonaManager::active_snapshot"
+      ],
+      "reproduction_procedure": "Invoke switch_persona(active_id) concurrently with EmotionTickSubscriber calling active.write().",
+      "expected_behavior": "Self-switching completes promptly without deadlock.",
+      "actual_behavior": "Under writer-preferring glibc pthread_rwlock, second read() blocks on queued write() which blocks on first read().",
+      "related_issues": [
+        "ISS-003",
+        "ISS-005"
+      ],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Drop active read guard or construct snapshot directly from held guard without re-acquiring self.active.read().",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Concurrent self-switch + 1s emotion tick stress test completes cleanly.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-003",
+      "wave": "W1",
+      "title": "Cross-persona conversation and message bleed in select_conversation and ChatRepository",
+      "category": "security",
+      "severity": "CRITICAL",
+      "priority": "P0",
+      "confidence": "CONFIRMED",
+      "subsystem": "persona",
+      "supporting_evidence": "Verified in source inspection of crates/persona/src/manager.rs, crates/storage/src/repo_chat.rs during baseline 16-crate audit.",
+      "root_cause": "select_conversation never checks conversation ownership against active persona and lacks switch_lock; messages table/repo lacks composite ownership enforcement.",
+      "affected_files": [
+        "crates/persona/src/manager.rs",
+        "crates/storage/src/repo_chat.rs"
+      ],
+      "affected_functions": [
+        "PersonaManager::select_conversation",
+        "ChatRepository::insert_message",
+        "ChatRepository::update_message_completion"
+      ],
+      "reproduction_procedure": "Switch to Persona B and call select_conversation(conv_of_A) or insert_message with persona_id=B into conv_of_A.",
+      "expected_behavior": "Cross-persona conversation selection and message insertion are rejected with an explicit error.",
+      "actual_behavior": "Persona B loads Persona A messages and inserts Persona B replies into Persona A threads.",
+      "related_issues": [
+        "ISS-002",
+        "ISS-005"
+      ],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Acquire switch_lock and verify conversation ownership in select_conversation; verify conversation.persona_id == msg.persona_id in insert_message.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Tests confirm selecting or inserting into another persona's conversation fails with error.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-004",
+      "wave": "W1",
+      "title": "Circadian 1Hz tick saturates PAD to +/-1.0; lost direction/memory cues; mapper/prose bugs",
+      "category": "logic-error",
+      "severity": "CRITICAL",
+      "priority": "P0",
+      "confidence": "CONFIRMED",
+      "subsystem": "emotion",
+      "supporting_evidence": "Verified in source inspection of crates/emotion/src/session.rs, crates/emotion/src/mapper.rs, crates/emotion/src/prompt.rs during baseline 16-crate audit.",
+      "root_cause": "CircadianModulator::default() adds +8h to local time and adds full rhythm offset every 1s tick exceeding decay; DriftParams hardcodes [0,0,0]; snapshot omits direction/cue; mapper uses raw substring contains.",
+      "affected_files": [
+        "crates/emotion/src/session.rs",
+        "crates/emotion/src/mapper.rs",
+        "crates/emotion/src/prompt.rs"
+      ],
+      "affected_functions": [
+        "PersonaEmotionSession::new",
+        "snapshot_json",
+        "restore_from_json",
+        "map_text_to_affect",
+        "project_to_english_prose"
+      ],
+      "reproduction_procedure": "Run 30 ticks of tick_active_emotion() on neutral persona; test 'I am unhappy' in mapper and Anger in prompt prose.",
+      "expected_behavior": "Idle ticks stay near baseline_pad; direction/cue persist; negation/word boundaries respected; negative valence uses empathetic tone.",
+      "actual_behavior": "PAD pins to +/-1.0 in ~15-20s; direction lost on restart; 'unhappy' boosts pleasure; Anger gets 'engaged, alert energy'.",
+      "related_issues": [],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Disable runaway 1Hz circadian additive saturation, anchor drift to clamped/NaN-safe baseline_pad, persist direction/has_memory_cue cleanly, tokenize mapper, reorder prose valence check.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "30-tick idle test stays near baseline; snapshot round-trip preserves compound emotion; mapper/prose tests pass.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-005",
+      "wave": "W1",
+      "title": "delete_persona stale-snapshot chat wipe, lockless active delete, emotion flush race",
+      "category": "state-management",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "persona",
+      "supporting_evidence": "Verified in source inspection of crates/persona/src/manager.rs, crates/storage/src/repo_persona.rs, crates/app/src/commands.rs during baseline 16-crate audit.",
+      "root_cause": "ActiveSession.messages/conversations go stale; delete_persona lacks switch_lock and returns stale snapshot; flush_active_emotion_if_dirty marks clean before DB write; delete_persona uses BEGIN DEFERRED.",
+      "affected_files": [
+        "crates/persona/src/manager.rs",
+        "crates/storage/src/repo_persona.rs",
+        "crates/app/src/commands.rs"
+      ],
+      "affected_functions": [
+        "PersonaManager::delete_persona",
+        "flush_active_emotion_if_dirty",
+        "update_persona",
+        "load_session",
+        "PersonaRepository::delete_persona",
+        "handle_delete_persona"
+      ],
+      "reproduction_procedure": "Chat in Persona A then delete inactive Persona B; observe UI receives stale startup messages wiping chat.",
+      "expected_behavior": "Deleting inactive persona preserves active chat history; active deletion serialized; mark_clean occurs only after DB success.",
+      "actual_behavior": "Live chat wiped on delete; concurrent switch+delete can delete active persona; failed flush loses dirty flag.",
+      "related_issues": [
+        "ISS-002",
+        "ISS-003"
+      ],
+      "dependencies": [
+        "ISS-002"
+      ],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Serialize delete/flush with switch_lock; reload active session conversations/messages from SQLite; mark_clean post-commit; cleanup persona beacons/cursors; BEGIN IMMEDIATE in repo.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Regression tests verify chat history preserved on inactive delete, flush failure retains dirty flag, corrupted snapshot falls back.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-006",
+      "wave": "W1",
+      "title": "AppConfig::save_to_path crashes with ENOENT on bare relative --config path",
+      "category": "functional-bug",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "core",
+      "supporting_evidence": "Verified in source inspection of crates/core/src/config.rs during baseline 16-crate audit.",
+      "root_cause": "path.parent() returns Some(\"\") for bare filenames like 'config.toml', and create_dir_all(\"\") fails with ENOENT.",
+      "affected_files": [
+        "crates/core/src/config.rs"
+      ],
+      "affected_functions": [
+        "AppConfig::save_to_path",
+        "AppConfig::load_or_default"
+      ],
+      "reproduction_procedure": "Call AppConfig::load_or_default(Path::new(\"config.toml\")) in a clean temp CWD.",
+      "expected_behavior": "Creates config.toml in CWD cleanly.",
+      "actual_behavior": "Aborts with CoreError::Io ENOENT.",
+      "related_issues": [],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Guard create_dir_all with !parent.as_os_str().is_empty().",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Unit test saves and loads bare relative filename in temp CWD.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-007",
+      "wave": "W1",
+      "title": "Instant phase drift skips ~50% of 1s ticks; tick_seq rewind; unawaited shutdown",
+      "category": "concurrency",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "heartbeat",
+      "supporting_evidence": "Verified in source inspection of crates/heartbeat/src/scheduler.rs during baseline 16-crate audit.",
+      "root_cause": "dispatch_tick compares jittered Instant::now() against fixed 1s interval; completion overwrites tick_seq with dispatch tick; spawn() breaks without awaiting tasks; timeout lacks child token.",
+      "affected_files": [
+        "crates/heartbeat/src/scheduler.rs"
+      ],
+      "affected_functions": [
+        "HeartbeatService::spawn",
+        "dispatch_tick",
+        "run_isolated_subscriber",
+        "HeartbeatService::register"
+      ],
+      "reproduction_procedure": "Run 1s subscriber for 5 ticks and inspect execution count; run slow subscriber overlapping fast ticks.",
+      "expected_behavior": "1s subscriber executes once per tick; tick_seq monotonically advances; shutdown awaits in-flight tasks cleanly; timeout cancels child token.",
+      "actual_behavior": "~50% ticks skipped; tick_seq rewinds backwards; DB writers run during db.close().",
+      "related_issues": [],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Schedule via integer tick_seq counters, track max tick_seq atomically, track JoinSet/tasks on shutdown, pass child CancellationToken per run.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Heartbeat tests verify deterministic 1Hz cadence, monotonic tick_seq, child-token timeout, and clean shutdown.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-008",
+      "wave": "W1",
+      "title": "cancel() ignores cancellable, emits false failure; window flash; 20Hz UI noise",
+      "category": "state-management",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "progress",
+      "supporting_evidence": "Verified in source inspection of crates/progress/src/service.rs during baseline 16-crate audit.",
+      "root_cause": "ProgressService::cancel omits cancellable check and removes entry prematurely causing OperationHandle::fail to emit 'Operation' error; should_show_window lacks hysteresis; 50ms monitor emits when hidden.",
+      "affected_files": [
+        "crates/progress/src/service.rs"
+      ],
+      "affected_functions": [
+        "ProgressService::cancel",
+        "OperationHandle::fail",
+        "publish_snapshot",
+        "spawn_monitor"
+      ],
+      "reproduction_procedure": "Cancel slow operation whose worker calls op.fail(cancelled); overlap two ops across 500ms threshold.",
+      "expected_behavior": "Non-cancellable ops ignore cancel; cancelled ops do not emit error banners/beacons; window stays open until all ops finish; no hidden 20Hz broadcasts.",
+      "actual_behavior": "Spurious 'Operation failed' banner/beacon emitted; window destroys/reopens mid-batch; 20Hz main-window re-renders.",
+      "related_issues": [],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Enforce cancellable check, retain entry until Drop/finish with cancelled state suppressing fail banner, add hysteresis to should_show_window, gate hidden monitor updates.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Progress tests prove no false failure on cancel, non-cancellable guard, and overlap hysteresis.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-009",
+      "wave": "W1",
+      "title": "VerifyRepository::get_report fails on '{}'; LibraryRepository decline/upsert bugs",
+      "category": "data-integrity",
+      "severity": "MEDIUM",
+      "priority": "P2",
+      "confidence": "CONFIRMED",
+      "subsystem": "storage",
+      "supporting_evidence": "Verified in source inspection of crates/storage/src/repo_verify.rs, crates/storage/src/repo_library.rs during baseline 16-crate audit.",
+      "root_cause": "get_report deserializes '{}' backfilled by migration 003 as CorruptData; mark_deferred lacks status!='declined' guard; mark_failed ignores rows_affected; upsert_file doesn't return persisted id.",
+      "affected_files": [
+        "crates/storage/src/repo_verify.rs",
+        "crates/storage/src/repo_library.rs"
+      ],
+      "affected_functions": [
+        "VerifyRepository::get_report",
+        "LibraryRepository::upsert_file",
+        "mark_deferred",
+        "mark_failed"
+      ],
+      "reproduction_procedure": "Call get_report on pre-003 row with '{}'; call mark_deferred on a Declined file.",
+      "expected_behavior": "get_report returns Ok(None) on '{}'; mark_deferred refuses declined files; upsert_file returns authoritative id.",
+      "actual_behavior": "get_report errors with CorruptData; declined files can be deferred.",
+      "related_issues": [
+        "ISS-018",
+        "ISS-019"
+      ],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Handle '{}' in get_report; add status!='declined' guard and rows_affected checks; return canonical row in upsert_file; add missing-file cleanup method.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Storage tests verify '{}' handling, declined protection, and canonical upsert_file id.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-010",
+      "wave": "W2",
+      "title": "SSE split UTF-8 corruption, silent truncation, no header timeout, prefilled </think> leak",
+      "category": "networking",
+      "severity": "CRITICAL",
+      "priority": "P0",
+      "confidence": "CONFIRMED",
+      "subsystem": "engine",
+      "supporting_evidence": "Verified in source inspection of crates/engine/src/client.rs, crates/engine/src/reasoning_parser.rs, crates/app/src/subscribers.rs during baseline 16-crate audit.",
+      "root_cause": "drive_sse_stream lossy-decodes per TCP chunk, drops final unterminated line, emits Finished on premature EOF, sends no header timeout, triggers error on error:null; reasoning parser misses prefilled </think>.",
+      "affected_files": [
+        "crates/engine/src/client.rs",
+        "crates/engine/src/reasoning_parser.rs",
+        "crates/app/src/subscribers.rs"
+      ],
+      "affected_functions": [
+        "drive_sse_stream",
+        "chat_stream",
+        "handle_sse_json",
+        "chat_complete",
+        "normalize_root",
+        "ReasoningStreamParser::push_content",
+        "EngineHealthProbeSubscriber::timeout"
+      ],
+      "reproduction_procedure": "Stream multi-byte UTF-8 split mid-codepoint; close TCP mid-stream without [DONE]; emit 'error':null; stream prefilled '</think>answer'.",
+      "expected_behavior": "Multi-byte UTF-8 intact; premature EOF emits StreamError; 'error':null ignored; prefilled '</think>' strips reasoning cleanly; header timeout enforced.",
+      "actual_behavior": "U+FFFD corruption; truncated response saved Completed; hang without headers; error:null aborts; thinking leaks.",
+      "related_issues": [
+        "ISS-011"
+      ],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Accumulate raw Vec<u8> lines before UTF-8 decode, require [DONE]/finish_reason for Finished, add stream header timeout & drop-rx exit, guard !err.is_null(), support prefilled </think>, pub normalize_root_url.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Contract tests verify split UTF-8, premature EOF error, error:null, header timeout, and prefilled </think>.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-011",
+      "wave": "W2",
+      "title": "/v1/v1 404 on /v1 base_url; fake Bearer auth; cancel/timeout transport gaps",
+      "category": "networking",
+      "severity": "CRITICAL",
+      "priority": "P0",
+      "confidence": "CONFIRMED",
+      "subsystem": "agents",
+      "supporting_evidence": "Verified in source inspection of crates/agents/src/dreadnought_model.rs, crates/agents/src/runner.rs during baseline 16-crate audit.",
+      "root_cause": "build_dreadnought_model appends /v1 without stripping /v1, injects fake 'dreadnought-local' Bearer token, runs /v1/models outside timeout/cancel; send_streaming turns cancel into clean EOF.",
+      "affected_files": [
+        "crates/agents/src/dreadnought_model.rs",
+        "crates/agents/src/runner.rs"
+      ],
+      "affected_functions": [
+        "build_dreadnought_model",
+        "DreadnoughtHttpTransport::execute_request",
+        "send_streaming",
+        "send",
+        "AgentExecutionService::run_turn"
+      ],
+      "reproduction_procedure": "Configure base_url='http://host/v1' and run agent turn; observe 404 to /v1/v1/chat/completions and fake Bearer header.",
+      "expected_behavior": "Normalized URL hits /v1/chat/completions; omits Authorization when api_key empty; /v1/models respects cancel/deadline.",
+      "actual_behavior": "Agent turns 404 and send fake Bearer token.",
+      "related_issues": [
+        "ISS-010"
+      ],
+      "dependencies": [
+        "ISS-010"
+      ],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Reuse normalize_root_url, use OptionalBearer or omit empty auth, trim model_id, run model build inside cancel/deadline select, error on cancel in send_streaming.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Agent contract tests verify /v1 base_url, absent auth header, and cancel during model discovery.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-012",
+      "wave": "W2",
+      "title": "CoV discards json_mode, rubber-stamps non-JSON as Confirmed, starves evidence",
+      "category": "logic-error",
+      "severity": "CRITICAL",
+      "priority": "P0",
+      "confidence": "CONFIRMED",
+      "subsystem": "verify",
+      "supporting_evidence": "Verified in source inspection of crates/verify/src/pipeline.rs, crates/app/src/verify_runner.rs, crates/app/src/turn_runner.rs during baseline 16-crate audit.",
+      "root_cause": "complete_step ignores json_mode; cross_check swallows JSON errors into empty discrepancies; plan_questions falls back to broken blind question on empty/fenced JSON; verify_runner passes empty app_data_evidence.",
+      "affected_files": [
+        "crates/verify/src/pipeline.rs",
+        "crates/app/src/verify_runner.rs",
+        "crates/app/src/turn_runner.rs"
+      ],
+      "affected_functions": [
+        "VerificationPipeline::complete_step",
+        "plan_questions",
+        "answer_question_blindly",
+        "cross_check",
+        "revise_draft",
+        "run_verified_turn"
+      ],
+      "reproduction_procedure": "Return fenced/non-JSON from Step 4 on a hallucinated draft -> emits '0 discrepancies Confirmed'.",
+      "expected_behavior": "Sets json_object response_format, robustly parses fences/prose, flags/errors on unparseable cross-check, preserves app_data_evidence and history budget, preserves Step 3 blindness.",
+      "actual_behavior": "Hallucinations stamped Confirmed; calendar facts flagged Unsupported; blank responses when <think> fills 512 tokens.",
+      "related_issues": [
+        "ISS-010"
+      ],
+      "dependencies": [
+        "ISS-010"
+      ],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Pass response_format, extract JSON robustly, never swallow cross_check parse errors, handle empty questions cleanly, reserve Step 3 evidence slots, pass real app_data_evidence + run Engram extraction in verify_runner.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "CoV tests verify fenced JSON, parse failure handling, empty questions, Step 3 draft isolation, and app_data_evidence grounding.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-013",
+      "wave": "W2",
+      "title": "Redacted tool errors; beacon tool scope leak; stuck Running cards; error history bleed",
+      "category": "security",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "agents",
+      "supporting_evidence": "Verified in source inspection of crates/agents/src/tools/beacons.rs, crates/agents/src/tools/calendar.rs, crates/agents/src/tools/tasks.rs, crates/agents/src/tools/library.rs, crates/agents/src/tools/memory.rs, crates/agents/src/hook.rs, crates/agents/src/runner.rs, crates/app/src/agent_runner.rs during baseline 16-crate audit.",
+      "root_cause": "ToolExecutionError::from_error redacts message to 'the tool failed'; beacon mutation tools lack persona_id scope check; cancel/timeout leaves Running records; to_rig_history includes Error turns.",
+      "affected_files": [
+        "crates/agents/src/tools/beacons.rs",
+        "crates/agents/src/tools/calendar.rs",
+        "crates/agents/src/tools/tasks.rs",
+        "crates/agents/src/tools/library.rs",
+        "crates/agents/src/tools/memory.rs",
+        "crates/agents/src/hook.rs",
+        "crates/agents/src/runner.rs",
+        "crates/app/src/agent_runner.rs"
+      ],
+      "affected_functions": [
+        "BeaconsAcknowledgeTool::call",
+        "BeaconsSnoozeTool::call",
+        "BeaconsResolveTool::call",
+        "AgentExecutionService::run_turn",
+        "TelemetryPermissionHook",
+        "to_rig_history",
+        "sanitize_args_json"
+      ],
+      "reproduction_procedure": "Pass invalid args to task_create -> LLM sees 'the tool failed'; call beacons_resolve on Persona B beacon from Persona A; cancel mid-tool.",
+      "expected_behavior": "LLM gets descriptive errors; beacon tools reject cross-persona UUIDs; cancelled tools finalize to Cancelled in SQLite/UI; only Completed messages enter history.",
+      "actual_behavior": "Errors redacted; Persona A mutates Persona B beacons; Running card stuck forever; Error text sent to LLM.",
+      "related_issues": [
+        "ISS-011",
+        "ISS-021"
+      ],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Use explicit ToolExecutionError constructors; enforce persona_id visibility in beacon tools; finalize in_flight tools on cancel/timeout; filter to_rig_history by Completed; harden validation and redaction.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Agent tests prove error detail visibility, cross-persona beacon rejection, cancel cleanup, and history filtering.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-014",
+      "wave": "W2",
+      "title": "list_persona_facts caps at 50; 5-min consolidation duplicates Knowledge facts endlessly",
+      "category": "logic-error",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "memory",
+      "supporting_evidence": "Verified in source inspection of crates/memory/src/service.rs, crates/memory/src/llm_adapter.rs during baseline 16-crate audit.",
+      "root_cause": "FactFilter::new() defaults limit=50; jamjet-engram consolidate() re-summarizes/reflects the same facts every 300s; DreadnoughtLlmAdapter ignores response_format and breaks on uppercase/prose fences.",
+      "affected_files": [
+        "crates/memory/src/service.rs",
+        "crates/memory/src/llm_adapter.rs"
+      ],
+      "affected_functions": [
+        "EngramMemoryService::list_persona_facts",
+        "consolidate_persona",
+        "DreadnoughtLlmAdapter::structured_output",
+        "strip_markdown_json_fence"
+      ],
+      "reproduction_procedure": "Store 60 facts and call list_persona_facts -> returns 50; call consolidate_persona twice with >=25 facts -> duplicates summaries.",
+      "expected_behavior": "list_persona_facts returns all facts (>50); consolidate_persona avoids duplicate re-summarization when no new unconsolidated facts exist; structured_output parses JSON reliably.",
+      "actual_behavior": "Count stuck at 50; Knowledge facts multiply every 5m.",
+      "related_issues": [
+        "ISS-019"
+      ],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Override FactFilter limit (or paginate/high limit); guard consolidate_persona against redundant passes without new facts; set json_object response_format and robust JSON extraction.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Memory tests store >60 facts and verify full listing + idempotent consolidation + fenced JSON parsing.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-015",
+      "wave": "W2",
+      "title": "ScopedSqliteVectorStore cache race; format_recalled_context break; non-ASCII embedder",
+      "category": "concurrency",
+      "severity": "MEDIUM",
+      "priority": "P2",
+      "confidence": "CONFIRMED",
+      "subsystem": "memory",
+      "supporting_evidence": "Verified in source inspection of crates/memory/src/vector_store.rs, crates/memory/src/service.rs, crates/memory/src/embedder.rs during baseline 16-crate audit.",
+      "root_cause": "upsert yields across await before partitions.write() racing delete_by_scope; format_recalled_context breaks on first oversized fact; embedder uses to_ascii_lowercase and byte windows.",
+      "affected_files": [
+        "crates/memory/src/vector_store.rs",
+        "crates/memory/src/service.rs",
+        "crates/memory/src/embedder.rs"
+      ],
+      "affected_functions": [
+        "ScopedSqliteVectorStore::upsert",
+        "delete_by_scope",
+        "format_recalled_context",
+        "DeterministicLexicalEmbedder::embed_one"
+      ],
+      "reproduction_procedure": "Concurrent upsert + delete_by_scope leaves ghost vector; oversized first fact empties recalled context; non-ASCII uppercase fails recall.",
+      "expected_behavior": "Serialize store+cache mutations; skip oversized facts with continue; use Unicode lowercase and char trigrams.",
+      "actual_behavior": "Ghost vectors, dropped context, non-ASCII recall miss.",
+      "related_issues": [
+        "ISS-014"
+      ],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Coordinate SQLite+partition cache updates under a store lock or transactional sequence; change break->continue; update embedder to char trigrams and to_lowercase().",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Tests verify concurrent delete/upsert cleanliness, budget skip-continue, and Unicode/1-char embedding similarity.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-016",
+      "wave": "W2",
+      "title": "PersistenceClassifier inverted >=12-word confidence & operational precedence drops facts",
+      "category": "logic-error",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "context",
+      "supporting_evidence": "Verified in source inspection of crates/context/src/classifier.rs during baseline 16-crate audit.",
+      "root_cause": "classify_rules marks >=12-word non-prefix statements as TemporaryContext confidence=0.72 (uncertain=false), bypassing Tier-2 disambiguation and Engram extraction.",
+      "affected_files": [
+        "crates/context/src/classifier.rs"
+      ],
+      "affected_functions": [
+        "PersistenceClassifier::classify"
+      ],
+      "reproduction_procedure": "Classify 'I have two dogs named Max and Luna and I am moving from Austin to Seattle in June.'",
+      "expected_behavior": "Ambiguous biographical >=12-word inputs return uncertain=true (or Semantic/Episodic) so Tier-2 LLM / extraction runs.",
+      "actual_behavior": "Classified TemporaryContext confident -> permanently forgotten.",
+      "related_issues": [
+        "ISS-017"
+      ],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Treat unmatched >=12-word inputs as uncertain=true and prioritize explicit personal/semantic indicators ahead of broad operational substring matches.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Classifier unit tests cover >=12-word biographical statements and operational preference overlap.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-017",
+      "wave": "W2",
+      "title": "ContextAssembler exceeds token budget; injects Error/Cancelled turns; fragile JSON tier",
+      "category": "logic-error",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "context",
+      "supporting_evidence": "Verified in source inspection of crates/context/src/assembler.rs, crates/context/src/llm_tier.rs during baseline 16-crate audit.",
+      "root_cause": "assembler doesn't subtract Priority 1 tokens or bound latest message, drops operational blocks all-or-nothing, includes Error/Cancelled history; llm_tier ignores response_format and caps at 128 tokens.",
+      "affected_files": [
+        "crates/context/src/assembler.rs",
+        "crates/context/src/llm_tier.rs"
+      ],
+      "affected_functions": [
+        "ContextAssembler::assemble",
+        "disambiguate_with_dreadnought"
+      ],
+      "reproduction_procedure": "Assemble large system prompt + Error status history message; disambiguate with uppercase fenced JSON.",
+      "expected_behavior": "Hard budget max_context_tokens - completion_reserve never exceeded; Error/Cancelled/Streaming turns excluded; disambiguation sets response_format and handles fences/case.",
+      "actual_behavior": "Prompt overflows context window; error strings fed back as assistant turns.",
+      "related_issues": [
+        "ISS-016"
+      ],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Compute remaining budget sequentially from Priority 1, truncate oversized blocks/latest turn safely, filter history to Completed, harden disambiguate_with_dreadnought.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Context tests assert strict token bounds, status filtering, and fenced disambiguation.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-018",
+      "wave": "W2",
+      "title": "Unchanged New/Failed files re-hashed every 10s; deleted/symlink scan bugs",
+      "category": "performance",
+      "severity": "CRITICAL",
+      "priority": "P0",
+      "confidence": "CONFIRMED",
+      "subsystem": "library",
+      "supporting_evidence": "Verified in source inspection of crates/library/src/scanner.rs during baseline 16-crate audit.",
+      "root_cause": "scan_once falls through New/Failed rows into compute_sha256 and re-emits LibraryFilesDetected every 10s; deleted files never pruned; broken symlinks abort walk_dir; cyclic symlinks recurse infinitely.",
+      "affected_files": [
+        "crates/library/src/scanner.rs"
+      ],
+      "affected_functions": [
+        "LibraryScanner::scan_once",
+        "walk_dir"
+      ],
+      "reproduction_procedure": "Place a New or >64MiB Failed file in ~/library and run scan_once 3 times; add a broken symlink.",
+      "expected_behavior": "Unchanged New/Failed files are skipped without hashing or re-announcing; deleted files removed; broken/cyclic symlinks skipped without aborting.",
+      "actual_behavior": "Continuous disk SHA-256 thrashing and event spam every 10s; broken symlink blinds entire scanner.",
+      "related_issues": [
+        "ISS-009",
+        "ISS-019"
+      ],
+      "dependencies": [
+        "ISS-009"
+      ],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Short-circuit unchanged New/Failed files by size+mtime; reconcile missing DB rows; use symlink_metadata + canonical dir visited set + per-file error isolation.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Library tests prove unchanged New/Failed files do not re-hash/re-announce, deleted files reconcile, and broken/cyclic symlinks don't abort.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-019",
+      "wave": "W2",
+      "title": "Global library vs single-persona Engram conflict; ingest_file races & chunk leaks",
+      "category": "data-integrity",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "library",
+      "supporting_evidence": "Verified in source inspection of crates/library/src/service.rs, crates/library/src/ingest.rs, crates/memory/src/service.rs, crates/app/src/commands.rs during baseline 16-crate audit.",
+      "root_cause": "library_files is global while chunks go to one persona's scope; ingest_file lacks op_lock and races decline_file; re-ingest/cancel leaks stale/duplicate chunks; commands.rs blocks cmd_rx during ingest.",
+      "affected_files": [
+        "crates/library/src/service.rs",
+        "crates/library/src/ingest.rs",
+        "crates/memory/src/service.rs",
+        "crates/app/src/commands.rs"
+      ],
+      "affected_functions": [
+        "LibraryService::ingest_file",
+        "LibraryService::search_library",
+        "run_ingestion",
+        "perform_ingest",
+        "EngramMemoryService::recall_for_turn",
+        "handle_ui_command"
+      ],
+      "reproduction_procedure": "Ingest doc under Persona A then switch to Persona B and recall/search; race ingest_file with decline_file; re-ingest modified file.",
+      "expected_behavior": "Ingested library chunks are globally recallable across personas while personal memories stay isolated; ingest serialized against decline/scan; re-ingest replaces old chunks; ingest runs non-blocking & cancellable.",
+      "actual_behavior": "Persona B gets 0 chunks for Ingested doc; decline overwritten; duplicate chunks accumulate.",
+      "related_issues": [
+        "ISS-009",
+        "ISS-018"
+      ],
+      "dependencies": [
+        "ISS-008",
+        "ISS-009"
+      ],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Store/query library chunks in shared global library scope (alongside persona scope in recall_for_turn, directly in search_library), acquire op_lock/guard declined, delete prior chunks on re-ingest/rollback on cancel, spawn ingest in commands.rs.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Tests verify cross-persona library recall with persona-fact isolation, re-ingest deduplication, and decline race safety.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-020",
+      "wave": "W3",
+      "title": "rrule subsecond truncation drops 1st occurrence; active recurring window miss; clock skew",
+      "category": "logic-error",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "calendar",
+      "supporting_evidence": "Verified in source inspection of crates/calendar/src/recurrence.rs, crates/calendar/src/service.rs, crates/calendar/src/catchup.rs, crates/calendar/src/sync.rs, crates/storage/src/repo_calendar.rs during baseline 16-crate audit.",
+      "root_cause": "rrule compares 0ns candidates against subsecond dtstart; list_events_in_window passes window_start directly; add_task_dependency misses exists check; run_catchup_tick errors on backward clock; Scheduled->Scheduled resets InProgress; non-atomic reminders.",
+      "affected_files": [
+        "crates/calendar/src/recurrence.rs",
+        "crates/calendar/src/service.rs",
+        "crates/calendar/src/catchup.rs",
+        "crates/calendar/src/sync.rs",
+        "crates/storage/src/repo_calendar.rs"
+      ],
+      "affected_functions": [
+        "expand_rrule_occurrences",
+        "CalendarService::list_events_in_window",
+        "add_task_dependency",
+        "run_catchup_tick",
+        "update_event_status",
+        "mark_reminder_fired"
+      ],
+      "reproduction_procedure": "Create routine with Utc::now() (subsec > 0) and FREQ=DAILY;COUNT=1 and run catchup -> 0 occurrences today.",
+      "expected_behavior": "First occurrence materializes on start day; ongoing recurring events appear in window; backward clock skew recovers; InProgress preserved on no-op; reminders fire atomically only for active items.",
+      "actual_behavior": "First occurrence silently skipped; ongoing recurring events disappear; catchup deadlocks on clock step back.",
+      "related_issues": [
+        "ISS-001"
+      ],
+      "dependencies": [
+        "ISS-001"
+      ],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Truncate dtstart nanoseconds to 0; expand recurring window from window_start-duration; clamp clock skew; validate target existence & transactional link/unlink; atomic reminder fired update.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Calendar tests cover subsecond dtstart, in-progress recurring query, backward clock, no-op status preservation, and reminder atomicity.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-021",
+      "wave": "W3",
+      "title": "Non-toasting beacons invisible in UI; cross-persona dedup/cooldown & dismiss-respawn loop",
+      "category": "security",
+      "severity": "CRITICAL",
+      "priority": "P0",
+      "confidence": "CONFIRMED",
+      "subsystem": "beacons",
+      "supporting_evidence": "Verified in source inspection of crates/beacons/src/evaluator.rs, crates/beacons/src/engine.rs, crates/core/src/beacons.rs, crates/storage/src/repo_beacons.rs, crates/storage/src/repo_beacons_codec.rs, crates/app/src/subscribers.rs during baseline 16-crate audit.",
+      "root_cause": "evaluate_tick only increments changed_count when should_toast=true; idx_beacons_open_dedup/find_open_by_dedup_key/last_terminal_timestamp/dismiss_ratio ignore scope_key and dedup_key; list_for_scope(None) leaks all; from_scope_key fails open.",
+      "affected_files": [
+        "crates/beacons/src/evaluator.rs",
+        "crates/beacons/src/engine.rs",
+        "crates/core/src/beacons.rs",
+        "crates/storage/src/repo_beacons.rs",
+        "crates/storage/src/repo_beacons_codec.rs",
+        "crates/app/src/subscribers.rs"
+      ],
+      "affected_functions": [
+        "BeaconService::evaluate_tick",
+        "emit_or_update",
+        "BeaconScope::from_scope_key",
+        "BeaconRepository::find_open_by_dedup_key",
+        "list_for_scope",
+        "last_terminal_timestamp",
+        "dismiss_ratio"
+      ],
+      "reproduction_procedure": "Create Advisory upcoming event / Actionable overdue task -> evaluate_tick -> changed_count == 0 -> never pushed to UI; emit same dedup_key under Persona A & B.",
+      "expected_behavior": "UI receives BeaconsUpdated on any new/changed beacon; dedup/cooldown/dismissal strictly scoped; dismissed entity doesn't respawn-spam; malformed scope_key rejected.",
+      "actual_behavior": "Beacons invisible in UI; Persona A leaks into/silences Persona B; dismissed beacons respawn-loop.",
+      "related_issues": [
+        "ISS-022",
+        "ISS-023"
+      ],
+      "dependencies": [
+        "ISS-005"
+      ],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Add migration 006_beacon_scope_isolation.sql with UNIQUE(scope_key, dedup_key); scope all repo queries; return error on invalid scope_key; track changed_count independently of should_toast; suppress respawn after dismissal unless escalated.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Beacons + migration tests prove non-toasting UI updates, strict persona dedup/cooldown isolation, and no dismiss respawn spam.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-022",
+      "wave": "W3",
+      "title": "Recurring beacons silent; completed/healthy beacons stay open; expired snooze toast; kind_json lost",
+      "category": "logic-error",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "beacons",
+      "supporting_evidence": "Verified in source inspection of crates/beacons/src/evaluator.rs, crates/beacons/src/engine.rs, crates/beacons/src/lifecycle.rs, crates/beacons/src/producers.rs, crates/storage/src/repo_beacons.rs during baseline 16-crate audit.",
+      "root_cause": "evaluate_tick ignores ev.rrule, never resolves finished tasks/events, checks snooze wake before expiry, skips salience refresh; producers ignores Healthy; transition_beacon_tx omits kind_json.",
+      "affected_files": [
+        "crates/beacons/src/evaluator.rs",
+        "crates/beacons/src/engine.rs",
+        "crates/beacons/src/lifecycle.rs",
+        "crates/beacons/src/producers.rs",
+        "crates/storage/src/repo_beacons.rs"
+      ],
+      "affected_functions": [
+        "BeaconService::evaluate_tick",
+        "reconcile_startup",
+        "emit_or_update",
+        "handle_domain_event",
+        "BeaconRepository::transition_beacon_tx"
+      ],
+      "reproduction_procedure": "Mark overdue task Done or recover engine to Healthy -> beacon stays Active; snooze past expires_at -> fires stale Urgent toast.",
+      "expected_behavior": "Recurring events emit beacons per occurrence; done tasks/events & Healthy engine auto-resolve beacons; expired snoozes expire silently; Critical escalation wakes snooze; kind_json persists.",
+      "actual_behavior": "Stale Critical/Overdue alerts stay Active; expired snoozes toast; escalation kind_json lost.",
+      "related_issues": [
+        "ISS-021"
+      ],
+      "dependencies": [
+        "ISS-020",
+        "ISS-021"
+      ],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Expand recurring events in evaluator, auto-resolve done/cancelled/deleted/healthy beacons, check expiry before wake, persist kind_json in transition_beacon_tx, include task_id in reminder dedup_key, refresh salience.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Beacons tests verify recurring beacons, runtime auto-resolution, expired snooze handling, and kind_json persistence.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-023",
+      "wave": "W3",
+      "title": "Startup run_catchup_tick runs before EventBus subscriber, losing downtime reminders",
+      "category": "concurrency",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "app",
+      "supporting_evidence": "Verified in source inspection of crates/app/src/runtime.rs, crates/app/src/commands_beacons.rs during baseline 16-crate audit.",
+      "root_cause": "AppRuntime::start runs calendar.run_catchup_tick before spawn_beacon_event_listener subscribes; RecvError::Lagged drops events without reconciling.",
+      "affected_files": [
+        "crates/app/src/runtime.rs",
+        "crates/app/src/commands_beacons.rs"
+      ],
+      "affected_functions": [
+        "AppRuntime::start",
+        "spawn_beacon_event_listener"
+      ],
+      "reproduction_procedure": "Seed due unfired reminder in SQLite before AppRuntime::start -> fired_at set in DB with 0 beacons created.",
+      "expected_behavior": "Subscribe EventBus listener before initial catchup tick (and reconcile on Lagged) so downtime reminders produce beacons/toasts.",
+      "actual_behavior": "Downtime reminders silently marked fired and lost.",
+      "related_issues": [
+        "ISS-021",
+        "ISS-022"
+      ],
+      "dependencies": [
+        "ISS-021"
+      ],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Register EventBus beacon listener prior to initial catch-up tick (or flush missed reminders after subscription) and trigger refresh on Lagged.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "E2E startup test confirms pre-existing due reminder produces an Active Attention Beacon.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-024",
+      "wave": "W3",
+      "title": "Focus Mode, Quiet Hours, Verify, and Tools settings reset on every restart",
+      "category": "persistence",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "app",
+      "supporting_evidence": "Verified in source inspection of crates/app/src/runtime.rs, crates/app/src/commands.rs, crates/app/src/commands_beacons.rs during baseline 16-crate audit.",
+      "root_cause": "SetFocusMode, UpdateQuietHours, SetVerificationEnabled, and SetToolsEnabled mutate in-memory state without writing SQLite app_state.",
+      "affected_files": [
+        "crates/app/src/runtime.rs",
+        "crates/app/src/commands.rs",
+        "crates/app/src/commands_beacons.rs"
+      ],
+      "affected_functions": [
+        "AppRuntime::start",
+        "handle_ui_command",
+        "handle_beacon_command"
+      ],
+      "reproduction_procedure": "Toggle Focus Mode, Quiet Hours, Verify, or Tools ON, restart AppRuntime -> all reset to defaults.",
+      "expected_behavior": "Persisted settings survive AppRuntime restarts cleanly.",
+      "actual_behavior": "User settings silently reset on restart.",
+      "related_issues": [],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Persist quiet_config, verify_enabled, and tools_enabled in SQLite app_state and hydrate on startup.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "E2E restart test confirms Focus Mode, Quiet Hours, Verify, and Tools persist across restart.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-025",
+      "wave": "W3",
+      "title": "Auto-rename checks 'General' instead of 'New Chat' and never refreshes UI title",
+      "category": "functional-bug",
+      "severity": "MEDIUM",
+      "priority": "P2",
+      "confidence": "CONFIRMED",
+      "subsystem": "app",
+      "supporting_evidence": "Verified in source inspection of crates/app/src/turn_runner.rs, crates/app/src/commands.rs during baseline 16-crate audit.",
+      "root_cause": "turn_runner checks c.title == 'General' while handle_new_conversation creates 'New Chat', and rename never emits updated conversation list to UI.",
+      "affected_files": [
+        "crates/app/src/turn_runner.rs",
+        "crates/app/src/commands.rs"
+      ],
+      "affected_functions": [
+        "dispatch_send_message",
+        "handle_new_conversation"
+      ],
+      "reproduction_procedure": "Click + New Chat and send a message -> title stays 'New Chat' in UI even after rename.",
+      "expected_behavior": "First user message renames 'General' or 'New Chat' and updates UI thread title.",
+      "actual_behavior": "New conversations stay named 'New Chat' indefinitely.",
+      "related_issues": [],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Rename when title is 'General' or 'New Chat' and emit updated conversation metadata to UI.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "E2E test verifies new conversation auto-renames and emits updated title.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-026",
+      "wave": "W4",
+      "title": "Chat composer unfocused on launch, no cursor/mid-text edit, unbounded height, draft drop",
+      "category": "ux-input",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "ui",
+      "supporting_evidence": "Verified in source inspection of crates/ui/src/chat/composer.rs, crates/ui/src/chat/view.rs, crates/ui/src/chat/stage.rs, crates/app/src/gui.rs during baseline 16-crate audit.",
+      "root_cause": "gui.rs never focuses composer on window open; ChatComposer lacks cursor index/arrow/Home/End/Delete/Ctrl-A/C/max_h/scroll; dispatch clears draft before checking active_conversation.",
+      "affected_files": [
+        "crates/ui/src/chat/composer.rs",
+        "crates/ui/src/chat/view.rs",
+        "crates/ui/src/chat/stage.rs",
+        "crates/app/src/gui.rs"
+      ],
+      "affected_functions": [
+        "ChatComposer::handle_key_down",
+        "ChatComposer::render",
+        "ChatWorkspaceView::dispatch_submit_or_stop",
+        "gui::run_desktop"
+      ],
+      "reproduction_procedure": "Launch app and type without clicking; press Left/Delete; paste 30 lines; submit when active_conversation=None.",
+      "expected_behavior": "Composer focused on launch, supports full cursor editing, caps height with scroll, and preserves draft if unhydrated.",
+      "actual_behavior": "Typing ignored until clicked; mid-text edits impossible; long paste crushes chat list; pre-hydration submit loses draft.",
+      "related_issues": [],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Focus composer on window creation, implement char-cursor editing & focus border & max_h scroll, validate active_conversation before take_submit_text.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "GPUI tests verify cursor editing, Ctrl+A/Left/Delete/Shift+Enter, Ctrl+Enter ignored, and pre-hydration draft preservation.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-027",
+      "wave": "W4",
+      "title": "390px inspector clips Rules/tabs/buttons; nested scroll traps; progress-ops-scroll min_h_0",
+      "category": "layout",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "ui",
+      "supporting_evidence": "Verified in source inspection of crates/ui/src/beacons/drawer.rs, crates/ui/src/beacons/settings.rs, crates/ui/src/calendar/mod.rs, crates/ui/src/calendar/views.rs, crates/ui/src/persona_panel.rs, crates/ui/src/diagnostics.rs, crates/ui/src/library_panel.rs, crates/ui/src/progress_window.rs during baseline 16-crate audit.",
+      "root_cause": "Single non-wrapping horizontal rows inside w(px(390.0)) inspector clip right-side controls off-screen; nested max_h_48 scrolls trap events; progress_window omits min_h_0.",
+      "affected_files": [
+        "crates/ui/src/beacons/drawer.rs",
+        "crates/ui/src/beacons/settings.rs",
+        "crates/ui/src/calendar/mod.rs",
+        "crates/ui/src/calendar/views.rs",
+        "crates/ui/src/persona_panel.rs",
+        "crates/ui/src/diagnostics.rs",
+        "crates/ui/src/library_panel.rs",
+        "crates/ui/src/progress_window.rs"
+      ],
+      "affected_functions": [
+        "render_beacons_drawer",
+        "render_beacon_settings",
+        "render_calendar_panel",
+        "render_persona_panel",
+        "render_diagnostics_panel",
+        "render_library_panel",
+        "ProgressWindowView::render"
+      ],
+      "reproduction_procedure": "Open Beacons/Calendar/Personas/Diagnostics/Library in 390px inspector -> Rules button and right-side tabs/actions clipped.",
+      "expected_behavior": "All inspector rows wrap or stack cleanly within 390px with zero clipped controls; no nested max_h_48 traps; progress scroll has min_h_0.",
+      "actual_behavior": "Rules button unreachable; tabs/buttons clipped off-screen.",
+      "related_issues": [
+        "ISS-028"
+      ],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Refactor cramped inspector rows into stacked/flex_wrap rows with min_w_0, remove nested max_h_48 scroll containers, add min_h_0 to progress-ops-scroll.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "GPUI render tests + code audit confirm all inspector controls fit within 390px.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-028",
+      "wave": "W4",
+      "title": "Stubbed Persona/Calendar/Thread/Beacon-settings CRUD editors; unwired RefreshBeacons; UTC Day/Agenda",
+      "category": "incomplete-feature",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "ui",
+      "supporting_evidence": "Verified in source inspection of crates/ui/src/bridge.rs, crates/ui/src/persona_panel.rs, crates/ui/src/calendar/editors.rs, crates/ui/src/calendar/views.rs, crates/ui/src/calendar/mod.rs, crates/ui/src/beacons/settings.rs, crates/ui/src/beacons/drawer.rs, crates/ui/src/layout/inspector.rs, crates/app/src/commands.rs, crates/app/src/commands_calendar.rs during baseline 16-crate audit.",
+      "root_cause": "CreatePersona/CreateEvent/CreateTask/CreateRoutine send hardcoded templates; UpdatePersona only toggles voice provider; Routines/Threads undeletable; QuietHours/Rules read-only; RefreshBeacons unwired; Day UTC-only; Agenda skips tasks.",
+      "affected_files": [
+        "crates/ui/src/bridge.rs",
+        "crates/ui/src/persona_panel.rs",
+        "crates/ui/src/calendar/editors.rs",
+        "crates/ui/src/calendar/views.rs",
+        "crates/ui/src/calendar/mod.rs",
+        "crates/ui/src/beacons/settings.rs",
+        "crates/ui/src/beacons/drawer.rs",
+        "crates/ui/src/layout/inspector.rs",
+        "crates/app/src/commands.rs",
+        "crates/app/src/commands_calendar.rs"
+      ],
+      "affected_functions": [
+        "UiCommand",
+        "render_persona_panel",
+        "render_calendar_editors",
+        "render_calendar_views",
+        "render_beacon_settings",
+        "render_inspector_studio"
+      ],
+      "reproduction_procedure": "Attempt to name a persona, edit system prompt, create custom task/event, delete routine, rename thread, or edit quiet hours.",
+      "expected_behavior": "Users can enter custom names/prompts/titles/dates/RRULEs via reusable interactive text inputs, delete/toggle routines, rename/delete threads, edit Quiet Hours/cooldowns, refresh beacons, and view local Day + Agenda tasks.",
+      "actual_behavior": "All CRUD editors are hardcoded static buttons or read-only labels.",
+      "related_issues": [
+        "ISS-027",
+        "ISS-029"
+      ],
+      "dependencies": [
+        "ISS-026",
+        "ISS-027"
+      ],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Add reusable UiTextInput component; wire interactive editors for Personas, Calendar/Tasks/Routines, Threads, and Beacon Settings + RefreshBeacons + delete confirmations + local Day/Agenda tasks.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "GPUI tests verify interactive text input editing and command dispatch for Persona, Calendar, Thread, and Beacon settings.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-029",
+      "wave": "W4",
+      "title": "EngineStatus wipes unrelated errors; Hydrated leaks state; unguarded emotion; missing cx.notify()",
+      "category": "state-management",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "ui",
+      "supporting_evidence": "Verified in source inspection of crates/ui/src/chat/state.rs, crates/ui/src/chat/stage.rs, crates/ui/src/calendar/mod.rs, crates/ui/src/calendar/editors.rs during baseline 16-crate audit.",
+      "root_cause": "EngineStatus Healthy clears banner_error; Hydrated retains verify_reports/stages/errors/composer; EmotionStateUpdated lacks persona_id check; Calendar tabs/editors omit cx.notify(); toast_beacon persists after opening drawer.",
+      "affected_files": [
+        "crates/ui/src/chat/state.rs",
+        "crates/ui/src/chat/stage.rs",
+        "crates/ui/src/calendar/mod.rs",
+        "crates/ui/src/calendar/editors.rs"
+      ],
+      "affected_functions": [
+        "ChatWorkspaceView::apply_ui_event",
+        "render_center_stage",
+        "render_calendar_panel"
+      ],
+      "reproduction_procedure": "Trigger StreamError banner then wait <=15s for healthy probe -> banner vanishes; click Calendar tab -> UI frozen until heartbeat tick.",
+      "expected_behavior": "Separate engine_error vs action_error; clear per-thread state on Hydrated; guard EmotionStateUpdated by persona_id; notify on local Calendar interactions; clear toast when opening Beacons.",
+      "actual_behavior": "Error banners vanish prematurely; stale state leaks; Calendar UI visually frozen on click.",
+      "related_issues": [],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Split error banners, sanitize Hydrated/EmotionStateUpdated/VerificationReportReady/ToolExecutionUpdated/beacon_pulse state transitions, add cx.notify() to Calendar click handlers.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "GPUI tests verify error persistence across healthy probes, clean Hydrated reset, emotion persona guard, and toast/pulse state.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-030",
+      "wave": "W4",
+      "title": "Markdown tables mash cells; nested lists/code corrupt blocks; links drop URLs",
+      "category": "rendering",
+      "severity": "HIGH",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "ui",
+      "supporting_evidence": "Verified in source inspection of crates/ui/src/markdown.rs, crates/ui/src/chat/message_view.rs during baseline 16-crate audit.",
+      "root_cause": "Markdown parser enables ENABLE_TABLES without handling Table tags, uses bool in_list_item instead of depth, skips Paragraph newlines in lists/quotes, drops Link URLs, omits ordered numbering.",
+      "affected_files": [
+        "crates/ui/src/markdown.rs",
+        "crates/ui/src/chat/message_view.rs"
+      ],
+      "affected_functions": [
+        "parse_markdown_blocks",
+        "render_markdown"
+      ],
+      "reproduction_procedure": "Parse markdown table, nested list with code block, blockquote with 2 paragraphs, and [link](https://example.com).",
+      "expected_behavior": "Tables render cleanly row-by-row; nested lists/code preserve structure; links show URLs; code blocks support horizontal overflow & copy feedback.",
+      "actual_behavior": "Table cells mash into 'NameValueFoo42'; nested code splits list; link URLs invisible.",
+      "related_issues": [],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Implement structured table block parsing, list depth counter, paragraph spacing in quotes/lists, visible link URLs, ordered list numbering, and copy feedback.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Unit tests cover tables, nested lists+code, multi-para blockquotes, ordered lists, and link URLs.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    },
+    {
+      "id": "ISS-031",
+      "wave": "W4",
+      "title": "Progress window close handle leak; Decline contrast; font reload ignores disk & duplicates buffers",
+      "category": "ux-polish",
+      "severity": "MEDIUM",
+      "priority": "P2",
+      "confidence": "CONFIRMED",
+      "subsystem": "ui",
+      "supporting_evidence": "Verified in source inspection of crates/app/src/gui.rs, crates/ui/src/progress_window.rs, crates/ui/src/library_panel.rs, crates/ui/src/typography/mod.rs, crates/ui/src/typography/loader.rs, crates/ui/src/diagnostics.rs, crates/ui/src/chat/view.rs during baseline 16-crate audit.",
+      "root_cause": "gui.rs never clears progress_win if user closes window manually; Decline uses dark text on danger bg; FontManager re-adds duplicate buffers without re-reading config.toml; cmd_tx drops silently.",
+      "affected_files": [
+        "crates/app/src/gui.rs",
+        "crates/ui/src/progress_window.rs",
+        "crates/ui/src/library_panel.rs",
+        "crates/ui/src/typography/mod.rs",
+        "crates/ui/src/typography/loader.rs",
+        "crates/ui/src/diagnostics.rs",
+        "crates/ui/src/chat/view.rs"
+      ],
+      "affected_functions": [
+        "gui::run_desktop",
+        "ProgressWindowView::new",
+        "render_library_panel",
+        "FontManager::reload_in_gpui",
+        "ChatWorkspaceView::send_cmd"
+      ],
+      "reproduction_procedure": "Close progress window via OS close button while active -> future ops blocked; inspect Decline contrast; click Reload Fonts multiple times.",
+      "expected_behavior": "Manual progress close clears slot cleanly; Decline uses text_on_accent; FontManager avoids duplicate registration and reloads config; dropped cmds logged.",
+      "actual_behavior": "Progress window stuck closed; low-contrast Decline button; duplicate font buffers.",
+      "related_issues": [],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Handle progress window close lifecycle, fix Decline text_on_accent contrast, deduplicate font registration & validate all .ttc faces & case-insensitive match, log send_cmd errors.",
+      "reviewer_decisions": {
+        "coding_specialist": "pending",
+        "programming_bug_expert": "pending"
+      },
+      "implementation_history": [],
+      "acceptance_criteria": "Typography, contrast, and cancel feedback unit/GPUI tests pass.",
+      "verification_evidence": null,
+      "final_disposition": "open"
+    }
+  ]
+}

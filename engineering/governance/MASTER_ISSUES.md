@@ -1,0 +1,50 @@
+# Master Issue Register
+
+**Baseline Commit:** `8b60b5a` (`main`) | **Last Updated:** 2026-12-15T01:56:00Z
+
+## Live Issue Dashboard
+| Status | Count |
+|---|---:|
+| Discovered | 31 |
+| Active / In Progress | 0 |
+| Pending Proposal / Review | 31 |
+| Implementing | 0 |
+| Verifying | 0 |
+| Resolved | 0 |
+| Blocked / Deferred / Rejected | 0 |
+
+## Issue Index (Authoritative Schema: `engineering/governance/issues.json`)
+
+| ID | Wave | Sev | Conf | Subsystem | Title | Status |
+|---|---|---|---|---|---|---|
+| ISS-001 | W1 | CRIT | CONFIRMED | `storage` | `INSERT OR REPLACE` cascade-deletes reminders, dependencies, subtasks, routine history | pending |
+| ISS-002 | W1 | CRIT | CONFIRMED | `persona` | Self-switch re-entrant `RwLock::read()` deadlock in `switch_persona` | pending |
+| ISS-003 | W1 | CRIT | CONFIRMED | `persona`/`storage` | Cross-persona conversation/message bleed in `select_conversation` & `ChatRepository` | pending |
+| ISS-004 | W1 | CRIT | CONFIRMED | `emotion` | Circadian 1Hz tick saturates PAD to `±1.0`; lost direction/cues; mapper/prose bugs | pending |
+| ISS-005 | W1 | HIGH | CONFIRMED | `persona`/`storage`/`app` | `delete_persona` stale-snapshot chat wipe, lockless active delete, emotion flush race | pending |
+| ISS-006 | W1 | HIGH | CONFIRMED | `core` | `AppConfig::save_to_path` crashes (`ENOENT`) on bare relative `--config` path | pending |
+| ISS-007 | W1 | HIGH | CONFIRMED | `heartbeat` | `Instant` phase drift skips ~50% of 1s ticks; `tick_seq` rewind; unawaited shutdown | pending |
+| ISS-008 | W1 | HIGH | CONFIRMED | `progress` | `cancel()` ignores `cancellable`, emits false failure; window flash; 20Hz UI noise | pending |
+| ISS-009 | W1 | MED | CONFIRMED | `storage` | `VerifyRepository::get_report` fails on `{}`; `LibraryRepository` decline/upsert bugs | pending |
+| ISS-010 | W2 | CRIT | CONFIRMED | `engine`/`app` | SSE split UTF-8 corruption, silent truncation, no header timeout, prefilled `</think>` leak | pending |
+| ISS-011 | W2 | CRIT | CONFIRMED | `agents` | `/v1/v1` 404 on `/v1` `base_url`; fake Bearer auth; cancel/timeout transport gaps | pending |
+| ISS-012 | W2 | CRIT | CONFIRMED | `verify`/`app` | CoV discards `json_mode`, rubber-stamps non-JSON as Confirmed, starves evidence | pending |
+| ISS-013 | W2 | HIGH | CONFIRMED | `agents`/`app` | Redacted tool errors; beacon tool scope leak; stuck `Running` cards; error history bleed | pending |
+| ISS-014 | W2 | HIGH | CONFIRMED | `memory` | `list_persona_facts` caps at 50; 5-min consolidation duplicates Knowledge facts endlessly | pending |
+| ISS-015 | W2 | MED | CONFIRMED | `memory` | `ScopedSqliteVectorStore` cache race; `format_recalled_context` break; non-ASCII embedder | pending |
+| ISS-016 | W2 | HIGH | CONFIRMED | `context` | `PersistenceClassifier` inverted >=12-word confidence & operational precedence drops facts | pending |
+| ISS-017 | W2 | HIGH | CONFIRMED | `context` | `ContextAssembler` exceeds token budget; injects Error/Cancelled turns; fragile JSON tier | pending |
+| ISS-018 | W2 | CRIT | CONFIRMED | `library`/`app` | Unchanged `New`/`Failed` files re-hashed every 10s; deleted/symlink scan bugs | pending |
+| ISS-019 | W2 | HIGH | CONFIRMED | `library`/`memory`/`app` | Global library vs single-persona Engram conflict; `ingest_file` races & chunk leaks | pending |
+| ISS-020 | W3 | HIGH | CONFIRMED | `calendar`/`storage` | `rrule` subsecond truncation drops 1st occurrence; active recurring window miss; clock skew | pending |
+| ISS-021 | W3 | CRIT | CONFIRMED | `beacons`/`core`/`storage` | Non-toasting beacons invisible in UI; cross-persona dedup/cooldown & dismiss-respawn loop | pending |
+| ISS-022 | W3 | HIGH | CONFIRMED | `beacons`/`storage` | Recurring beacons silent; completed/healthy beacons stay open; expired snooze toast; `kind_json` lost | pending |
+| ISS-023 | W3 | HIGH | CONFIRMED | `app` | Startup `run_catchup_tick` runs before `EventBus` subscriber, losing downtime reminders | pending |
+| ISS-024 | W3 | HIGH | CONFIRMED | `app`/`beacons` | Focus Mode, Quiet Hours, Verify, and Tools settings reset on every restart | pending |
+| ISS-025 | W3 | MED | CONFIRMED | `app` | Auto-rename checks `"General"` instead of `"New Chat"` and never refreshes UI title | pending |
+| ISS-026 | W4 | HIGH | CONFIRMED | `ui`/`app` | Chat composer unfocused on launch, no IME/cursor/mid-text edit, unbounded height, draft drop | pending |
+| ISS-027 | W4 | HIGH | CONFIRMED | `ui` | `390px` inspector clips `Rules`/tabs/buttons; nested scroll traps; `progress-ops-scroll` `min_h_0` | pending |
+| ISS-028 | W4 | HIGH | CONFIRMED | `ui`/`app` | Stubbed Persona/Calendar/Thread/Beacon-settings CRUD editors; unwired `RefreshBeacons`; UTC Day/Agenda | pending |
+| ISS-029 | W4 | HIGH | CONFIRMED | `ui` | `EngineStatus` wipes unrelated errors; `Hydrated` leaks state; unguarded emotion; missing `cx.notify()` | pending |
+| ISS-030 | W4 | HIGH | CONFIRMED | `ui` | Markdown tables mash cells; nested lists/code corrupt blocks; links drop URLs | pending |
+| ISS-031 | W4 | MED | CONFIRMED | `ui`/`app` | Progress window close handle leak; Decline contrast; font reload ignores disk & duplicates buffers | pending |

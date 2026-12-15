@@ -1,0 +1,37 @@
+{
+  "timestamp": "2026-12-15T02:00:27Z",
+  "commit": "8b60b5a",
+  "hardware": "Ryzen 9 5900X / 31GiB / RTX 5060 Ti 16311 MiB (driver 620.73.04) / Linux 7.3.6-200.fc44.x86_64",
+  "toolchain": "rustc 1.99.1 / cargo 1.99.1",
+  "verify_script": {
+    "command": "./scripts/verify.sh",
+    "gates_passed": "8/8",
+    "duration": "2m54s"
+  },
+  "smoke_headless": {
+    "command": "target/debug/companion --config <tmp> --smoke-headless",
+    "exit_code": 0,
+    "heartbeat_tick": 2,
+    "elapsed_s": 2.52,
+    "rss_kb": 39852
+  },
+  "criterion_command_flags": "--sample-size 10 --warm-up-time 0.5 --measurement-time 1.0",
+  "benchmarks": {
+    "sqlite_wal_insert_message": { "median": 90.361, "unit": "us" },
+    "sqlite_wal_list_messages": { "median": 49.371, "unit": "ms" },
+    "reasoning_stream_parser_turn": { "median": 493.92, "unit": "ns" },
+    "heartbeat_diagnostics_snapshot_read": { "median": 133.02, "unit": "ns" },
+    "emotion_tick": { "median": 1.8976, "unit": "us" },
+    "emotion_snapshot_serialize": { "median": 27.307, "unit": "us" },
+    "engram_scoped_vector_recall_1k": { "median": 809.06, "unit": "us" },
+    "library_metadata_scan_50_files": { "median": 2.2183, "unit": "ms" },
+    "library_chunk_10k_chars": { "median": 17.426, "unit": "us" },
+    "context_classify_turn": { "median": 176.20, "unit": "ns" },
+    "context_assemble_40_turns": { "median": 1.9243, "unit": "us" },
+    "calendar_rrule_expand_30_days": { "median": 6.6582, "unit": "us" },
+    "calendar_format_upcoming_schedule": { "median": 124.98, "unit": "us" },
+    "beacons_compute_salience": { "median": 12.116, "unit": "ns" },
+    "agents_sanitize_args_json": { "median": 1.1874, "unit": "us" },
+    "agents_tool_schema_generate": { "median": 3.6198, "unit": "us" }
+  }
+}

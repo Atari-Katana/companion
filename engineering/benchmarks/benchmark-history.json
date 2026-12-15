@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "label": "initial-baseline",
+      "timestamp": "2026-12-15T02:00:27Z",
+      "commit": "8b60b5a",
+      "baseline_file": "engineering/benchmarks/baseline.json"
+    }
+  ]
+}
