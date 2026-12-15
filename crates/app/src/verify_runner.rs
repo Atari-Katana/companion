@@ -21,13 +21,14 @@ use companion_core::{
 use companion_engine::{ChatPromptMessage, DreadnoughtClient};
 use companion_library::LibraryService;
 use companion_memory::EngramMemoryService;
+use companion_persona::PersonaManager;
 use companion_storage::{ChatRepository, ToolRepository, VerifyRepository};
 use companion_ui::UiEvent;
 use companion_verify::{VerificationPipeline, VerifyError, VerifyTurnRequest};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent_runner::spawn_engram_extraction;
+use crate::agent_runner::spawn_post_turn_pipeline;
 use crate::commands::emit_library_files;
 use crate::commands_beacons::emit_beacons_for_persona;
 use crate::commands_calendar::emit_calendar_state;
@@ -49,6 +50,7 @@ pub(crate) struct VerifyTurnArgs {
     pub verify_repo: VerifyRepository,
     pub repo: ChatRepository,
     pub memory: EngramMemoryService,
+    pub persona_mgr: Arc<PersonaManager>,
     pub event_tx: mpsc::Sender<UiEvent>,
     pub active_streams: Arc<Mutex<HashMap<ConversationId, ActiveStreamState>>>,
     pub persona_id: PersonaId,
@@ -62,6 +64,7 @@ pub(crate) struct VerifyTurnArgs {
     pub initial_class: ClassificationDecision,
     pub agent_ctx: Option<VerifiedAgentContext>,
     pub cancel: CancellationToken,
+    pub bg_cancel: CancellationToken,
 }
 
 pub(crate) async fn run_verified_turn(args: VerifyTurnArgs) {
@@ -232,15 +235,17 @@ pub(crate) async fn run_verified_turn(args: VerifyTurnArgs) {
                     token_count: None,
                 })
                 .await;
-            spawn_engram_extraction(
+            spawn_post_turn_pipeline(
                 args.memory,
                 args.client,
+                args.persona_mgr,
                 args.event_tx,
                 args.persona_id,
                 args.user_text,
                 outcome.final_content,
                 args.model_id,
                 args.initial_class,
+                args.bg_cancel,
             );
         }
         Err(VerifyError::Cancelled) => {

@@ -313,6 +313,7 @@ impl ChatWorkspaceView {
         {
             center_col = center_col.child(render_beacon_toast(
                 toast,
+                self.quiet_config.toast_timeout_secs,
                 &self.fonts,
                 theme,
                 cx,
@@ -320,7 +321,7 @@ impl ChatWorkspaceView {
                     this.set_inspector(Some(InspectorPane::Beacons));
                 },
                 |this: &mut Self, _| {
-                    this.toast_beacon = None;
+                    this.dismiss_toast();
                 },
             ));
         }
@@ -361,6 +362,7 @@ impl ChatWorkspaceView {
                         |this, id| this.toggle_reasoning(id),
                         |this, id| this.toggle_verification_panel(id),
                         |this, copy_id| this.copied_code_id = Some(copy_id),
+                        |this, text| this.send_cmd(UiCommand::SpeakText { text }),
                     )
                 }));
             center_col = center_col.child(messages_list);

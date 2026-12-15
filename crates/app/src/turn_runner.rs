@@ -11,22 +11,21 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
-use companion_context::ContextInputs;
+use companion_context::{CalibratedTokenCounter, ContextInputs};
 use companion_core::{
-    ConversationId, EngineHealthState, MessageId, MessageRecord, MessageRole, MessageStatus,
-    PersonaId,
+    ConversationId, MessageId, MessageRecord, MessageRole, MessageStatus, PersonaId,
 };
 use companion_engine::{
     ChatPromptMessage, ChatRequest, DreadnoughtClient, StreamEvent, default_chat_stop_sequences,
 };
 use companion_memory::EngramMemoryService;
-use companion_progress::{OperationKind, ProgressService};
+use companion_persona::PersonaManager;
 use companion_storage::ChatRepository;
 use companion_ui::UiEvent;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent_runner::{AgentTurnArgs, run_agent_turn, spawn_engram_extraction};
+use crate::agent_runner::{AgentTurnArgs, run_agent_turn, spawn_post_turn_pipeline};
 use crate::commands::CommandContext;
 use crate::settings_store::maybe_auto_rename_conversation;
 use crate::verify_runner::{VerifiedAgentContext, VerifyTurnArgs, run_verified_turn};
@@ -47,6 +46,11 @@ pub(crate) async fn dispatch_send_message(
         && let Some(prev) = map.remove(&conversation_id)
     {
         prev.cancel.cancel();
+    }
+    let bg_cancel = ctx.shutdown.child_token();
+    if let Ok(mut slot) = ctx.bg_cancel.lock() {
+        let prev_bg = std::mem::replace(&mut *slot, bg_cancel.clone());
+        prev_bg.cancel();
     }
 
     let snap = ctx.persona_mgr.active_snapshot();
@@ -107,17 +111,23 @@ pub(crate) async fn dispatch_send_message(
         .format_context_block(persona_id, 400)
         .await
         .unwrap_or_default();
-    let assembled = ctx.assembler.assemble(
-        &ContextInputs {
-            persona_system_prompt: &snap.persona.system_prompt,
-            emotion_prose: &snap.emotion_prose,
-            operational_beacons: &beacons_block,
-            operational_schedule: &schedule_block,
-            recalled_facts: &recalled_facts,
-            history: &history,
-        },
-        &ctx.memory,
-    );
+    let eff_max = ctx.effective_max_context.load(Ordering::Relaxed);
+    let assembled = ctx
+        .assembler
+        .with_max_context_tokens(eff_max)
+        .assemble_with_estimator(
+            &ContextInputs {
+                persona_system_prompt: &snap.persona.system_prompt,
+                emotion_prose: &snap.emotion_prose,
+                operational_beacons: &beacons_block,
+                operational_schedule: &schedule_block,
+                recalled_facts: &recalled_facts,
+                history: &history,
+            },
+            &ctx.memory,
+            &ctx.token_counter,
+        );
+    let prompt_chars: usize = assembled.messages.iter().map(|m| m.content.len()).sum();
 
     let asst_id = MessageId::new();
     let asst_msg = MessageRecord {
@@ -176,6 +186,7 @@ pub(crate) async fn dispatch_send_message(
             verify_repo: ctx.verify_repo.clone(),
             repo: ctx.repo.clone(),
             memory: ctx.memory.clone(),
+            persona_mgr: Arc::clone(&ctx.persona_mgr),
             event_tx: ctx.event_tx.clone(),
             active_streams: Arc::clone(&ctx.active_streams),
             persona_id,
@@ -189,6 +200,7 @@ pub(crate) async fn dispatch_send_message(
             initial_class,
             agent_ctx,
             cancel,
+            bg_cancel,
         };
         tokio::spawn(async move {
             run_verified_turn(args).await;
@@ -205,6 +217,7 @@ pub(crate) async fn dispatch_send_message(
             library: ctx.library.clone(),
             calendar: ctx.calendar.clone(),
             beacons: ctx.beacons.clone(),
+            persona_mgr: Arc::clone(&ctx.persona_mgr),
             event_tx: ctx.event_tx.clone(),
             active_streams: Arc::clone(&ctx.active_streams),
             persona_id,
@@ -216,6 +229,7 @@ pub(crate) async fn dispatch_send_message(
             initial_class,
             model_pref: ctx.model_pref.clone(),
             cancel,
+            bg_cancel,
         };
         tokio::spawn(async move {
             run_agent_turn(agent_args).await;
@@ -237,8 +251,11 @@ pub(crate) async fn dispatch_send_message(
         client: ctx.client.clone(),
         repo: ctx.repo.clone(),
         memory: ctx.memory.clone(),
+        persona_mgr: Arc::clone(&ctx.persona_mgr),
         event_tx: ctx.event_tx.clone(),
         active_streams: Arc::clone(&ctx.active_streams),
+        token_counter: ctx.token_counter.clone(),
+        prompt_chars,
         persona_id,
         conversation_id,
         message_id: asst_id,
@@ -247,6 +264,7 @@ pub(crate) async fn dispatch_send_message(
         model_pref: ctx.model_pref.clone(),
         req,
         cancel,
+        bg_cancel,
     };
 
     tokio::spawn(async move {
@@ -258,8 +276,11 @@ struct TurnRunArgs {
     client: DreadnoughtClient,
     repo: ChatRepository,
     memory: EngramMemoryService,
+    persona_mgr: Arc<PersonaManager>,
     event_tx: mpsc::Sender<UiEvent>,
     active_streams: Arc<Mutex<HashMap<ConversationId, ActiveStreamState>>>,
+    token_counter: CalibratedTokenCounter,
+    prompt_chars: usize,
     persona_id: PersonaId,
     conversation_id: ConversationId,
     message_id: MessageId,
@@ -268,6 +289,7 @@ struct TurnRunArgs {
     model_pref: Option<String>,
     req: ChatRequest,
     cancel: CancellationToken,
+    bg_cancel: CancellationToken,
 }
 
 async fn run_streaming_turn(args: TurnRunArgs) {
@@ -340,8 +362,13 @@ async fn run_streaming_turn(args: TurnRunArgs) {
                     .await;
             }
             Ok(StreamEvent::Usage {
-                completion_tokens, ..
-            }) => tok_count = Some(completion_tokens),
+                prompt_tokens,
+                completion_tokens,
+            }) => {
+                args.token_counter
+                    .record_observed_ratio(args.prompt_chars, prompt_tokens as usize);
+                tok_count = Some(completion_tokens);
+            }
             Ok(StreamEvent::Finished { .. }) => {
                 final_status = MessageStatus::Completed;
                 break;
@@ -380,15 +407,17 @@ async fn run_streaming_turn(args: TurnRunArgs) {
                     token_count: tok_count,
                 })
                 .await;
-            spawn_engram_extraction(
+            spawn_post_turn_pipeline(
                 args.memory,
                 args.client,
+                args.persona_mgr,
                 args.event_tx,
                 args.persona_id,
                 args.user_text,
                 content,
                 args.model_pref,
                 args.initial_class,
+                args.bg_cancel,
             );
         }
         MessageStatus::Cancelled => {
@@ -439,45 +468,4 @@ pub(crate) fn cleanup_stream(
     {
         map.remove(&conversation_id);
     }
-}
-
-/// Probes Dreadnought `/health` + `/v1/models` under `ProgressService` and emits status.
-pub(crate) async fn probe_and_emit(
-    client: &DreadnoughtClient,
-    event_tx: &mpsc::Sender<UiEvent>,
-    progress: &ProgressService,
-    model_pref: Option<&str>,
-) {
-    let op = progress.start(
-        "Connecting to Dreadnought",
-        OperationKind::EngineConnection,
-        true,
-    );
-    let health = client.health().await;
-    let fallback_model = model_pref
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-    let model_id = if health.state == EngineHealthState::Healthy {
-        match client.list_models().await {
-            Ok(models) => models
-                .into_iter()
-                .map(|m| m.id.trim().to_owned())
-                .find(|id| !id.is_empty())
-                .or(fallback_model),
-            Err(_) => fallback_model,
-        }
-    } else {
-        fallback_model
-    };
-    op.complete();
-
-    let _ = event_tx
-        .send(UiEvent::EngineStatus {
-            state: health.state,
-            model_id,
-            latency_ms: health.latency_ms,
-            error_summary: health.error_summary,
-        })
-        .await;
 }

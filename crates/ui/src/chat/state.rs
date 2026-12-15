@@ -223,9 +223,12 @@ impl ChatWorkspaceView {
                 self.beacon_rules = rules;
                 self.quiet_config = quiet_config;
                 if open {
-                    self.toast_beacon = None;
+                    if self.toast_beacon.take().is_some() {
+                        self.toast_generation = self.toast_generation.wrapping_add(1);
+                    }
                 } else if let Some(toast) = toast_beacon {
                     self.toast_beacon = Some(*toast);
+                    self.toast_generation = self.toast_generation.wrapping_add(1);
                 } else if let Some(ref cur) = self.toast_beacon
                     && !self
                         .beacons
@@ -233,6 +236,7 @@ impl ChatWorkspaceView {
                         .any(|b| b.id == cur.id && b.state == BeaconState::Active)
                 {
                     self.toast_beacon = None;
+                    self.toast_generation = self.toast_generation.wrapping_add(1);
                 }
             }
         }
@@ -391,7 +395,9 @@ impl ChatWorkspaceView {
         self.active_inspector = pane;
         if pane == Some(InspectorPane::Beacons) {
             self.beacon_pulse = false;
-            self.toast_beacon = None;
+            if self.toast_beacon.take().is_some() {
+                self.toast_generation = self.toast_generation.wrapping_add(1);
+            }
         }
         if pane != Some(InspectorPane::Personas) {
             self.pending_delete_persona = None;
@@ -418,6 +424,27 @@ impl ChatWorkspaceView {
     #[must_use]
     pub const fn toast_beacon(&self) -> Option<&Beacon> {
         self.toast_beacon.as_ref()
+    }
+    /// Returns the monotonic generation counter for the current transient toast beacon.
+    #[must_use]
+    pub const fn toast_generation(&self) -> u64 {
+        self.toast_generation
+    }
+    /// Dismisses the active toast beacon only if `generation` matches the current generation.
+    pub fn dismiss_toast_if_generation(&mut self, generation: u64) -> bool {
+        if self.toast_generation == generation && self.toast_beacon.is_some() {
+            self.toast_beacon = None;
+            self.toast_generation = self.toast_generation.wrapping_add(1);
+            true
+        } else {
+            false
+        }
+    }
+    /// Manually dismisses the active toast beacon and advances its generation counter.
+    pub fn dismiss_toast(&mut self) {
+        if self.toast_beacon.take().is_some() {
+            self.toast_generation = self.toast_generation.wrapping_add(1);
+        }
     }
     /// Returns the active Quiet Hours / Focus Mode configuration.
     #[must_use]

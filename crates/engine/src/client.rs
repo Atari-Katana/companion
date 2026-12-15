@@ -18,7 +18,9 @@ use tokio_util::sync::CancellationToken;
 use crate::error::EngineError;
 use crate::reasoning_parser::{ParsedSegment, ReasoningStreamParser};
 use crate::sse::drive_sse_stream;
-use crate::types::{ChatCompletion, ChatRequest, EngineHealthReport, ModelInfo, StreamEvent};
+use crate::types::{
+    ChatCompletion, ChatPromptMessage, ChatRequest, EngineHealthReport, ModelInfo, StreamEvent,
+};
 
 /// Shared, thread-safe HTTP/SSE client for Dreadnought.
 #[derive(Debug, Clone)]
@@ -252,6 +254,42 @@ impl DreadnoughtClient {
             drive_sse_stream(resp, idle_secs, cancel, tx).await;
         });
         Ok(rx)
+    }
+
+    /// Counts exact input tokens via `POST /v1/responses/input_tokens`.
+    pub async fn count_input_tokens(
+        &self,
+        messages: &[ChatPromptMessage],
+    ) -> Result<usize, EngineError> {
+        let cfg = self.config();
+        let url = format!(
+            "{}/v1/responses/input_tokens",
+            normalize_root_url(&cfg.base_url)
+        );
+        let resp = self
+            .http
+            .post(&url)
+            .headers(auth_headers(cfg.api_key.as_deref())?)
+            .timeout(Duration::from_secs(cfg.connect_timeout_secs.clamp(1, 5)))
+            .json(&json!({ "input": messages }))
+            .send()
+            .await?;
+
+        if !resp.status().is_success() {
+            return Err(parse_http_error(resp).await);
+        }
+        let body: Value = resp
+            .json()
+            .await
+            .map_err(|e| EngineError::Parse(e.to_string()))?;
+        body.get("input_tokens")
+            .and_then(Value::as_u64)
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or_else(|| {
+                EngineError::Parse(
+                    "missing 'input_tokens' in /v1/responses/input_tokens".to_owned(),
+                )
+            })
     }
 }
 

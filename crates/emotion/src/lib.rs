@@ -8,8 +8,13 @@
 //! 4. Dependencies: `atrium-emotion`, `companion-core`, `serde`, `serde_json`, `thiserror`.
 //! 5. Relationships: Owned per active persona by `crates/persona`, ticked by `heartbeat`, inspected by `ui`.
 
+pub mod llm_appraisal;
 pub mod mapper;
 pub mod prompt;
 pub mod session;
 
+pub use atrium_emotion::{EmotionDirection, EmotionState};
+pub use llm_appraisal::{
+    EmotionAppraisalResult, ParsedAppraisal, build_appraisal_messages, parse_appraisal_json,
+};
 pub use session::{EmotionDeltaReport, EmotionError, EmotionInspectorState, PersonaEmotionSession};

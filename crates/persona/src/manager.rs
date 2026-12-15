@@ -13,7 +13,10 @@ use companion_core::{
     ConversationId, ConversationRecord, DomainEvent, EventBus, MessageRecord, PersonaId,
     PersonaRecord, VoiceMetadata,
 };
-use companion_emotion::{EmotionDeltaReport, EmotionInspectorState, PersonaEmotionSession};
+use companion_emotion::{
+    EmotionDeltaReport, EmotionDirection, EmotionInspectorState, EmotionState,
+    PersonaEmotionSession,
+};
 use companion_memory::EngramMemoryService;
 use companion_storage::{ChatRepository, Database, PersonaRepository};
 use tokio::sync::Mutex;
@@ -308,6 +311,32 @@ impl PersonaManager {
         let (pid, report, view) = {
             let mut act = self.active.write().expect("active persona lock");
             let report = act.emotion.apply_user_message(text);
+            let view = act.emotion.inspector_view();
+            (act.persona.id, report, view)
+        };
+        if report.delta_magnitude >= 0.05 {
+            self.event_bus.publish(DomainEvent::EmotionUpdated {
+                persona_id: pid,
+                dominant_emotion: report.dominant_emotion.clone(),
+                delta_magnitude: report.delta_magnitude,
+            });
+        }
+        (report, view)
+    }
+
+    /// Applies an external LLM-appraised affect delta to the active persona's emotion engine.
+    #[must_use]
+    pub fn apply_external_appraisal(
+        &self,
+        delta: EmotionState,
+        direction: EmotionDirection,
+        has_memory_cue: bool,
+    ) -> (EmotionDeltaReport, EmotionInspectorState) {
+        let (pid, report, view) = {
+            let mut act = self.active.write().expect("active persona lock");
+            let report = act
+                .emotion
+                .apply_external_appraisal(delta, direction, has_memory_cue);
             let view = act.emotion.inspector_view();
             (act.persona.id, report, view)
         };

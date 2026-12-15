@@ -15,6 +15,7 @@ use companion_core::PersonaId;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::llm_appraisal::MAX_APPRAISAL_DELTA;
 use crate::mapper::map_text_to_affect;
 use crate::prompt::project_to_english_prose;
 
@@ -165,7 +166,30 @@ impl PersonaEmotionSession {
         self.last_direction = mapped.direction;
         self.has_memory_cue = mapped.has_memory_cue;
         self.mark_dirty();
+        self.finish_affect_report(before)
+    }
 
+    /// Applies a clamped external (e.g., post-turn LLM appraisal) affect delta and direction.
+    pub fn apply_external_appraisal(
+        &mut self,
+        delta: EmotionState,
+        direction: EmotionDirection,
+        has_memory_cue: bool,
+    ) -> EmotionDeltaReport {
+        let before = self.engine.current().pad();
+        let clamped_delta = EmotionState::new(
+            sanitize_pad_axis(delta.pleasure).clamp(-MAX_APPRAISAL_DELTA, MAX_APPRAISAL_DELTA),
+            sanitize_pad_axis(delta.arousal).clamp(-MAX_APPRAISAL_DELTA, MAX_APPRAISAL_DELTA),
+            sanitize_pad_axis(delta.dominance).clamp(-MAX_APPRAISAL_DELTA, MAX_APPRAISAL_DELTA),
+        );
+        self.engine.affect(&clamped_delta);
+        self.last_direction = direction;
+        self.has_memory_cue = has_memory_cue;
+        self.mark_dirty();
+        self.finish_affect_report(before)
+    }
+
+    fn finish_affect_report(&self, before: [f32; 3]) -> EmotionDeltaReport {
         let after = self.engine.current().pad();
         let mag = ((after[0] - before[0]).powi(2)
             + (after[1] - before[1]).powi(2)

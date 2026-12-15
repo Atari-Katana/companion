@@ -1260,6 +1260,7 @@ dependencies = [
  "futures",
  "gpui",
  "jamjet-engram",
+ "reqwest",
  "serde_json",
  "tempfile",
  "tokio",

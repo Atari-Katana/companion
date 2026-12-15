@@ -15,6 +15,7 @@ use companion_core::{
 use gpui::{AnyElement, Context, Div, FontWeight, SharedString, div, prelude::*, px};
 
 use crate::markdown::render_markdown_with_copy;
+use crate::primitives::{ButtonTone, ui_button};
 use crate::theme::{ThemeColors, apply_font_role};
 use crate::tool_cards::render_tool_cards;
 use crate::typography::FontManager;
@@ -55,6 +56,7 @@ pub fn render_message_card<V: 'static>(
     on_toggle_reasoning: impl Fn(&mut V, MessageId) + Clone + 'static,
     on_toggle_verify: impl Fn(&mut V, MessageId) + Clone + 'static,
     on_code_copied: impl Fn(&mut V, String) + Clone + 'static,
+    on_speak_message: impl Fn(&mut V, String) + Clone + 'static,
 ) -> AnyElement {
     let msg = props.msg;
     let fonts = props.fonts;
@@ -75,6 +77,10 @@ pub fn render_message_card<V: 'static>(
         MessageStatus::Completed => msg.token_count.map(|_| ("Settled", theme.success)),
     };
 
+    let can_speak = msg.role == MessageRole::Assistant
+        && msg.status == MessageStatus::Completed
+        && !msg.content.trim().is_empty();
+
     let meta_row = div()
         .flex()
         .items_center()
@@ -91,16 +97,35 @@ pub fn render_message_card<V: 'static>(
                 })
                 .child(role_label),
         )
-        .children(status_badge.map(|(label, color)| {
-            let tok_text = msg
-                .token_count
-                .map(|t| format!("{label} · {t} tok"))
-                .unwrap_or_else(|| label.to_owned());
-            apply_font_role(div(), fonts, FontRole::Monospace)
-                .text_xs()
-                .text_color(color)
-                .child(tok_text)
-        }));
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .children(status_badge.map(|(label, color)| {
+                    let tok_text = msg
+                        .token_count
+                        .map(|t| format!("{label} · {t} tok"))
+                        .unwrap_or_else(|| label.to_owned());
+                    apply_font_role(div(), fonts, FontRole::Monospace)
+                        .text_xs()
+                        .text_color(color)
+                        .child(tok_text)
+                }))
+                .children(can_speak.then(|| {
+                    let speak_text = msg.content.clone();
+                    ui_button(
+                        SharedString::from(format!("speak-msg-{msg_id}")),
+                        "Speak",
+                        ButtonTone::Ghost,
+                        theme,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        on_speak_message(this, speak_text.clone());
+                        cx.notify();
+                    }))
+                })),
+        );
 
     let mut inner = div().flex().flex_col().gap_2().child(meta_row);
 

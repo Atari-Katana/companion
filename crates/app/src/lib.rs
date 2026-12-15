@@ -12,10 +12,13 @@ mod agent_runner;
 mod commands;
 mod commands_beacons;
 mod commands_calendar;
+mod emotion_appraisal;
 pub mod gui;
 pub mod runtime;
 mod settings_store;
-mod subscribers;
+pub mod subscribers;
+pub mod tts;
+mod turn_probe;
 mod turn_runner;
 mod verify_runner;
 

@@ -88,6 +88,7 @@ pub struct ChatWorkspaceView {
     pub(crate) beacon_rules: Vec<BeaconRule>,
     pub(crate) quiet_config: QuietHoursConfig,
     pub(crate) toast_beacon: Option<Beacon>,
+    pub(crate) toast_generation: u64,
     pub(crate) gpu_specs: Option<GpuSpecs>,
     pub(crate) platform_label: String,
 }
@@ -228,6 +229,7 @@ impl ChatWorkspaceView {
             beacon_rules: Vec::new(),
             quiet_config: QuietHoursConfig::default(),
             toast_beacon: None,
+            toast_generation: 0,
             gpu_specs,
             platform_label,
         }
@@ -280,7 +282,25 @@ impl ChatWorkspaceView {
             } => self
                 .fonts
                 .apply_preloaded(*config, font_blobs, warnings, cx),
-            other => self.apply_ui_event(other),
+            other => {
+                let prev_gen = self.toast_generation;
+                self.apply_ui_event(other);
+                if self.toast_beacon.is_some() && self.toast_generation != prev_gen {
+                    let generation = self.toast_generation;
+                    let secs = self.quiet_config.toast_timeout_secs.clamp(1, 60);
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_secs(secs))
+                            .await;
+                        let _ = this.update(cx, |view, cx| {
+                            if view.dismiss_toast_if_generation(generation) {
+                                cx.notify();
+                            }
+                        });
+                    })
+                    .detach();
+                }
+            }
         }
     }
 

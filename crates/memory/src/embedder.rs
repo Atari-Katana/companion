@@ -1,13 +1,21 @@
-//! Zero-VRAM pure-CPU deterministic lexical feature-hashing `EmbeddingProvider` (ADR-009 Option A).
+//! Embedding providers for `companion-memory`: deterministic lexical hashing and hybrid routing.
 //!
-//! 1. Responsibility: Produces deterministic L2-normalized 256-dim vectors from words and character trigrams.
-//! 2. Why it exists: Satisfies `engram::EmbeddingProvider` without loading neural weights onto GPU/RAM.
-//! 3. Architectural boundaries: Pure CPU embedding implementation; zero network or model weights.
-//! 4. Dependencies: `async-trait`, `jamjet-engram`.
+//! 1. Responsibility: Provides `DeterministicLexicalEmbedder` and `HybridEmbedder` (HTTP -> BGE -> lexical).
+//! 2. Why it exists: Supports both zero-dependency CPU hashing and semantic neural embeddings with bounded caching.
+//! 3. Architectural boundaries: Service embedding layer implementing `engram::EmbeddingProvider`.
+//! 4. Dependencies: `async-trait`, `jamjet-engram`, `std::sync::Mutex`.
 //! 5. Relationships: Passed into `EngramMemoryService` and swappable behind `engram::EmbeddingProvider`.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use engram::{EmbeddingProvider, MemoryError};
+
+use crate::bge_embedder::BgeSmallEmbedder;
+use crate::http_embedder::HttpEmbeddingProvider;
+
+const EMBEDDING_CACHE_CAPACITY: usize = 64;
 
 /// Pure-CPU deterministic feature-hashing lexical embedder (256 dimensions by default).
 #[derive(Debug, Clone)]
@@ -100,6 +108,233 @@ impl EmbeddingProvider for DeterministicLexicalEmbedder {
     }
 }
 
+#[derive(Debug, Clone)]
+enum EmbedderBackend {
+    Http(HttpEmbeddingProvider),
+    Bge(BgeSmallEmbedder),
+    Lexical(DeterministicLexicalEmbedder),
+}
+
+impl EmbedderBackend {
+    const fn name(&self) -> &'static str {
+        match self {
+            Self::Http(_) => "http",
+            Self::Bge(_) => "bge-small-en-v1.5",
+            Self::Lexical(_) => "lexical",
+        }
+    }
+
+    fn dimensions(&self) -> usize {
+        match self {
+            Self::Http(p) => p.dimensions(),
+            Self::Bge(p) => p.dimensions(),
+            Self::Lexical(p) => p.dimensions(),
+        }
+    }
+
+    async fn embed(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, MemoryError> {
+        match self {
+            Self::Http(p) => p.embed(texts).await,
+            Self::Bge(p) => p.embed(texts).await,
+            Self::Lexical(p) => p.embed(texts).await,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct CacheState {
+    entries: HashMap<String, Vec<f32>>,
+    order: VecDeque<String>,
+}
+
+impl CacheState {
+    fn get_and_touch(&mut self, key: &str) -> Option<Vec<f32>> {
+        let vec = self.entries.get(key)?.clone();
+        if let Some(pos) = self.order.iter().position(|k| k == key) {
+            self.order.remove(pos);
+        }
+        self.order.push_back(key.to_owned());
+        Some(vec)
+    }
+
+    fn insert(&mut self, key: String, value: Vec<f32>) {
+        if self.entries.contains_key(&key) {
+            if let Some(pos) = self.order.iter().position(|k| k == &key) {
+                self.order.remove(pos);
+            }
+            self.order.push_back(key.clone());
+            self.entries.insert(key, value);
+            return;
+        }
+        while self.entries.len() >= EMBEDDING_CACHE_CAPACITY {
+            if let Some(oldest) = self.order.pop_front() {
+                self.entries.remove(&oldest);
+            } else {
+                break;
+            }
+        }
+        self.order.push_back(key.clone());
+        self.entries.insert(key, value);
+    }
+}
+
+/// Hybrid embedding router (`HTTP -> local BGE-small-en-v1.5 -> lexical`) with a 64-entry LRU cache.
+#[derive(Debug, Clone)]
+pub struct HybridEmbedder {
+    backend: EmbedderBackend,
+    cache: Arc<Mutex<CacheState>>,
+}
+
+impl HybridEmbedder {
+    fn new(backend: EmbedderBackend) -> Self {
+        Self {
+            backend,
+            cache: Arc::new(Mutex::new(CacheState::default())),
+        }
+    }
+
+    /// Selects the highest-priority available backend:
+    /// 1) `http_url` or `COMPANION_EMBEDDING_URL` environment variable,
+    /// 2) locally cached `bge-small-en-v1.5` ONNX weights,
+    /// 3) zero-dependency `DeterministicLexicalEmbedder`.
+    #[must_use]
+    pub fn auto_detect(http_url: Option<String>) -> Self {
+        let env_url = std::env::var("COMPANION_EMBEDDING_URL").ok();
+        let resolved_url = http_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| env_url.as_deref().map(str::trim).filter(|s| !s.is_empty()));
+
+        if let Some(url) = resolved_url {
+            let model = std::env::var("COMPANION_EMBEDDING_MODEL")
+                .ok()
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty());
+            let api_key = std::env::var("COMPANION_EMBEDDING_API_KEY")
+                .ok()
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty());
+            if let Ok(provider) = HttpEmbeddingProvider::new(url, model, api_key, 384) {
+                return Self::with_http(provider);
+            }
+        }
+
+        if let Some(bge) = BgeSmallEmbedder::discover_cached() {
+            return Self::with_bge(bge);
+        }
+
+        Self::lexical_only()
+    }
+
+    /// Constructs a [`HybridEmbedder`] backed by [`DeterministicLexicalEmbedder`].
+    #[must_use]
+    pub fn lexical_only() -> Self {
+        Self::new(EmbedderBackend::Lexical(
+            DeterministicLexicalEmbedder::default(),
+        ))
+    }
+
+    /// Constructs a [`HybridEmbedder`] backed by [`HttpEmbeddingProvider`].
+    #[must_use]
+    pub fn with_http(provider: HttpEmbeddingProvider) -> Self {
+        Self::new(EmbedderBackend::Http(provider))
+    }
+
+    /// Constructs a [`HybridEmbedder`] backed by [`BgeSmallEmbedder`].
+    #[must_use]
+    pub fn with_bge(provider: BgeSmallEmbedder) -> Self {
+        Self::new(EmbedderBackend::Bge(provider))
+    }
+
+    /// Returns the active backend identifier (`"http"`, `"bge-small-en-v1.5"`, or `"lexical"`).
+    #[must_use]
+    pub const fn backend_name(&self) -> &'static str {
+        self.backend.name()
+    }
+
+    /// Embeds a single text using the bounded normalized cache and active backend.
+    pub async fn embed_one(&self, text: &str) -> Result<Vec<f32>, MemoryError> {
+        let mut vecs = self.embed(&[text]).await?;
+        vecs.pop()
+            .ok_or_else(|| MemoryError::Embedding("empty embedding returned".to_owned()))
+    }
+}
+
+#[async_trait]
+impl EmbeddingProvider for HybridEmbedder {
+    async fn embed(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, MemoryError> {
+        if texts.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut results: Vec<Option<Vec<f32>>> = vec![None; texts.len()];
+        let mut miss_keys: Vec<String> = Vec::new();
+        let mut miss_index_by_key: HashMap<String, usize> = HashMap::new();
+        let mut slot_to_miss: Vec<(usize, usize)> = Vec::new();
+
+        {
+            let mut guard = self
+                .cache
+                .lock()
+                .map_err(|e| MemoryError::Embedding(format!("embedding cache poisoned: {e}")))?;
+            for (slot, &raw) in texts.iter().enumerate() {
+                let key = raw.trim().to_owned();
+                if let Some(hit) = guard.get_and_touch(&key) {
+                    results[slot] = Some(hit);
+                } else if let Some(&miss_idx) = miss_index_by_key.get(&key) {
+                    slot_to_miss.push((slot, miss_idx));
+                } else {
+                    let miss_idx = miss_keys.len();
+                    miss_index_by_key.insert(key.clone(), miss_idx);
+                    miss_keys.push(key);
+                    slot_to_miss.push((slot, miss_idx));
+                }
+            }
+        }
+
+        if !miss_keys.is_empty() {
+            let miss_refs: Vec<&str> = miss_keys.iter().map(String::as_str).collect();
+            let computed = self.backend.embed(&miss_refs).await?;
+            if computed.len() != miss_keys.len() {
+                return Err(MemoryError::Embedding(format!(
+                    "embedding backend '{}' returned {} vectors for {} inputs",
+                    self.backend.name(),
+                    computed.len(),
+                    miss_keys.len()
+                )));
+            }
+
+            {
+                let mut guard = self.cache.lock().map_err(|e| {
+                    MemoryError::Embedding(format!("embedding cache poisoned: {e}"))
+                })?;
+                for (key, vec) in miss_keys.iter().zip(computed.iter()) {
+                    guard.insert(key.clone(), vec.clone());
+                }
+            }
+
+            for (slot, miss_idx) in slot_to_miss {
+                results[slot] = Some(computed[miss_idx].clone());
+            }
+        }
+
+        results
+            .into_iter()
+            .enumerate()
+            .map(|(i, opt)| {
+                opt.ok_or_else(|| {
+                    MemoryError::Embedding(format!("missing embedding result at index {i}"))
+                })
+            })
+            .collect()
+    }
+
+    fn dimensions(&self) -> usize {
+        self.backend.dimensions()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,5 +351,24 @@ mod tests {
         let unrelated = emb.embed_one("Chocolate croissant pastry recipe");
         assert!(cosine(&q, &related) > cosine(&q, &unrelated));
         assert!(cosine(&q, &related) > 0.6);
+    }
+
+    #[tokio::test]
+    async fn hybrid_lexical_normalizes_and_bounds_cache_to_64() {
+        let emb = HybridEmbedder::lexical_only();
+        assert_eq!(emb.backend_name(), "lexical");
+        assert_eq!(emb.dimensions(), 256);
+
+        let v1 = emb.embed_one("  hello world  ").await.unwrap();
+        let v2 = emb.embed_one("hello world").await.unwrap();
+        assert_eq!(v1, v2);
+
+        for i in 0..80 {
+            let text = format!("entry number {i}");
+            emb.embed_one(&text).await.unwrap();
+        }
+        let guard = emb.cache.lock().unwrap();
+        assert_eq!(guard.entries.len(), 64);
+        assert_eq!(guard.order.len(), 64);
     }
 }

@@ -11,9 +11,11 @@
 pub mod assembler;
 pub mod classifier;
 pub mod llm_tier;
+pub mod token_counter;
 
 pub use assembler::{AssembledPrompt, ContextAssembler, ContextBudgetConfig, ContextInputs};
 pub use classifier::{
     ClassificationDecision, PersistenceCategory, PersistenceClassifier, PersistenceTarget,
 };
-pub use llm_tier::disambiguate_with_dreadnought;
+pub use llm_tier::{classify_with_dreadnought_async, disambiguate_with_dreadnought};
+pub use token_counter::CalibratedTokenCounter;

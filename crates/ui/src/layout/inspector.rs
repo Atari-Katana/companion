@@ -175,6 +175,9 @@ impl ChatWorkspaceView {
                 on_create: Self::submit_create_persona,
                 on_save_active: Self::submit_save_active_persona,
                 on_update_voice: |this: &mut Self, p| this.send_cmd(UiCommand::UpdatePersona(p)),
+                on_speak_sample: |this: &mut Self, text| {
+                    this.send_cmd(UiCommand::SpeakText { text })
+                },
                 on_request_delete: |this: &mut Self, pid| this.pending_delete_persona = Some(pid),
                 on_confirm_delete: |this: &mut Self, persona_id| {
                     this.pending_delete_persona = None;

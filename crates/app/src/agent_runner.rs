@@ -14,13 +14,14 @@ use companion_agents::{
 };
 use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
-use companion_context::{ClassificationDecision, disambiguate_with_dreadnought};
+use companion_context::{ClassificationDecision, classify_with_dreadnought_async};
 use companion_core::{
     ConversationId, MessageId, MessageRecord, MessageStatus, PersonaId, ToolExecutionRecord,
 };
 use companion_engine::DreadnoughtClient;
 use companion_library::LibraryService;
 use companion_memory::EngramMemoryService;
+use companion_persona::PersonaManager;
 use companion_storage::{ChatRepository, ToolRepository};
 use companion_ui::UiEvent;
 use tokio::sync::mpsc;
@@ -29,6 +30,7 @@ use tokio_util::sync::CancellationToken;
 use crate::commands::emit_library_files;
 use crate::commands_beacons::emit_beacons_for_persona;
 use crate::commands_calendar::emit_calendar_state;
+use crate::emotion_appraisal::run_llm_emotion_appraisal;
 use crate::turn_runner::{ActiveStreamState, cleanup_stream};
 
 /// Arguments passed to [`run_agent_turn`].
@@ -40,6 +42,7 @@ pub(crate) struct AgentTurnArgs {
     pub library: LibraryService,
     pub calendar: CalendarService,
     pub beacons: BeaconService,
+    pub persona_mgr: Arc<PersonaManager>,
     pub event_tx: mpsc::Sender<UiEvent>,
     pub active_streams: Arc<Mutex<HashMap<ConversationId, ActiveStreamState>>>,
     pub persona_id: PersonaId,
@@ -51,6 +54,7 @@ pub(crate) struct AgentTurnArgs {
     pub initial_class: ClassificationDecision,
     pub model_pref: Option<String>,
     pub cancel: CancellationToken,
+    pub bg_cancel: CancellationToken,
 }
 
 /// Runs a bounded multi-turn Rig agent turn and publishes live tool cards and final state.
@@ -139,15 +143,17 @@ pub(crate) async fn run_agent_turn(args: AgentTurnArgs) {
                 }
             }
 
-            spawn_engram_extraction(
+            spawn_post_turn_pipeline(
                 args.memory,
                 args.client,
+                args.persona_mgr,
                 args.event_tx,
                 args.persona_id,
                 args.user_text,
                 res.final_text,
                 args.model_pref,
                 args.initial_class,
+                args.bg_cancel,
             );
         }
         Err(AgentError::Cancelled) => {
@@ -196,37 +202,74 @@ pub(crate) async fn run_agent_turn(args: AgentTurnArgs) {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn spawn_engram_extraction(
+pub(crate) fn spawn_post_turn_pipeline(
     mem: EngramMemoryService,
     cli: DreadnoughtClient,
+    persona_mgr: Arc<PersonaManager>,
     tx: mpsc::Sender<UiEvent>,
     pid: PersonaId,
     u_txt: String,
     a_txt: String,
     m_id: Option<String>,
     initial: ClassificationDecision,
+    bg_cancel: CancellationToken,
 ) {
     tokio::spawn(async move {
-        let final_class = disambiguate_with_dreadnought(&cli, m_id.clone(), &u_txt, initial).await;
-        if !final_class.category.should_extract_to_engram() {
+        if bg_cancel.is_cancelled() {
+            return;
+        }
+        tokio::select! {
+            biased;
+            _ = bg_cancel.cancelled() => return,
+            _ = tokio::time::sleep(std::time::Duration::from_millis(200)) => {}
+        }
+        let final_class = tokio::select! {
+            biased;
+            _ = bg_cancel.cancelled() => return,
+            res = classify_with_dreadnought_async(&cli, m_id.clone(), &u_txt, initial) => res,
+        };
+        if bg_cancel.is_cancelled() {
+            return;
+        }
+        run_llm_emotion_appraisal(
+            cli.clone(),
+            m_id.clone(),
+            persona_mgr,
+            tx.clone(),
+            u_txt.clone(),
+            a_txt.clone(),
+            bg_cancel.clone(),
+        )
+        .await;
+        if bg_cancel.is_cancelled() {
+            return;
+        }
+        if final_class.category.should_extract_to_engram() {
+            let extract_res = tokio::select! {
+                biased;
+                _ = bg_cancel.cancelled() => return,
+                res = mem.extract_turn_facts(pid, &u_txt, &a_txt, &cli, m_id) => res,
+            };
+            match extract_res {
+                Ok(_) => {
+                    if let Ok(facts) = mem.list_persona_facts(pid).await {
+                        let _ = tx
+                            .send(UiEvent::MemoryFactsUpdated {
+                                persona_id: pid,
+                                fact_count: facts.len(),
+                            })
+                            .await;
+                    }
+                }
+                Err(err) => {
+                    tracing::debug!(%err, %pid, "Post-turn Engram extraction skipped");
+                }
+            }
+        } else {
             tracing::debug!(
                 category = ?final_class.category,
                 "Skipping Engram extraction for non-persistent category"
             );
-            return;
-        }
-        if let Err(err) = mem
-            .extract_turn_facts(pid, &u_txt, &a_txt, &cli, m_id)
-            .await
-        {
-            tracing::debug!(%err, %pid, "Post-turn Engram extraction skipped");
-        } else if let Ok(facts) = mem.list_persona_facts(pid).await {
-            let _ = tx
-                .send(UiEvent::MemoryFactsUpdated {
-                    persona_id: pid,
-                    fact_count: facts.len(),
-                })
-                .await;
         }
     });
 }

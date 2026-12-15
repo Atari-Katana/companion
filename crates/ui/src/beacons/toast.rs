@@ -16,6 +16,7 @@ use crate::typography::FontManager;
 /// Renders a transient non-blocking Urgent/Critical toast strip above the chat workspace.
 pub fn render_beacon_toast<V: 'static>(
     beacon: &Beacon,
+    toast_timeout_secs: u64,
     fonts: &FontManager,
     theme: &ThemeColors,
     cx: &mut Context<V>,
@@ -56,6 +57,17 @@ pub fn render_beacon_toast<V: 'static>(
                 .flex()
                 .items_center()
                 .gap_2()
+                .child(
+                    apply_font_role(div(), fonts, FontRole::Monospace)
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded_sm()
+                        .border_1()
+                        .border_color(theme.border)
+                        .bg(theme.bg_card)
+                        .text_color(theme.text_muted)
+                        .child(format!("{}s", toast_timeout_secs.clamp(1, 60))),
+                )
                 .child(
                     div()
                         .id("beacon-toast-open")

@@ -49,6 +49,10 @@ pub struct EngineConfig {
     pub request_timeout_secs: u64,
     /// Maximum idle gap between SSE chunks before timing out in seconds.
     pub stream_idle_timeout_secs: u64,
+    /// Optional manual context-window cap overriding `/v1/models` `max_model_len`.
+    pub max_context_tokens: Option<usize>,
+    /// Optional base URL for an OpenAI-compatible TTS endpoint (e.g., Kokoro).
+    pub tts_base_url: Option<String>,
 }
 
 /// SQLite persistence settings.
@@ -142,6 +146,8 @@ impl Default for EngineConfig {
             connect_timeout_secs: 5,
             request_timeout_secs: 180,
             stream_idle_timeout_secs: 60,
+            max_context_tokens: None,
+            tts_base_url: None,
         }
     }
 }
@@ -407,5 +413,26 @@ mod tests {
         let mut cfg = AppConfig::default();
         cfg.typography.chat_body.size_px = 2.0;
         assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn engine_context_and_tts_config_roundtrip() {
+        let defaults = EngineConfig::default();
+        assert_eq!(defaults.max_context_tokens, None);
+        assert_eq!(defaults.tts_base_url, None);
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("config.toml");
+        let mut cfg = AppConfig::default();
+        cfg.engine.max_context_tokens = Some(16_384);
+        cfg.engine.tts_base_url = Some("http://127.0.0.1:8880".to_owned());
+        cfg.save_to_path(&path).expect("save config");
+
+        let reloaded = AppConfig::load_or_default(&path).expect("reload config");
+        assert_eq!(reloaded.engine.max_context_tokens, Some(16_384));
+        assert_eq!(
+            reloaded.engine.tts_base_url.as_deref(),
+            Some("http://127.0.0.1:8880")
+        );
     }
 }

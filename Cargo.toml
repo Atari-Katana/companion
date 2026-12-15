@@ -67,8 +67,8 @@ dirs = "=6.0.0"
 sha2 = "=0.10.9"
 hex = "=0.4.3"
 lopdf = { version = "=0.47.0", default-features = false }
-unicode-segmentation = "1.12"
 axum = "=0.8.9"
+bytes = "=1.12.2"
 criterion = { version = "=0.5.1", features = ["async_tokio"] }
 rig-core = { version = "=0.47.2", default-features = false, features = ["derive"] }
 rig-agent = { version = "=0.47.2", default-features = false, features = ["derive"] }

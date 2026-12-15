@@ -198,7 +198,7 @@ pub(crate) async fn wait_slots_idle(base_url: &str) {
         }
         if is_idle {
             idle_streak += 1;
-            if idle_streak >= 2 {
+            if idle_streak >= 4 {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(150)).await;

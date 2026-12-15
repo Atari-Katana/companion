@@ -62,6 +62,7 @@ pub struct PersonaPanelCallbacks<
     FCreate,
     FSave,
     FUpdate,
+    FSpeak,
     FReqDel,
     FConfDel,
     FCancelDel,
@@ -76,6 +77,8 @@ pub struct PersonaPanelCallbacks<
     pub on_save_active: FSave,
     /// Quick-toggle voice preset on active persona.
     pub on_update_voice: FUpdate,
+    /// Synthesize and speak a short sample line using the active persona's voice.
+    pub on_speak_sample: FSpeak,
     /// Arm two-step delete confirmation for `PersonaId`.
     pub on_request_delete: FReqDel,
     /// Confirm safeguarded deletion of `PersonaId`.
@@ -97,6 +100,7 @@ pub fn render_persona_panel<V: 'static>(
         impl Fn(&mut V) + 'static,
         impl Fn(&mut V) + 'static,
         impl Fn(&mut V, PersonaRecord) + Clone + 'static,
+        impl Fn(&mut V, String) + 'static,
         impl Fn(&mut V, PersonaId) + Clone + 'static,
         impl Fn(&mut V, PersonaId) + Clone + 'static,
         impl Fn(&mut V) + Clone + 'static,
@@ -201,14 +205,18 @@ pub fn render_persona_panel<V: 'static>(
 
     let on_create = callbacks.on_create;
     let on_save = callbacks.on_save_active;
-    let focus_a = callbacks.on_focus_input.clone();
-    let key_a = callbacks.on_key_input.clone();
-    let focus_b = callbacks.on_focus_input.clone();
-    let key_b = callbacks.on_key_input.clone();
-    let focus_c = callbacks.on_focus_input.clone();
-    let key_c = callbacks.on_key_input.clone();
-    let focus_d = callbacks.on_focus_input;
-    let key_d = callbacks.on_key_input;
+    let render_field = |input: &UiTextInput, field: PersonaInputField, cx: &mut Context<V>| {
+        let on_focus = callbacks.on_focus_input.clone();
+        let on_key = callbacks.on_key_input.clone();
+        input.render(
+            props.window,
+            fonts,
+            theme,
+            cx,
+            move |this, w| on_focus(this, field, w),
+            move |this, ev, w, cx| on_key(this, field, ev, w, cx),
+        )
+    };
 
     let editor_box = div()
         .flex()
@@ -219,49 +227,26 @@ pub fn render_persona_panel<V: 'static>(
         .border_1()
         .border_color(theme.border)
         .bg(theme.bg_card)
-        .child(props.name_input.render(
-            props.window,
-            fonts,
-            theme,
+        .child(render_field(props.name_input, PersonaInputField::Name, cx))
+        .child(render_field(
+            props.prompt_input,
+            PersonaInputField::Prompt,
             cx,
-            move |this, w| focus_a(this, PersonaInputField::Name, w),
-            move |this, ev, w, cx| key_a(this, PersonaInputField::Name, ev, w, cx),
-        ))
-        .child(props.prompt_input.render(
-            props.window,
-            fonts,
-            theme,
-            cx,
-            move |this, w| focus_b(this, PersonaInputField::Prompt, w),
-            move |this, ev, w, cx| key_b(this, PersonaInputField::Prompt, ev, w, cx),
         ))
         .child(
             div()
                 .flex()
                 .flex_wrap()
                 .gap_1p5()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(props.voice_provider_input.render(
-                            props.window,
-                            fonts,
-                            theme,
-                            cx,
-                            move |this, w| focus_c(this, PersonaInputField::VoiceProvider, w),
-                            move |this, ev, w, cx| {
-                                key_c(this, PersonaInputField::VoiceProvider, ev, w, cx)
-                            },
-                        )),
-                )
-                .child(div().flex_1().min_w_0().child(props.voice_id_input.render(
-                    props.window,
-                    fonts,
-                    theme,
+                .child(div().flex_1().min_w_0().child(render_field(
+                    props.voice_provider_input,
+                    PersonaInputField::VoiceProvider,
                     cx,
-                    move |this, w| focus_d(this, PersonaInputField::VoiceId, w),
-                    move |this, ev, w, cx| key_d(this, PersonaInputField::VoiceId, ev, w, cx),
+                )))
+                .child(div().flex_1().min_w_0().child(render_field(
+                    props.voice_id_input,
+                    PersonaInputField::VoiceId,
+                    cx,
                 ))),
         )
         .child(
@@ -313,86 +298,15 @@ pub fn render_persona_panel<V: 'static>(
         .child(editor_box);
 
     if let Some(active) = props.active_persona {
-        let mut updated_voice = active.clone();
-        updated_voice.voice_config.provider_label =
-            if updated_voice.voice_config.provider_label == "none" {
-                "kokoro".to_owned()
-            } else {
-                "none".to_owned()
-            };
-        if updated_voice.voice_config.voice_id.is_empty() {
-            updated_voice.voice_config.voice_id = "af_sky".to_owned();
-        }
-        let on_upd = callbacks.on_update_voice;
-        let portrait = active
-            .portrait_path
-            .as_ref()
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "default".to_owned());
-
-        panel = panel.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .p_2()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.bg_card)
-                .child(
-                    apply_font_role(div(), fonts, FontRole::Monospace)
-                        .min_w_0()
-                        .text_color(theme.text_muted)
-                        .child(format!(
-                            "Persona v{} · Portrait: {} · Facts: {}",
-                            active.schema_version, portrait, props.fact_count
-                        )),
-                )
-                .child(
-                    apply_font_role(div(), fonts, FontRole::GeneralUi)
-                        .min_w_0()
-                        .text_color(theme.text_primary)
-                        .child(format!("System Prompt: {}", active.system_prompt)),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_1p5()
-                        .child(
-                            apply_font_role(div(), fonts, FontRole::Monospace)
-                                .min_w_0()
-                                .text_color(theme.text_muted)
-                                .child(format!(
-                                    "Voice: provider={} id={} rate={:.2}x",
-                                    active.voice_config.provider_label,
-                                    if active.voice_config.voice_id.is_empty() {
-                                        "unset"
-                                    } else {
-                                        &active.voice_config.voice_id
-                                    },
-                                    active.voice_config.speaking_rate
-                                )),
-                        )
-                        .child(
-                            ui_button(
-                                "toggle-voice-meta-btn",
-                                "Toggle Voice Preset",
-                                ButtonTone::Ghost,
-                                theme,
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    on_upd(this, updated_voice.clone());
-                                    cx.notify();
-                                },
-                            )),
-                        ),
-                ),
-        );
+        panel = panel.child(render_active_persona_card(
+            active,
+            props.fact_count,
+            fonts,
+            theme,
+            callbacks.on_update_voice,
+            callbacks.on_speak_sample,
+            cx,
+        ));
     }
 
     if let Some(em) = props.emotion {
@@ -432,6 +346,124 @@ pub fn render_persona_panel<V: 'static>(
     }
 
     panel
+}
+
+fn render_active_persona_card<V: 'static>(
+    active: &PersonaRecord,
+    fact_count: usize,
+    fonts: &FontManager,
+    theme: &ThemeColors,
+    on_update_voice: impl Fn(&mut V, PersonaRecord) + Clone + 'static,
+    on_speak_sample: impl Fn(&mut V, String) + 'static,
+    cx: &mut Context<V>,
+) -> Div {
+    let mut updated_voice = active.clone();
+    updated_voice.voice_config.provider_label =
+        match updated_voice.voice_config.provider_label.as_str() {
+            "none" => "system".to_owned(),
+            "system" => "kokoro".to_owned(),
+            _ => "none".to_owned(),
+        };
+    if updated_voice.voice_config.voice_id.is_empty() {
+        updated_voice.voice_config.voice_id = "af_sky".to_owned();
+    }
+    let portrait = active
+        .portrait_path
+        .as_ref()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "default".to_owned());
+    let voice_id = if active.voice_config.voice_id.is_empty() {
+        "unset"
+    } else {
+        &active.voice_config.voice_id
+    };
+    let sample_text = format!("Hello, I am {}.", active.name);
+    let voice_summary = format!(
+        "Voice: provider={} id={} rate={:.2}x",
+        active.voice_config.provider_label, voice_id, active.voice_config.speaking_rate
+    );
+    let mut voice_controls = div().flex().flex_wrap().items_center().gap_1();
+    for (id, label, next_persona) in [
+        (
+            "voice-rate-dec-btn",
+            "-0.1x",
+            stepped_persona_rate(active, -0.1),
+        ),
+        (
+            "voice-rate-inc-btn",
+            "+0.1x",
+            stepped_persona_rate(active, 0.1),
+        ),
+        (
+            "toggle-voice-meta-btn",
+            "Toggle Voice Preset",
+            updated_voice,
+        ),
+    ] {
+        let on_upd = on_update_voice.clone();
+        voice_controls =
+            voice_controls.child(ui_button(id, label, ButtonTone::Ghost, theme).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    on_upd(this, next_persona.clone());
+                    cx.notify();
+                }),
+            ));
+    }
+    voice_controls = voice_controls.child(
+        ui_button("test-voice-btn", "Test Voice", ButtonTone::Secondary, theme).on_click(
+            cx.listener(move |this, _, _, cx| {
+                on_speak_sample(this, sample_text.clone());
+                cx.notify();
+            }),
+        ),
+    );
+
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .p_2()
+        .rounded_md()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.bg_card)
+        .child(
+            apply_font_role(div(), fonts, FontRole::Monospace)
+                .min_w_0()
+                .text_color(theme.text_muted)
+                .child(format!(
+                    "Persona v{} · Portrait: {portrait} · Facts: {fact_count}",
+                    active.schema_version
+                )),
+        )
+        .child(
+            apply_font_role(div(), fonts, FontRole::GeneralUi)
+                .min_w_0()
+                .text_color(theme.text_primary)
+                .child(format!("System Prompt: {}", active.system_prompt)),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_1p5()
+                .child(
+                    apply_font_role(div(), fonts, FontRole::Monospace)
+                        .min_w_0()
+                        .text_color(theme.text_muted)
+                        .child(voice_summary),
+                )
+                .child(voice_controls),
+        )
+}
+
+fn stepped_persona_rate(active: &PersonaRecord, delta: f32) -> PersonaRecord {
+    let mut next = active.clone();
+    next.voice_config.speaking_rate =
+        (((active.voice_config.speaking_rate + delta) * 10.0).round() / 10.0).clamp(0.5, 2.0);
+    next
 }
 
 fn render_pad_bar(label: &str, value: f32, fonts: &FontManager, theme: &ThemeColors) -> Div {

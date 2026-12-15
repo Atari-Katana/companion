@@ -18,7 +18,7 @@ use engram::{
     Message, Scope, SqliteFactStore, SqliteGraphStore, TokenEstimator, memory::RecallQuery,
 };
 
-use crate::embedder::DeterministicLexicalEmbedder;
+use crate::embedder::{DeterministicLexicalEmbedder, HybridEmbedder};
 use crate::error::MemoryServiceError;
 use crate::llm_adapter::DreadnoughtLlmAdapter;
 use crate::vector_store::{ScopedSqliteVectorStore, scope_partition_key};
@@ -49,13 +49,27 @@ pub fn scope_key(persona_id: PersonaId) -> String {
 #[derive(Clone)]
 pub struct EngramMemoryService {
     memory: Arc<Memory>,
-    embedder: Arc<DeterministicLexicalEmbedder>,
+    embedder: Arc<dyn EmbeddingProvider>,
+    vector_store: Arc<ScopedSqliteVectorStore>,
+    embedder_backend_name: &'static str,
     event_bus: EventBus,
 }
 
 impl EngramMemoryService {
-    /// Initializes Engram stores on top of the shared SQLite WAL `Database`.
+    /// Initializes Engram stores on top of the shared SQLite WAL `Database` using the lexical embedder.
     pub async fn open(db: &Database, event_bus: EventBus) -> Result<Self, MemoryServiceError> {
+        let embedder: Arc<dyn EmbeddingProvider> =
+            Arc::new(DeterministicLexicalEmbedder::default());
+        Self::open_with_embedder(db, event_bus, embedder, "lexical").await
+    }
+
+    /// Initializes Engram stores using an explicit [`EmbeddingProvider`] and backend label.
+    pub async fn open_with_embedder(
+        db: &Database,
+        event_bus: EventBus,
+        embedder: Arc<dyn EmbeddingProvider>,
+        backend_name: &'static str,
+    ) -> Result<Self, MemoryServiceError> {
         let pool = db.pool().clone();
         let fact_store = SqliteFactStore::new(pool.clone());
         fact_store
@@ -69,12 +83,12 @@ impl EngramMemoryService {
             .await
             .map_err(|e| engram::MemoryError::Database(e.to_string()))?;
 
-        let embedder = Arc::new(DeterministicLexicalEmbedder::default());
-        let vector_store = ScopedSqliteVectorStore::open(pool, embedder.dimensions()).await?;
+        let vector_store =
+            Arc::new(ScopedSqliteVectorStore::open(pool, embedder.dimensions()).await?);
 
         let memory = Memory::new(
             Arc::new(fact_store),
-            Arc::new(vector_store),
+            vector_store.clone(),
             Arc::new(graph_store),
             embedder.clone(),
         );
@@ -82,8 +96,39 @@ impl EngramMemoryService {
         Ok(Self {
             memory: Arc::new(memory),
             embedder,
+            vector_store,
+            embedder_backend_name: backend_name,
             event_bus,
         })
+    }
+
+    /// Initializes Engram stores with [`HybridEmbedder::auto_detect`] (`http -> bge -> lexical`).
+    pub async fn open_production(
+        db: &Database,
+        event_bus: EventBus,
+        http_url: Option<String>,
+    ) -> Result<Self, MemoryServiceError> {
+        let hybrid = HybridEmbedder::auto_detect(http_url);
+        let backend_name = hybrid.backend_name();
+        let embedder: Arc<dyn EmbeddingProvider> = Arc::new(hybrid);
+        Self::open_with_embedder(db, event_bus, embedder, backend_name).await
+    }
+
+    /// Returns the active embedding backend name (e.g. `"http"`, `"bge-small-en-v1.5"`, or `"lexical"`).
+    #[must_use]
+    pub const fn embedder_backend(&self) -> &'static str {
+        self.embedder_backend_name
+    }
+
+    async fn is_scope_empty(&self, scope: &Scope) -> Result<bool, MemoryServiceError> {
+        if self.vector_store.scope_count(scope) > 0 {
+            return Ok(false);
+        }
+        let mut filter = FactFilter::new().with_scope(scope.clone());
+        filter.limit = 1;
+        filter.offset = 0;
+        let facts = self.memory.fact_store().list_facts(&filter).await?;
+        Ok(facts.is_empty())
     }
 
     /// Stage 1: Recalls relevant valid facts within `persona_id`'s scope plus shared `~/library` chunks.
@@ -97,26 +142,38 @@ impl EngramMemoryService {
         let p_scope = persona_scope(persona_id);
         let lib_scope = library_scope();
 
-        let p_facts = self
-            .memory
-            .recall(&RecallQuery {
-                query: query.to_owned(),
-                scope: Some(p_scope.clone()),
-                max_results: cap,
-                as_of: None,
-                min_score: Some(0.05),
-            })
-            .await?;
-        let lib_facts = self
-            .memory
-            .recall(&RecallQuery {
-                query: query.to_owned(),
-                scope: Some(lib_scope.clone()),
-                max_results: cap,
-                as_of: None,
-                min_score: Some(0.05),
-            })
-            .await?;
+        let p_empty = self.is_scope_empty(&p_scope).await?;
+        let lib_empty = self.is_scope_empty(&lib_scope).await?;
+        if p_empty && lib_empty {
+            return Ok(Vec::new());
+        }
+
+        let p_facts = if p_empty {
+            Vec::new()
+        } else {
+            self.memory
+                .recall(&RecallQuery {
+                    query: query.to_owned(),
+                    scope: Some(p_scope.clone()),
+                    max_results: cap,
+                    as_of: None,
+                    min_score: Some(0.05),
+                })
+                .await?
+        };
+        let lib_facts = if lib_empty {
+            Vec::new()
+        } else {
+            self.memory
+                .recall(&RecallQuery {
+                    query: query.to_owned(),
+                    scope: Some(lib_scope.clone()),
+                    max_results: cap,
+                    as_of: None,
+                    min_score: Some(0.05),
+                })
+                .await?
+        };
 
         let mut seen = HashSet::new();
         let mut merged = Vec::new();
@@ -126,19 +183,32 @@ impl EngramMemoryService {
             }
         }
 
-        let q_vec = self.embedder.embed_one(query);
-        let mut scored: Vec<(f32, Fact)> = merged
-            .into_iter()
-            .map(|f| {
-                let score = if f.embedding.len() == q_vec.len() {
-                    cosine_vec(&q_vec, &f.embedding)
-                } else {
-                    let fallback = self.embedder.embed_one(&f.text);
-                    cosine_vec(&q_vec, &fallback)
-                };
-                (score, f)
-            })
-            .collect();
+        if merged.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut q_vecs = self.embedder.embed(&[query]).await?;
+        let q_vec = q_vecs
+            .pop()
+            .ok_or_else(|| engram::MemoryError::Embedding("empty query embedding".to_owned()))?;
+
+        let mut scored: Vec<(f32, Fact)> = Vec::with_capacity(merged.len());
+        for f in merged {
+            let score = if f.embedding.len() == q_vec.len() {
+                cosine_vec(&q_vec, &f.embedding)
+            } else if let Some(stored) = self.vector_store.get_embedding(&f.scope, f.id)
+                && stored.len() == q_vec.len()
+            {
+                cosine_vec(&q_vec, &stored)
+            } else {
+                let mut fallback_vecs = self.embedder.embed(&[f.text.as_str()]).await?;
+                let fallback = fallback_vecs.pop().ok_or_else(|| {
+                    engram::MemoryError::Embedding("empty fallback embedding".to_owned())
+                })?;
+                cosine_vec(&q_vec, &fallback)
+            };
+            scored.push((score, f));
+        }
         scored.sort_by(|a, b| {
             b.0.partial_cmp(&a.0)
                 .unwrap_or(std::cmp::Ordering::Equal)

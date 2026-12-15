@@ -1,8 +1,8 @@
-//! Optional Dreadnought-assisted Tier-2 disambiguation for uncertain classifications.
+//! Optional Dreadnought-assisted Tier-2 disambiguation and semantic classification.
 //!
-//! 1. Responsibility: Refines low-confidence `ClassificationDecision`s via shared `DreadnoughtClient`.
-//! 2. Why it exists: Handles ambiguous edge prompts cleanly without running any external classifier model.
-//! 3. Architectural boundaries: Async helper invoked only when `initial.uncertain == true`.
+//! 1. Responsibility: Refines or classifies `ClassificationDecision`s via shared `DreadnoughtClient`.
+//! 2. Why it exists: Handles ambiguous and nuanced semantic turns cleanly via the loaded chat model.
+//! 3. Architectural boundaries: Async helpers; `disambiguate_with_dreadnought` gates on `uncertain`.
 //! 4. Dependencies: `serde`, `serde_json`, `tracing`, `companion-engine`.
 //! 5. Relationships: Complements `classifier.rs`; never required by Tier-1 deterministic unit tests.
 
@@ -34,11 +34,47 @@ pub async fn disambiguate_with_dreadnought(
     if !initial.uncertain {
         return initial;
     }
+    run_llm_classification(
+        client,
+        model_id,
+        text,
+        initial,
+        "dreadnought Tier-2 disambiguation",
+    )
+    .await
+}
 
+/// Runs Dreadnought semantic classification on any turn with at least 4 words, falling back to `initial` on failure.
+pub async fn classify_with_dreadnought_async(
+    client: &DreadnoughtClient,
+    model_id: Option<String>,
+    text: &str,
+    initial: ClassificationDecision,
+) -> ClassificationDecision {
+    if text.split_whitespace().count() < 4 {
+        return initial;
+    }
+    run_llm_classification(
+        client,
+        model_id,
+        text,
+        initial,
+        "dreadnought semantic classification",
+    )
+    .await
+}
+
+async fn run_llm_classification(
+    client: &DreadnoughtClient,
+    model_id: Option<String>,
+    text: &str,
+    initial: ClassificationDecision,
+    rationale: &'static str,
+) -> ClassificationDecision {
     let req = ChatRequest {
         model: model_id,
         temperature: Some(0.0),
-        max_completion_tokens: Some(128),
+        max_completion_tokens: Some(48),
         stop: default_chat_stop_sequences(),
         ..ChatRequest::new(vec![
             ChatPromptMessage {
@@ -59,26 +95,34 @@ pub async fn disambiguate_with_dreadnought(
         tracing::debug!("Tier-2 classifier returned non-JSON; keeping Tier-1 decision");
         return initial;
     };
-
-    let normalized = parsed.category.trim().to_ascii_lowercase();
-    let category = match normalized.as_str() {
-        "long_term_semantic" => PersistenceCategory::LongTermSemantic,
-        "episodic_memory" => PersistenceCategory::EpisodicMemory,
-        "relationship_history" => PersistenceCategory::RelationshipHistory,
-        "temporary_context" => PersistenceCategory::TemporaryContext,
-        "active_task_context" => PersistenceCategory::ActiveTaskContext,
-        "always_injected_operational" => PersistenceCategory::AlwaysInjectedOperational,
-        "ephemeral" => PersistenceCategory::Ephemeral,
-        _ => return initial,
+    let Some(category) = map_category(&parsed.category) else {
+        return initial;
     };
 
-    let conf = parsed.confidence.clamp(0.0, 1.0);
+    let conf = if parsed.confidence.is_finite() {
+        parsed.confidence.clamp(0.0, 1.0)
+    } else {
+        default_conf()
+    };
     ClassificationDecision {
         category,
         target: category.default_target(),
         confidence: conf,
         uncertain: conf < 0.65,
-        rationale: "dreadnought Tier-2 disambiguation",
+        rationale,
+    }
+}
+
+fn map_category(raw: &str) -> Option<PersistenceCategory> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "long_term_semantic" => Some(PersistenceCategory::LongTermSemantic),
+        "episodic_memory" => Some(PersistenceCategory::EpisodicMemory),
+        "relationship_history" => Some(PersistenceCategory::RelationshipHistory),
+        "temporary_context" => Some(PersistenceCategory::TemporaryContext),
+        "active_task_context" => Some(PersistenceCategory::ActiveTaskContext),
+        "always_injected_operational" => Some(PersistenceCategory::AlwaysInjectedOperational),
+        "ephemeral" => Some(PersistenceCategory::Ephemeral),
+        _ => None,
     }
 }
 

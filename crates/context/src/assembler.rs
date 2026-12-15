@@ -75,6 +75,32 @@ impl ContextAssembler {
         Self { config }
     }
 
+    /// Returns a copy of the active [`ContextBudgetConfig`].
+    #[must_use]
+    pub const fn config(&self) -> ContextBudgetConfig {
+        self.config
+    }
+
+    /// Returns a cloned assembler with `max_context_tokens` clamped to `512..=131_072`.
+    #[must_use]
+    pub fn with_max_context_tokens(&self, max_context_tokens: usize) -> Self {
+        let clamped = max_context_tokens.clamp(512, 131_072);
+        let completion_reserve_tokens = if clamped <= 2048 {
+            (clamped / 4)
+                .min(self.config.completion_reserve_tokens)
+                .max(128)
+        } else {
+            self.config.completion_reserve_tokens.min(clamped / 2)
+        };
+        Self {
+            config: ContextBudgetConfig {
+                max_context_tokens: clamped,
+                completion_reserve_tokens,
+                ..self.config
+            },
+        }
+    }
+
     /// Assembles a budgeted prompt prioritizing identity/emotion -> operational -> memory -> newest history.
     #[must_use]
     pub fn assemble(
@@ -82,7 +108,17 @@ impl ContextAssembler {
         inputs: &ContextInputs<'_>,
         memory: &EngramMemoryService,
     ) -> AssembledPrompt {
-        let est = CharTokenEstimator;
+        self.assemble_with_estimator(inputs, memory, &CharTokenEstimator)
+    }
+
+    /// Assembles a budgeted prompt using a caller-supplied [`TokenEstimator`].
+    #[must_use]
+    pub fn assemble_with_estimator(
+        &self,
+        inputs: &ContextInputs<'_>,
+        memory: &EngramMemoryService,
+        est: &dyn TokenEstimator,
+    ) -> AssembledPrompt {
         let total_budget = self
             .config
             .max_context_tokens
@@ -110,7 +146,7 @@ impl ContextAssembler {
                 break;
             }
             let avail = sys_text_budget - used - sep_len;
-            let fitted = fit_to_token_budget(&est, trimmed, avail);
+            let fitted = fit_to_token_budget(est, trimmed, avail);
             if !fitted.is_empty() {
                 if !sys_content.is_empty() {
                     sys_content.push_str("\n\n");
@@ -137,17 +173,17 @@ impl ContextAssembler {
             if est.estimate(&cand) <= op_budget {
                 op_block = cand;
             } else if op_block.is_empty() && op_budget >= 4 {
-                op_block = fit_to_token_budget(&est, t, op_budget);
+                op_block = fit_to_token_budget(est, t, op_budget);
             }
         }
-        append_system_section(&est, &mut sys_content, &op_block, sys_text_budget);
+        append_system_section(est, &mut sys_content, &op_block, sys_text_budget);
 
         // Priority 3: Budgeted Engram & Library facts.
         let remaining_after_p2 = sys_text_budget.saturating_sub(est.estimate(&sys_content));
         let mem_budget = ((total_budget * self.config.memory_pct) / 100)
             .min(remaining_after_p2.saturating_sub(2));
         let mem_block = memory.format_recalled_context(inputs.recalled_facts, mem_budget);
-        append_system_section(&est, &mut sys_content, &mem_block, sys_text_budget);
+        append_system_section(est, &mut sys_content, &mem_block, sys_text_budget);
 
         let sys_tokens = if sys_content.is_empty() {
             0
@@ -179,7 +215,7 @@ impl ContextAssembler {
                 });
             } else if packed_rev.is_empty() && remaining_history_budget > 4 {
                 let text_cap = remaining_history_budget - 4;
-                let truncated = fit_to_token_budget(&est, effective.trim(), text_cap);
+                let truncated = fit_to_token_budget(est, effective.trim(), text_cap);
                 if !truncated.is_empty() {
                     packed_rev.push(ChatPromptMessage {
                         role: msg.role.as_str().to_owned(),
@@ -218,7 +254,7 @@ impl ContextAssembler {
 }
 
 fn append_system_section(
-    est: &CharTokenEstimator,
+    est: &dyn TokenEstimator,
     sys_content: &mut String,
     section: &str,
     sys_text_budget: usize,
@@ -266,7 +302,7 @@ fn sanitize_assistant_history(raw: &str) -> String {
     normalized[..cut_at].trim().to_owned()
 }
 
-fn fit_to_token_budget(est: &CharTokenEstimator, text: &str, max_tokens: usize) -> String {
+fn fit_to_token_budget(est: &dyn TokenEstimator, text: &str, max_tokens: usize) -> String {
     if max_tokens == 0 || text.is_empty() {
         return String::new();
     }
@@ -274,21 +310,41 @@ fn fit_to_token_budget(est: &CharTokenEstimator, text: &str, max_tokens: usize) 
         return text.to_owned();
     }
     let suffix = if max_tokens >= 2 { "..." } else { "" };
-    let mut end_idx = text.len().min(max_tokens.saturating_mul(4));
-    while end_idx > 0 && !text.is_char_boundary(end_idx) {
-        end_idx -= 1;
-    }
-    while end_idx > 0 {
-        let candidate = format!("{}{}", text[..end_idx].trim_end(), suffix);
-        if est.estimate(&candidate) <= max_tokens {
-            return candidate;
-        }
-        end_idx = end_idx.saturating_sub(4);
-        while end_idx > 0 && !text.is_char_boundary(end_idx) {
+    let mut lo = 0_usize;
+    let mut hi = text.len();
+    let mut best = String::new();
+    while lo < hi {
+        let mid = lo + (hi - lo).div_ceil(2);
+        let mut end_idx = mid;
+        while end_idx > lo && !text.is_char_boundary(end_idx) {
             end_idx -= 1;
         }
+        if end_idx == lo {
+            let ch_len = text[lo..].chars().next().map_or(0, char::len_utf8);
+            if lo + ch_len > hi || ch_len == 0 {
+                break;
+            }
+            end_idx = lo + ch_len;
+        }
+        let prefix = text[..end_idx].trim_end();
+        let fits = if prefix.is_empty() {
+            true
+        } else {
+            let candidate = format!("{prefix}{suffix}");
+            if est.estimate(&candidate) <= max_tokens {
+                best = candidate;
+                true
+            } else {
+                false
+            }
+        };
+        if fits {
+            lo = end_idx;
+        } else {
+            hi = end_idx - 1;
+        }
     }
-    String::new()
+    best
 }
 
 #[cfg(test)]

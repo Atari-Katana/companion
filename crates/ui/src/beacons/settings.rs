@@ -60,13 +60,19 @@ pub fn render_beacon_settings<V: 'static>(
     end_dec.end_hour = (q.end_hour + 23) % 24;
     let mut end_inc = q.clone();
     end_inc.end_hour = (q.end_hour + 1) % 24;
+    let mut toast_dec = q.clone();
+    toast_dec.toast_timeout_secs = q.toast_timeout_secs.saturating_sub(2).clamp(1, 60);
+    let mut toast_inc = q.clone();
+    toast_inc.toast_timeout_secs = q.toast_timeout_secs.saturating_add(2).clamp(1, 60);
 
     let on_q1 = callbacks.on_update_quiet.clone();
     let on_q2 = callbacks.on_update_quiet.clone();
     let on_q3 = callbacks.on_update_quiet.clone();
     let on_q4 = callbacks.on_update_quiet.clone();
     let on_q5 = callbacks.on_update_quiet.clone();
-    let on_q6 = callbacks.on_update_quiet;
+    let on_q6 = callbacks.on_update_quiet.clone();
+    let on_q7 = callbacks.on_update_quiet.clone();
+    let on_q8 = callbacks.on_update_quiet;
 
     let global_bar = div()
         .flex()
@@ -172,7 +178,34 @@ pub fn render_beacon_settings<V: 'static>(
                         if q.reduced_motion { "ON" } else { "OFF" }
                     )),
                 ),
-        );
+        )
+        .child(
+            apply_font_role(div(), fonts, FontRole::Monospace)
+                .px_1p5()
+                .py_0p5()
+                .text_color(theme.text_primary)
+                .child(format!("Toast: {}s", q.toast_timeout_secs.clamp(1, 60))),
+        )
+        .child(stepper_btn(
+            "toast-timeout-dec",
+            "-2s",
+            fonts,
+            theme,
+            cx.listener(move |this, _, _, cx| {
+                on_q7(this, toast_dec.clone());
+                cx.notify();
+            }),
+        ))
+        .child(stepper_btn(
+            "toast-timeout-inc",
+            "+2s",
+            fonts,
+            theme,
+            cx.listener(move |this, _, _, cx| {
+                on_q8(this, toast_inc.clone());
+                cx.notify();
+            }),
+        ));
 
     let mut rules_list = div().flex().flex_col().gap_1p5();
     for rule in props.rules {

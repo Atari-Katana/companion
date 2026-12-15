@@ -215,6 +215,13 @@ pub enum UiCommand {
     UpdateQuietHours(QuietHoursConfig),
     /// Request immediate Attention Beacons refresh for the active persona.
     RefreshBeacons,
+    /// Synthesize and speak `text` aloud using the active persona's voice configuration.
+    SpeakText {
+        /// Text content to synthesize.
+        text: String,
+    },
+    /// Stop any currently active text-to-speech playback.
+    StopSpeaking,
 }
 
 /// Events pushed from the Tokio runtime to the GPUI UI thread.

@@ -6,6 +6,7 @@
 //! 4. Dependencies: `async-trait`, `tokio::sync`, `companion-{core,engine,heartbeat,memory,persona,storage,ui}`.
 //! 5. Relationships: Registered in `crates/app/src/runtime.rs` during `AppRuntime::start`.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,7 +15,7 @@ use chrono::Utc;
 use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
 use companion_core::{ConversationId, DomainEvent, EngineHealthState, EventBus};
-use companion_engine::DreadnoughtClient;
+use companion_engine::{DreadnoughtClient, ModelInfo};
 use companion_heartbeat::{HeartbeatContext, HeartbeatSubscriber, SubscriberError};
 use companion_library::LibraryService;
 use companion_memory::{DreadnoughtLlmAdapter, EngramMemoryService};
@@ -30,7 +31,27 @@ pub(crate) struct EngineHealthProbeSubscriber {
     pub event_bus: EventBus,
     pub event_tx: mpsc::Sender<UiEvent>,
     pub preferred_model: Option<String>,
+    pub pinned_max_context: Option<usize>,
+    pub effective_max_context: Arc<AtomicUsize>,
     pub last_state: Mutex<EngineHealthState>,
+}
+
+/// Updates `target` from `pinned_max` if configured, otherwise the largest advertised `ModelInfo::max_model_len`, clamped to `512..=131_072`.
+pub fn update_max_context_from_models(
+    models: &[ModelInfo],
+    pinned_max: Option<usize>,
+    target: &AtomicUsize,
+) {
+    let resolved = pinned_max.or_else(|| {
+        models
+            .iter()
+            .filter_map(|m| m.max_model_len)
+            .map(|len| len as usize)
+            .max()
+    });
+    if let Some(tokens) = resolved {
+        target.store(tokens.clamp(512, 131_072), Ordering::Release);
+    }
 }
 
 #[async_trait]
@@ -56,17 +77,34 @@ impl HeartbeatSubscriber for EngineHealthProbeSubscriber {
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
         let model_id = if report.state == EngineHealthState::Healthy {
-            self.client
-                .list_models()
-                .await
-                .ok()
-                .and_then(|v| {
-                    v.into_iter()
+            match self.client.list_models().await {
+                Ok(models) => {
+                    update_max_context_from_models(
+                        &models,
+                        self.pinned_max_context,
+                        &self.effective_max_context,
+                    );
+                    models
+                        .into_iter()
                         .map(|m| m.id.trim().to_owned())
                         .find(|id| !id.is_empty())
-                })
-                .or(fallback_model)
+                        .or(fallback_model)
+                }
+                Err(_) => {
+                    update_max_context_from_models(
+                        &[],
+                        self.pinned_max_context,
+                        &self.effective_max_context,
+                    );
+                    fallback_model
+                }
+            }
         } else {
+            update_max_context_from_models(
+                &[],
+                self.pinned_max_context,
+                &self.effective_max_context,
+            );
             fallback_model
         };
 
@@ -362,8 +400,60 @@ mod tests {
             event_bus: EventBus::new(8),
             event_tx: tx,
             preferred_model: None,
+            pinned_max_context: None,
+            effective_max_context: Arc::new(AtomicUsize::new(8192)),
             last_state: Mutex::new(EngineHealthState::Unknown),
         };
         assert_eq!(sub.timeout(), Duration::from_secs(8));
+    }
+
+    fn model(id: &str, max_model_len: Option<u32>) -> ModelInfo {
+        ModelInfo {
+            id: id.to_owned(),
+            max_model_len,
+            architecture: None,
+        }
+    }
+
+    #[test]
+    fn update_max_context_pinned_overrides_models_and_clamps() {
+        let target = AtomicUsize::new(8192);
+        let models = vec![model("m1", Some(32_768))];
+        update_max_context_from_models(&models, Some(16_384), &target);
+        assert_eq!(target.load(Ordering::Acquire), 16_384);
+
+        update_max_context_from_models(&models, Some(128), &target);
+        assert_eq!(target.load(Ordering::Acquire), 512);
+
+        update_max_context_from_models(&models, Some(500_000), &target);
+        assert_eq!(target.load(Ordering::Acquire), 131_072);
+    }
+
+    #[test]
+    fn update_max_context_uses_largest_model_len_and_clamps() {
+        let target = AtomicUsize::new(8192);
+        let models = vec![
+            model("small", Some(4096)),
+            model("large", Some(65_536)),
+            model("none", None),
+        ];
+        update_max_context_from_models(&models, None, &target);
+        assert_eq!(target.load(Ordering::Acquire), 65_536);
+
+        update_max_context_from_models(&[model("tiny", Some(256))], None, &target);
+        assert_eq!(target.load(Ordering::Acquire), 512);
+
+        update_max_context_from_models(&[model("huge", Some(262_144))], None, &target);
+        assert_eq!(target.load(Ordering::Acquire), 131_072);
+    }
+
+    #[test]
+    fn update_max_context_leaves_target_unchanged_when_empty_without_pin() {
+        let target = AtomicUsize::new(8192);
+        update_max_context_from_models(&[], None, &target);
+        assert_eq!(target.load(Ordering::Acquire), 8192);
+
+        update_max_context_from_models(&[model("unknown", None)], None, &target);
+        assert_eq!(target.load(Ordering::Acquire), 8192);
     }
 }

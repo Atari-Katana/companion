@@ -74,6 +74,42 @@ impl ScopedSqliteVectorStore {
         })
     }
 
+    /// Returns the total number of indexed vectors held in memory across all scopes.
+    #[must_use]
+    pub fn total_count(&self) -> usize {
+        self.partitions
+            .read()
+            .map(|guard| guard.values().map(HashMap::len).sum())
+            .unwrap_or(0)
+    }
+
+    /// Returns the number of indexed vectors held in memory for `scope`.
+    #[must_use]
+    pub fn scope_count(&self, scope: &Scope) -> usize {
+        let Ok(guard) = self.partitions.read() else {
+            return 0;
+        };
+        if scope.user_id.is_some() {
+            let key = scope_partition_key(scope);
+            guard.get(&key).map_or(0, HashMap::len)
+        } else {
+            let org_prefix = format!("{}:", scope.org_id);
+            guard
+                .iter()
+                .filter(|(k, _)| k.starts_with(&org_prefix))
+                .map(|(_, bucket)| bucket.len())
+                .sum()
+        }
+    }
+
+    /// Returns a cloned copy of the stored embedding vector for `id` within `scope`, if present.
+    #[must_use]
+    pub fn get_embedding(&self, scope: &Scope, id: FactId) -> Option<Vec<f32>> {
+        let key = scope_partition_key(scope);
+        let guard = self.partitions.read().ok()?;
+        guard.get(&key)?.get(&id).map(|v| v.embedding.clone())
+    }
+
     async fn resolve_scope_for_fact(
         &self,
         id: FactId,
@@ -260,6 +296,9 @@ impl VectorStore for ScopedSqliteVectorStore {
         let mut matches = Vec::new();
         let scan_bucket = |bucket: &HashMap<FactId, StoredVector>, out: &mut Vec<VectorMatch>| {
             for entry in bucket.values() {
+                if entry.embedding.len() != query.len() {
+                    continue;
+                }
                 let score = cosine_similarity(query, q_norm, &entry.embedding, entry.norm);
                 if score >= min_score {
                     out.push(VectorMatch {

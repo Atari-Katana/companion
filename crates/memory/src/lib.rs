@@ -8,14 +8,20 @@
 //! 4. Dependencies: `jamjet-engram`, `sqlx`, `async-trait`, `serde_json`, `thiserror`, `tracing`.
 //! 5. Relationships: Consumed by `crates/persona`, `crates/app`, and future `context`/`verify`/`library`/`agents`.
 
+pub mod bge_embedder;
+mod bge_math;
+pub mod bge_tokenizer;
 pub mod embedder;
 pub mod error;
+pub mod http_embedder;
 pub mod llm_adapter;
 pub mod service;
 pub mod vector_store;
 
-pub use embedder::DeterministicLexicalEmbedder;
+pub use bge_embedder::BgeSmallEmbedder;
+pub use embedder::{DeterministicLexicalEmbedder, HybridEmbedder};
 pub use error::MemoryServiceError;
+pub use http_embedder::HttpEmbeddingProvider;
 pub use llm_adapter::DreadnoughtLlmAdapter;
 pub use service::{EngramMemoryService, library_scope, persona_scope, scope_key};
 pub use vector_store::ScopedSqliteVectorStore;

@@ -8,12 +8,12 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
-use companion_context::{ContextAssembler, PersistenceClassifier};
+use companion_context::{CalibratedTokenCounter, ContextAssembler, PersistenceClassifier};
 use companion_core::{ConversationId, TypographyConfig, VoiceMetadata};
 use companion_engine::DreadnoughtClient;
 use companion_library::LibraryService;
@@ -24,11 +24,13 @@ use companion_storage::{ChatRepository, ToolRepository, VerifyRepository};
 use companion_ui::{UiCommand, UiEvent};
 use companion_verify::VerificationPipeline;
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use crate::commands_beacons::emit_beacons_state;
 use crate::commands_calendar::handle_calendar_command;
 use crate::settings_store::{persist_bool_setting, reload_typography_and_fonts};
-use crate::turn_runner::{ActiveStreamState, dispatch_send_message, probe_and_emit};
+use crate::turn_probe::probe_and_emit;
+use crate::turn_runner::{ActiveStreamState, dispatch_send_message};
 
 /// Shared runtime handles passed into UI command dispatchers.
 #[derive(Clone)]
@@ -54,6 +56,12 @@ pub(crate) struct CommandContext {
     pub model_pref: Option<String>,
     pub config_path: Option<PathBuf>,
     pub default_typography: TypographyConfig,
+    pub tts: crate::tts::TtsService,
+    pub pinned_max_context: Option<usize>,
+    pub effective_max_context: Arc<AtomicUsize>,
+    pub token_counter: CalibratedTokenCounter,
+    pub shutdown: CancellationToken,
+    pub bg_cancel: Arc<Mutex<CancellationToken>>,
 }
 
 /// Emits full persona roster, active persona snapshot, emotion state, and Engram fact count to the UI.
@@ -173,6 +181,8 @@ pub(crate) async fn handle_ui_command(cmd: UiCommand, ctx: &CommandContext) {
                 &ctx.event_tx,
                 &ctx.progress,
                 ctx.model_pref.as_deref(),
+                ctx.pinned_max_context,
+                &ctx.effective_max_context,
             )
             .await;
         }
@@ -256,6 +266,11 @@ pub(crate) async fn handle_ui_command(cmd: UiCommand, ctx: &CommandContext) {
                 Err(err) => emit_err(&ctx.event_tx, format!("library decline failed: {err}")).await,
             }
         }
+        UiCommand::SpeakText { text } => {
+            let voice = ctx.persona_mgr.active_snapshot().persona.voice_config;
+            ctx.tts.speak(&text, &voice);
+        }
+        UiCommand::StopSpeaking => ctx.tts.stop(),
         other => handle_calendar_command(other, ctx).await,
     }
 }

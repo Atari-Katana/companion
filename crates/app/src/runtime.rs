@@ -8,13 +8,13 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
-use companion_context::{ContextAssembler, PersistenceClassifier};
+use companion_context::{CalibratedTokenCounter, ContextAssembler, PersistenceClassifier};
 use companion_core::{AppConfig, ConversationId, EngineHealthState, EventBus};
 use companion_engine::DreadnoughtClient;
 use companion_heartbeat::HeartbeatService;
@@ -41,7 +41,8 @@ use crate::subscribers::{
     EngineHealthProbeSubscriber, LibraryScanSubscriber, MemoryConsolidationSubscriber,
     StateFlushSubscriber,
 };
-use crate::turn_runner::{ActiveStreamState, probe_and_emit};
+use crate::turn_probe::probe_and_emit;
+use crate::turn_runner::ActiveStreamState;
 
 /// Complete background application runtime executing on a dedicated multi-threaded Tokio pool.
 pub struct AppRuntime {
@@ -116,9 +117,11 @@ impl AppRuntime {
             let repo = ChatRepository::new(db.clone());
             let tool_repo = ToolRepository::new(db.clone());
             let verify_repo = VerifyRepository::new(db.clone());
-            let memory = EngramMemoryService::open(&db, event_bus.clone())
-                .await
-                .map_err(|e| format!("Engram initialization failed: {e}"))?;
+            let http_embed_url = std::env::var("COMPANION_EMBEDDING_URL").ok();
+            let memory =
+                EngramMemoryService::open_production(&db, event_bus.clone(), http_embed_url)
+                    .await
+                    .map_err(|e| format!("Engram initialization failed: {e}"))?;
             let persona_mgr = Arc::new(
                 PersonaManager::initialize(&db, memory.clone(), event_bus.clone())
                     .await
@@ -174,12 +177,21 @@ impl AppRuntime {
         let initial_snap = persona_mgr.active_snapshot();
         let active_conv_slot = Arc::new(Mutex::new(initial_snap.active_conversation));
 
+        let pinned_max_context = config.engine.max_context_tokens;
+        let effective_max_context = Arc::new(AtomicUsize::new(
+            pinned_max_context.unwrap_or(8192).clamp(512, 131_072),
+        ));
+        let token_counter = CalibratedTokenCounter::new();
+        let tts = crate::tts::TtsService::new(config.engine.tts_base_url.clone());
+
         let heartbeat = HeartbeatService::new(shutdown.clone());
         heartbeat.register(Arc::new(EngineHealthProbeSubscriber {
             client: client.clone(),
             event_bus: event_bus.clone(),
             event_tx: event_tx.clone(),
             preferred_model: config.engine.model_id.clone(),
+            pinned_max_context,
+            effective_max_context: Arc::clone(&effective_max_context),
             last_state: Mutex::new(EngineHealthState::Unknown),
         }));
         heartbeat.register(Arc::new(StateFlushSubscriber {
@@ -252,12 +264,22 @@ impl AppRuntime {
             let event_tx_c = event_tx.clone();
             let progress_c = progress.clone();
             let model_pref = config.engine.model_id.clone();
+            let eff_max_c = Arc::clone(&effective_max_context);
             tokio_rt.spawn(async move {
-                probe_and_emit(&client_c, &event_tx_c, &progress_c, model_pref.as_deref()).await;
+                probe_and_emit(
+                    &client_c,
+                    &event_tx_c,
+                    &progress_c,
+                    model_pref.as_deref(),
+                    pinned_max_context,
+                    &eff_max_c,
+                )
+                .await;
             });
         }
 
         {
+            let bg_cancel = Arc::new(Mutex::new(shutdown.child_token()));
             let ctx = CommandContext {
                 repo: repo.clone(),
                 tool_repo,
@@ -282,6 +304,12 @@ impl AppRuntime {
                 model_pref: config.engine.model_id.clone(),
                 config_path,
                 default_typography: config.typography.clone(),
+                tts,
+                pinned_max_context,
+                effective_max_context,
+                token_counter,
+                shutdown: shutdown.clone(),
+                bg_cancel,
             };
             let shutdown_c = shutdown.clone();
             tokio_rt.spawn(async move {

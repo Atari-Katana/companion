@@ -25,6 +25,7 @@ companion-ui = { workspace = true }
 companion-verify = { workspace = true }
 gpui = { workspace = true }
 jamjet-engram = { workspace = true }
+reqwest = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
