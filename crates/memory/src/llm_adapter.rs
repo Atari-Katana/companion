@@ -7,7 +7,9 @@
 //! 5. Relationships: Passed into `EngramMemoryService` for Stages 5 & 7.
 
 use async_trait::async_trait;
-use companion_engine::{ChatPromptMessage, ChatRequest, DreadnoughtClient};
+use companion_engine::{
+    ChatPromptMessage, ChatRequest, DreadnoughtClient, default_chat_stop_sequences,
+};
 use engram::{LlmClient, MemoryError};
 
 /// `engram::LlmClient` implementation backed by [`DreadnoughtClient`].
@@ -32,6 +34,7 @@ impl LlmClient for DreadnoughtLlmAdapter {
             model: self.model_id.clone(),
             temperature: Some(0.1),
             max_completion_tokens: Some(768),
+            stop: default_chat_stop_sequences(),
             ..ChatRequest::new(vec![
                 ChatPromptMessage {
                     role: "system".to_owned(),
@@ -60,7 +63,7 @@ impl LlmClient for DreadnoughtLlmAdapter {
             model: self.model_id.clone(),
             temperature: Some(0.0),
             max_completion_tokens: Some(1024),
-            response_format: Some(serde_json::json!({ "type": "json_object" })),
+            stop: default_chat_stop_sequences(),
             ..ChatRequest::new(vec![
                 ChatPromptMessage {
                     role: "system".to_owned(),

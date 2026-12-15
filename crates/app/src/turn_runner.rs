@@ -16,7 +16,9 @@ use companion_core::{
     ConversationId, EngineHealthState, MessageId, MessageRecord, MessageRole, MessageStatus,
     PersonaId,
 };
-use companion_engine::{ChatPromptMessage, ChatRequest, DreadnoughtClient, StreamEvent};
+use companion_engine::{
+    ChatPromptMessage, ChatRequest, DreadnoughtClient, StreamEvent, default_chat_stop_sequences,
+};
 use companion_memory::EngramMemoryService;
 use companion_progress::{OperationKind, ProgressService};
 use companion_storage::ChatRepository;
@@ -223,6 +225,12 @@ pub(crate) async fn dispatch_send_message(
 
     let req = ChatRequest {
         model: ctx.model_pref.clone(),
+        max_completion_tokens: Some(1024),
+        temperature: Some(0.7),
+        top_p: Some(0.9),
+        presence_penalty: Some(0.6),
+        frequency_penalty: Some(0.2),
+        stop: default_chat_stop_sequences(),
         ..ChatRequest::new(assembled.messages)
     };
     let turn_ctx = TurnRunArgs {

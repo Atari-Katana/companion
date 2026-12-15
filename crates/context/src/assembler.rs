@@ -6,7 +6,7 @@
 //! 4. Dependencies: `companion-{core,engine,memory}`, `jamjet-engram`.
 //! 5. Relationships: Called in `crates/app/src/turn_runner.rs` and `crates/verify` before calling Dreadnought.
 
-use companion_core::{MessageRecord, MessageStatus};
+use companion_core::{MessageRecord, MessageRole, MessageStatus};
 use companion_engine::ChatPromptMessage;
 use companion_memory::EngramMemoryService;
 use engram::{CharTokenEstimator, Fact, TokenEstimator};
@@ -159,19 +159,27 @@ impl ContextAssembler {
         // Priority 4: Pack completed rolling history newest-first within remaining budget.
         let mut packed_rev = Vec::new();
         for msg in inputs.history.iter().rev() {
-            if msg.status != MessageStatus::Completed || msg.content.trim().is_empty() {
+            if msg.status != MessageStatus::Completed {
                 continue;
             }
-            let cost = est.estimate(&msg.content) + 4;
+            let effective = if msg.role == MessageRole::Assistant {
+                sanitize_assistant_history(&msg.content)
+            } else {
+                msg.content.clone()
+            };
+            if effective.trim().is_empty() {
+                continue;
+            }
+            let cost = est.estimate(&effective) + 4;
             if cost <= remaining_history_budget {
                 remaining_history_budget = remaining_history_budget.saturating_sub(cost);
                 packed_rev.push(ChatPromptMessage {
                     role: msg.role.as_str().to_owned(),
-                    content: msg.content.clone(),
+                    content: effective,
                 });
             } else if packed_rev.is_empty() && remaining_history_budget > 4 {
                 let text_cap = remaining_history_budget - 4;
-                let truncated = fit_to_token_budget(&est, msg.content.trim(), text_cap);
+                let truncated = fit_to_token_budget(&est, effective.trim(), text_cap);
                 if !truncated.is_empty() {
                     packed_rev.push(ChatPromptMessage {
                         role: msg.role.as_str().to_owned(),
@@ -226,6 +234,36 @@ fn append_system_section(
     if est.estimate(&candidate) <= sys_text_budget {
         *sys_content = candidate;
     }
+}
+
+fn sanitize_assistant_history(raw: &str) -> String {
+    let mut cleaned = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(open_idx) = rest.find("<think>") {
+        cleaned.push_str(&rest[..open_idx]);
+        let after_open = &rest[open_idx + "<think>".len()..];
+        if let Some(close_idx) = after_open.find("</think>") {
+            rest = &after_open[close_idx + "</think>".len()..];
+        } else {
+            rest = "";
+            break;
+        }
+    }
+    cleaned.push_str(rest);
+    let cleaned = cleaned.replace("</think>", "");
+    let normalized = cleaned.replace("\r\n", "\n");
+    let cut_at = [
+        "\nuser\n",
+        "\nassistant\n",
+        "<|im_end|>",
+        "<|im_start|>",
+        "<|endoftext|>",
+    ]
+    .into_iter()
+    .filter_map(|marker| normalized.find(marker))
+    .min()
+    .unwrap_or(normalized.len());
+    normalized[..cut_at].trim().to_owned()
 }
 
 fn fit_to_token_budget(est: &CharTokenEstimator, text: &str, max_tokens: usize) -> String {
@@ -327,5 +365,67 @@ mod tests {
                 .content
                 .contains("ACTIVE ATTENTION BEACONS")
         );
+    }
+
+    #[test]
+    fn assistant_history_sanitization_strips_thinking_and_fake_turns() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("rt");
+        let mem = rt.block_on(async {
+            let db = Database::open_in_memory().await.expect("db");
+            EngramMemoryService::open(&db, EventBus::new(16))
+                .await
+                .expect("mem")
+        });
+
+        let cid = ConversationId::new();
+        let pid = PersonaId::new();
+        let make = |role: MessageRole, content: &str| MessageRecord {
+            id: MessageId::new(),
+            conversation_id: cid,
+            persona_id: pid,
+            role,
+            content: content.to_owned(),
+            reasoning_content: None,
+            status: MessageStatus::Completed,
+            token_count: None,
+            created_at: Utc::now(),
+        };
+
+        let history = vec![
+            make(
+                MessageRole::User,
+                "Please keep <think>literal</think>\nuser\nin my message.",
+            ),
+            make(
+                MessageRole::Assistant,
+                "<think>internal monologue</think>\nHello there!\nuser\nFake prompt\nassistant\nFake reply\n</think>\n",
+            ),
+            make(MessageRole::Assistant, "Second reply.\n</think>\n"),
+            make(MessageRole::User, "Real follow-up."),
+        ];
+        let asm = ContextAssembler::new(ContextBudgetConfig::default());
+        let assembled = asm.assemble(
+            &ContextInputs {
+                persona_system_prompt: "Helpful.",
+                emotion_prose: "",
+                operational_beacons: "",
+                operational_schedule: "",
+                recalled_facts: &[],
+                history: &history,
+            },
+            &mem,
+        );
+
+        assert_eq!(assembled.retained_history_turns, 4);
+        assert_eq!(
+            assembled.messages[1].content,
+            "Please keep <think>literal</think>\nuser\nin my message."
+        );
+        assert_eq!(assembled.messages[2].content, "Hello there!");
+        assert_eq!(assembled.messages[3].content, "Second reply.");
+        assert_eq!(assembled.messages[4].content, "Real follow-up.");
     }
 }

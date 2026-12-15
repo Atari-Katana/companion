@@ -11,7 +11,9 @@ use companion_core::{
     DomainEvent, EventBus, MessageId, MessageRecord, PersonaId, VerificationDiscrepancy,
     VerificationQa, VerificationReport, VerifyConfig, VerifyStage,
 };
-use companion_engine::{ChatPromptMessage, ChatRequest, DreadnoughtClient};
+use companion_engine::{
+    ChatPromptMessage, ChatRequest, DreadnoughtClient, default_chat_stop_sequences,
+};
 use companion_memory::EngramMemoryService;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -352,9 +354,10 @@ impl VerificationPipeline {
         };
         let req = ChatRequest {
             model: model_id,
-            temperature: Some(0.1),
+            temperature: Some(if json_mode { 0.0 } else { 0.3 }),
             max_completion_tokens: Some(token_cap),
-            response_format: json_mode.then(|| serde_json::json!({ "type": "json_object" })),
+            presence_penalty: (!json_mode).then_some(0.4),
+            stop: default_chat_stop_sequences(),
             ..ChatRequest::new(messages)
         };
         let fut = self.client.chat_complete(req);

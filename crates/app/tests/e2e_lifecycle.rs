@@ -19,6 +19,7 @@ use tokio::net::TcpListener;
 #[derive(Clone, Default)]
 struct ServerState {
     cancelled_observed: Arc<AtomicBool>,
+    first_chat_req: Arc<std::sync::Mutex<Option<Value>>>,
 }
 
 struct DisconnectGuard(Arc<AtomicBool>);
@@ -40,6 +41,12 @@ async fn spawn_e2e_server(st: ServerState) -> SocketAddr {
         .route(
             "/v1/chat/completions",
             post(|State(st): State<ServerState>, Json(body): Json<Value>| async move {
+                {
+                    let mut slot = st.first_chat_req.lock().expect("req lock");
+                    if slot.is_none() {
+                        *slot = Some(body.clone());
+                    }
+                }
                 let prompt = body["messages"]
                     .as_array()
                     .and_then(|a| a.last())
@@ -103,8 +110,10 @@ fn full_e2e_stream_cancel_heartbeat_and_restart_persistence() {
         .build()
         .expect("helper rt");
     let cancel_flag = Arc::new(AtomicBool::new(false));
+    let first_req = Arc::new(std::sync::Mutex::new(None));
     let addr = helper_rt.block_on(spawn_e2e_server(ServerState {
         cancelled_observed: Arc::clone(&cancel_flag),
+        first_chat_req: Arc::clone(&first_req),
     }));
 
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -176,6 +185,29 @@ fn full_e2e_stream_cancel_heartbeat_and_restart_persistence() {
             assert!(finished);
             assert_eq!(content, "Hello E2E!");
             assert_eq!(reasoning, "check");
+
+            let req_body = first_req
+                .lock()
+                .expect("first_req lock")
+                .clone()
+                .expect("captured streaming turn body");
+            assert!(
+                req_body["temperature"].as_f64().unwrap_or(0.0) > 0.0,
+                "streaming turn must send positive temperature to avoid greedy repetition loop: {req_body}"
+            );
+            assert!(
+                req_body["presence_penalty"].as_f64().unwrap_or(0.0) > 0.0,
+                "streaming turn must send presence_penalty: {req_body}"
+            );
+            assert!(
+                req_body["max_completion_tokens"].as_u64().unwrap_or(0) >= 1024,
+                "streaming turn must raise max_completion_tokens above Dreadnought 128 default: {req_body}"
+            );
+            let stops = req_body["stop"].as_array().expect("stop array");
+            assert!(
+                stops.iter().any(|s| s.as_str() == Some("<|im_end|>")),
+                "streaming turn must include <|im_end|> stop sequence: {req_body}"
+            );
         });
 
         // Turn 2: Mid-stream cancellation preserving partial text

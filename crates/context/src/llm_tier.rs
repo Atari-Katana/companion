@@ -6,7 +6,9 @@
 //! 4. Dependencies: `serde`, `serde_json`, `tracing`, `companion-engine`.
 //! 5. Relationships: Complements `classifier.rs`; never required by Tier-1 deterministic unit tests.
 
-use companion_engine::{ChatPromptMessage, ChatRequest, DreadnoughtClient};
+use companion_engine::{
+    ChatPromptMessage, ChatRequest, DreadnoughtClient, default_chat_stop_sequences,
+};
 use serde::Deserialize;
 
 use crate::classifier::{ClassificationDecision, PersistenceCategory};
@@ -36,8 +38,8 @@ pub async fn disambiguate_with_dreadnought(
     let req = ChatRequest {
         model: model_id,
         temperature: Some(0.0),
-        max_completion_tokens: Some(256),
-        response_format: Some(serde_json::json!({ "type": "json_object" })),
+        max_completion_tokens: Some(128),
+        stop: default_chat_stop_sequences(),
         ..ChatRequest::new(vec![
             ChatPromptMessage {
                 role: "system".to_owned(),

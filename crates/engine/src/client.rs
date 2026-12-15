@@ -255,6 +255,16 @@ impl DreadnoughtClient {
     }
 }
 
+/// Returns canonical ChatML stop sequences preventing turn-boundary bleed on Dreadnought models.
+#[must_use]
+pub fn default_chat_stop_sequences() -> Vec<String> {
+    vec![
+        "<|im_end|>".to_owned(),
+        "<|endoftext|>".to_owned(),
+        "<|im_start|>".to_owned(),
+    ]
+}
+
 /// Strips trailing slashes and any repeated `/v1` path suffixes from a Dreadnought base URL.
 #[must_use]
 pub fn normalize_root_url(raw: &str) -> String {
@@ -307,6 +317,12 @@ fn build_chat_body(req: &ChatRequest, cfg: &EngineConfig, stream: bool) -> Value
     }
     if let Some(top_p) = req.top_p {
         body["top_p"] = json!(top_p);
+    }
+    if let Some(presence) = req.presence_penalty {
+        body["presence_penalty"] = json!(presence);
+    }
+    if let Some(frequency) = req.frequency_penalty {
+        body["frequency_penalty"] = json!(frequency);
     }
     if let Some(seed) = req.seed {
         body["seed"] = json!(seed);

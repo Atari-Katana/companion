@@ -172,7 +172,7 @@ async fn repro_iss017_context_assembler_enforces_budget_and_skips_error_messages
 }
 
 #[tokio::test]
-async fn repro_iss016_disambiguate_sends_response_format_and_parses_uppercase_json_fence() {
+async fn repro_iss016_disambiguate_fast_path_and_parses_uppercase_json_fence() {
     let clf = PersistenceClassifier;
     let initial = clf.classify("Explain Vulkan swapchains.");
     assert!(initial.uncertain);
@@ -195,9 +195,11 @@ async fn repro_iss016_disambiguate_sends_response_format_and_parses_uppercase_js
         .clone()
         .expect("captured ChatRequest JSON");
     assert!(
-        req_json.get("response_format").is_some(),
-        "disambiguate_with_dreadnought omitted response_format in ChatRequest: {req_json}"
+        req_json.get("response_format").is_none(),
+        "disambiguate_with_dreadnought must omit response_format to stay on Dreadnought GPU fast-path: {req_json}"
     );
+    let stops = req_json["stop"].as_array().expect("stop array");
+    assert!(stops.iter().any(|v| v.as_str() == Some("<|im_end|>")));
     assert_eq!(
         refined.category,
         PersistenceCategory::LongTermSemantic,

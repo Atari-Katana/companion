@@ -369,3 +369,60 @@ async fn accept_iss010_dropped_rx_stops_chat_stream_and_blank_model_omitted() {
         "blank model_id must be omitted from request JSON"
     );
 }
+
+#[tokio::test]
+async fn chat_complete_serializes_penalties_stop_temperature_and_cap() {
+    use std::sync::{Arc, Mutex};
+
+    let captured = Arc::new(Mutex::new(None::<serde_json::Value>));
+    let cap_clone = Arc::clone(&captured);
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post(move |Json(body): Json<serde_json::Value>| {
+            let cap = Arc::clone(&cap_clone);
+            async move {
+                *cap.lock().expect("cap") = Some(body);
+                Json(json!({
+                    "id": "cmpl-pen",
+                    "model": "test-model",
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 5, "completion_tokens": 1}
+                }))
+            }
+        }),
+    );
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let client = DreadnoughtClient::new(EngineConfig {
+        base_url: format!("http://{addr}"),
+        ..Default::default()
+    })
+    .expect("client");
+    let req = ChatRequest {
+        max_completion_tokens: Some(1024),
+        temperature: Some(0.7),
+        presence_penalty: Some(0.6),
+        frequency_penalty: Some(0.2),
+        stop: companion_engine::default_chat_stop_sequences(),
+        ..simple_request("hi")
+    };
+    let res = client.chat_complete(req).await.expect("chat_complete");
+    assert_eq!(res.content, "ok");
+
+    let body = captured
+        .lock()
+        .expect("cap")
+        .clone()
+        .expect("captured body");
+    assert_eq!(body["max_completion_tokens"], 1024);
+    assert!((body["temperature"].as_f64().unwrap() - 0.7).abs() < 1e-4);
+    assert!((body["presence_penalty"].as_f64().unwrap() - 0.6).abs() < 1e-4);
+    assert!((body["frequency_penalty"].as_f64().unwrap() - 0.2).abs() < 1e-4);
+    let stops = body["stop"].as_array().expect("stop array");
+    assert!(stops.iter().any(|s| s.as_str() == Some("<|im_end|>")));
+}

@@ -163,7 +163,7 @@ async fn repro_iss012_step4_prose_non_json_must_not_emit_unrevised_hallucinated_
 }
 
 #[tokio::test]
-async fn repro_iss012_complete_step_sends_response_format_when_json_mode_true() {
+async fn repro_iss012_complete_step_omits_blocking_response_format_and_parses_json() {
     let step2 = json!({"questions": ["What port?"]}).to_string();
     let step4 = json!({"discrepancies": []}).to_string();
     let (addr, st) = spawn_verify_mock(&step2, &step4).await;
@@ -183,8 +183,8 @@ async fn repro_iss012_complete_step_sends_response_format_when_json_mode_true() 
     let rf2 = st.step2_response_format.lock().unwrap().clone();
     let rf4 = st.step4_response_format.lock().unwrap().clone();
     assert!(
-        rf2.is_some() && rf4.is_some(),
-        "complete_step ignored json_mode (step2 response_format={rf2:?}, step4={rf4:?})"
+        rf2.is_none() && rf4.is_none(),
+        "complete_step should omit response_format for Dreadnought GPU fast-path (step2={rf2:?}, step4={rf4:?})"
     );
 }
 

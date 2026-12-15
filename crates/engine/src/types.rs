@@ -31,6 +31,10 @@ pub struct ChatRequest {
     pub temperature: Option<f32>,
     /// Optional nucleus sampling `top_p`.
     pub top_p: Option<f32>,
+    /// Optional presence penalty (`-2.0..=2.0`) discouraging token repetition.
+    pub presence_penalty: Option<f32>,
+    /// Optional frequency penalty (`-2.0..=2.0`) penalizing high-frequency repeats.
+    pub frequency_penalty: Option<f32>,
     /// Optional seed for deterministic sampling.
     pub seed: Option<u64>,
     /// Optional stop sequences.
@@ -49,6 +53,8 @@ impl ChatRequest {
             max_completion_tokens: None,
             temperature: None,
             top_p: None,
+            presence_penalty: None,
+            frequency_penalty: None,
             seed: None,
             stop: Vec::new(),
             response_format: None,
