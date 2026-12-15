@@ -74,6 +74,15 @@ pub fn score_objective(
     let appraisal_acc = ratio_or_default(snap.appraisal_json_ok, snap.appraisal_json_fail, 0.90);
     let extract_acc = ratio_or_default(snap.extract_ok, snap.extract_fail, 0.90);
     let turn_reliability = ratio_or_default(snap.turns_completed, snap.turns_failed, 0.98);
+    let coherence_acc = if snap.total_scored_responses == 0 {
+        1.0
+    } else {
+        #[allow(clippy::cast_precision_loss)]
+        {
+            (1.0 - (snap.degenerated_responses as f64 / snap.total_scored_responses as f64) * 2.0)
+                .clamp(0.0, 1.0)
+        }
+    };
     let verify_penalty = if snap.verify_runs == 0 {
         0.0
     } else {
@@ -83,13 +92,14 @@ pub fn score_objective(
         }
     };
 
-    let accuracy = (0.20 * context_retention
-        + 0.15 * estimator_fit
-        + 0.15 * recall_hit
-        + 0.15 * classifier_acc
-        + 0.15 * appraisal_acc
-        + 0.10 * extract_acc
-        + 0.10 * turn_reliability
+    let accuracy = (0.15 * context_retention
+        + 0.12 * estimator_fit
+        + 0.13 * recall_hit
+        + 0.12 * classifier_acc
+        + 0.12 * appraisal_acc
+        + 0.08 * extract_acc
+        + 0.08 * turn_reliability
+        + 0.20 * coherence_acc
         - verify_penalty)
         .clamp(0.0, 1.0);
 

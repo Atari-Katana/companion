@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use axum::extract::State;
+use axum::response::IntoResponse;
 use axum::response::sse::{Event, Sse};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -283,4 +284,123 @@ fn full_e2e_stream_cancel_heartbeat_and_restart_persistence() {
     assert_eq!(restored_msgs[3].status, MessageStatus::Cancelled);
     assert!(restored_msgs[3].content.starts_with("Part1"));
     runtime2.shutdown();
+}
+
+#[test]
+fn recovers_visible_reply_when_stream_exhausts_budget_in_think() {
+    let helper_rt = tokio::runtime::Runtime::new().expect("rt");
+    let addr = helper_rt.block_on(async {
+        let app = Router::new()
+            .route("/health", get(|| async { Json(json!({"status": "ok"})) }))
+            .route(
+                "/v1/models",
+                get(|| async {
+                    Json(json!({"object":"list","data":[{"id":"Qwen3.5-9B-nvfp4"}]}))
+                }),
+            )
+            .route(
+                "/v1/chat/completions",
+                post(|Json(body): Json<Value>| async move {
+                    if body["stream"].as_bool().unwrap_or(false) {
+                        let chunks = vec![
+                            json!({"choices":[{"index":0,"delta":{"content":"<think>exhaustive thoughts without closing tag"},"finish_reason":"length"}],"usage":{"prompt_tokens":12,"completion_tokens":100}}),
+                        ];
+                        let stream = futures::stream::iter(
+                            chunks
+                                .into_iter()
+                                .map(|v| Ok::<Event, Infallible>(Event::default().data(v.to_string())))
+                                .chain(std::iter::once(Ok(Event::default().data("[DONE]")))),
+                        );
+                        Sse::new(futures::StreamExt::boxed(stream)).into_response()
+                    } else {
+                        assert!(
+                            body.get("response_format").is_none(),
+                            "recovery request must omit response_format for Dreadnought GPU fast-path: {body}"
+                        );
+                        Json(json!({
+                            "id": "chatcmpl-rec",
+                            "model": "Qwen3.5-9B-nvfp4",
+                            "choices": [{"message": {"role": "assistant", "content": "Recovered direct answer."}, "finish_reason": "stop"}],
+                            "usage": {"prompt_tokens": 18, "completion_tokens": 5}
+                        }))
+                        .into_response()
+                    }
+                }),
+            );
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        addr
+    });
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut cfg = AppConfig::default();
+    cfg.engine.base_url = format!("http://{addr}");
+    cfg.storage.database_path = tmp.path().join("think_recover.db");
+    cfg.typography.fonts_dir = tmp.path().join("fonts");
+    cfg.library_dir = tmp.path().join("library");
+
+    let (runtime, mut bridge) = AppRuntime::start(cfg).expect("start runtime");
+    let mut event_rx = bridge.event_rx.take().expect("event_rx");
+    let cid = helper_rt.block_on(async {
+        let (mut cid, mut healthy) = (None, false);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while tokio::time::Instant::now() < deadline && (cid.is_none() || !healthy) {
+            if let Ok(Some(ev)) =
+                tokio::time::timeout(Duration::from_millis(500), event_rx.recv()).await
+            {
+                match ev {
+                    UiEvent::Hydrated {
+                        active_conversation,
+                        ..
+                    } => cid = Some(active_conversation),
+                    UiEvent::EngineStatus {
+                        state: EngineHealthState::Healthy,
+                        ..
+                    } => healthy = true,
+                    _ => {}
+                }
+            }
+        }
+        assert!(healthy);
+        let cid = cid.expect("hydrated");
+        bridge
+            .cmd_tx
+            .send(UiCommand::SendMessage {
+                conversation_id: cid,
+                text: "Hello?".to_owned(),
+            })
+            .await
+            .expect("send");
+
+        let (mut content, mut finished, mut tok_cnt) = (String::new(), false, None);
+        let d2 = tokio::time::Instant::now() + Duration::from_secs(10);
+        while tokio::time::Instant::now() < d2 && !finished {
+            if let Ok(Some(ev)) =
+                tokio::time::timeout(Duration::from_millis(500), event_rx.recv()).await
+            {
+                match ev {
+                    UiEvent::StreamContentDelta { delta, .. } => content.push_str(&delta),
+                    UiEvent::StreamFinished { token_count, .. } => {
+                        tok_cnt = token_count;
+                        finished = true;
+                    }
+                    UiEvent::StreamError { error, .. } => panic!("unexpected error: {error}"),
+                    _ => {}
+                }
+            }
+        }
+        assert!(finished);
+        assert_eq!(content, "Recovered direct answer.");
+        assert_eq!(tok_cnt, Some(105));
+        cid
+    });
+    let msgs = runtime
+        .block_on(runtime.repo().list_messages(cid))
+        .expect("msgs");
+    assert_eq!(msgs[1].status, MessageStatus::Completed);
+    assert_eq!(msgs[1].content, "Recovered direct answer.");
+    runtime.shutdown();
 }

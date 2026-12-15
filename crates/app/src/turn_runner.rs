@@ -18,7 +18,7 @@ use companion_core::tuning::{current_tuning, global_telemetry};
 use companion_core::{
     ConversationId, MessageId, MessageRecord, MessageRole, MessageStatus, PersonaId,
 };
-use companion_engine::{ChatRequest, DreadnoughtClient, StreamEvent, default_chat_stop_sequences};
+use companion_engine::{ChatRequest, DreadnoughtClient, StreamEvent};
 use companion_memory::EngramMemoryService;
 use companion_persona::PersonaManager;
 use companion_storage::ChatRepository;
@@ -28,7 +28,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agent_runner::{AgentTurnArgs, run_agent_turn, spawn_post_turn_pipeline};
 use crate::commands::CommandContext;
-use crate::emotion_appraisal::{extract_system_preamble, prior_turns, record_turn_telemetry};
+use crate::emotion_appraisal::{
+    build_streaming_chat_request, emit_stream_err, extract_system_preamble, handle_stream_open_err,
+    prior_turns, record_turn_telemetry, recover_or_fail_empty_content,
+};
 use crate::settings_store::maybe_auto_rename_conversation;
 use crate::verify_runner::{VerifiedAgentContext, VerifyTurnArgs, run_verified_turn};
 
@@ -74,13 +77,12 @@ pub(crate) async fn dispatch_send_message(
         created_at: Utc::now(),
     };
     if let Err(err) = ctx.repo.insert_message(&user_msg).await {
-        let _ = ctx
-            .event_tx
-            .send(UiEvent::StreamError {
-                message_id: None,
-                error: format!("failed to persist message: {err}"),
-            })
-            .await;
+        emit_stream_err(
+            &ctx.event_tx,
+            None,
+            format!("failed to persist message: {err}"),
+        )
+        .await;
         return;
     }
     let _ = ctx.event_tx.send(UiEvent::MessageAdded(user_msg)).await;
@@ -164,13 +166,12 @@ pub(crate) async fn dispatch_send_message(
         created_at: Utc::now(),
     };
     if let Err(err) = ctx.repo.insert_message(&asst_msg).await {
-        let _ = ctx
-            .event_tx
-            .send(UiEvent::StreamError {
-                message_id: None,
-                error: format!("failed to initialize assistant message: {err}"),
-            })
-            .await;
+        emit_stream_err(
+            &ctx.event_tx,
+            None,
+            format!("failed to initialize assistant message: {err}"),
+        )
+        .await;
         return;
     }
     let _ = ctx.event_tx.send(UiEvent::MessageAdded(asst_msg)).await;
@@ -259,18 +260,13 @@ pub(crate) async fn dispatch_send_message(
         return;
     }
 
-    let req = ChatRequest {
-        model: ctx.model_pref.clone(),
-        max_completion_tokens: Some(
-            u32::try_from(tuning.engine.chat_max_completion_tokens).unwrap_or(1024),
-        ),
-        temperature: Some(tuning.engine.chat_temperature as f32),
-        top_p: Some(tuning.engine.chat_top_p as f32),
-        presence_penalty: Some(tuning.engine.chat_presence_penalty as f32),
-        frequency_penalty: Some(tuning.engine.chat_frequency_penalty as f32),
-        stop: default_chat_stop_sequences(),
-        ..ChatRequest::new(assembled.messages)
-    };
+    let req = build_streaming_chat_request(
+        assembled.messages,
+        ctx.model_pref.clone(),
+        eff_max,
+        assembled.estimated_tokens,
+        &tuning,
+    );
     let turn_ctx = TurnRunArgs {
         client: ctx.client.clone(),
         repo: ctx.repo.clone(),
@@ -318,63 +314,49 @@ struct TurnRunArgs {
 
 async fn run_streaming_turn(args: TurnRunArgs) {
     let turn_t0 = std::time::Instant::now();
-    let mut rx = match args.client.chat_stream(args.req, args.cancel).await {
+    let cancel = args.cancel.clone();
+    let mut rx = match args
+        .client
+        .chat_stream(args.req.clone(), cancel.clone())
+        .await
+    {
         Ok(rx) => rx,
         Err(err) => {
-            let status = if matches!(err, companion_engine::EngineError::Cancelled) {
-                MessageStatus::Cancelled
-            } else {
-                MessageStatus::Error
-            };
-            let _ = args
-                .repo
-                .update_message_completion(
-                    args.message_id,
-                    args.conversation_id,
-                    "",
-                    None,
-                    status,
-                    None,
-                )
-                .await;
-            if status == MessageStatus::Cancelled {
-                let _ = args
-                    .event_tx
-                    .send(UiEvent::StreamCancelled {
-                        message_id: args.message_id,
-                    })
-                    .await;
-            } else {
-                let _ = args
-                    .event_tx
-                    .send(UiEvent::StreamError {
-                        message_id: Some(args.message_id),
-                        error: err.to_string(),
-                    })
-                    .await;
-            }
+            handle_stream_open_err(
+                &args.repo,
+                &args.event_tx,
+                args.message_id,
+                args.conversation_id,
+                err,
+            )
+            .await;
             cleanup_stream(&args.active_streams, args.conversation_id, args.message_id);
             return;
         }
     };
 
-    let mut content = String::new();
-    let mut reasoning = String::new();
-    let mut tok_count = None;
-    let mut first_ms: Option<f64> = None;
+    let (mut content, mut reasoning) = (String::new(), String::new());
+    let (mut tok_count, mut first_ms, mut error_msg) = (None, None, None);
     let mut final_status = MessageStatus::Completed;
-    let mut error_msg: Option<String> = None;
 
     while let Some(item) = rx.recv().await {
         match item {
             Ok(StreamEvent::ContentDelta(delta)) => {
+                let clean = if content.is_empty() {
+                    delta.trim_start_matches('\n').to_owned()
+                } else {
+                    delta
+                };
+                if clean.is_empty() {
+                    continue;
+                }
                 first_ms.get_or_insert_with(|| turn_t0.elapsed().as_secs_f64() * 1000.0);
-                content.push_str(&delta);
+                content.push_str(&clean);
                 let _ = args
                     .event_tx
                     .send(UiEvent::StreamContentDelta {
                         message_id: args.message_id,
-                        delta,
+                        delta: clean,
                     })
                     .await;
             }
@@ -413,7 +395,27 @@ async fn run_streaming_turn(args: TurnRunArgs) {
         }
     }
 
-    let r_opt = (!reasoning.is_empty()).then_some(reasoning.as_str());
+    if final_status == MessageStatus::Completed
+        && content.trim().is_empty()
+        && !reasoning.trim().is_empty()
+        && !cancel.is_cancelled()
+    {
+        recover_or_fail_empty_content(
+            &args.client,
+            &args.req,
+            &reasoning,
+            &cancel,
+            &args.event_tx,
+            args.message_id,
+            &mut content,
+            &mut tok_count,
+            &mut final_status,
+            &mut error_msg,
+        )
+        .await;
+    }
+
+    let r_opt = (!reasoning.trim().is_empty()).then_some(reasoning.trim());
     let _ = args
         .repo
         .update_message_completion(
@@ -431,6 +433,7 @@ async fn run_streaming_turn(args: TurnRunArgs) {
         tok_count,
         final_status == MessageStatus::Completed,
         final_status == MessageStatus::Cancelled,
+        &content,
     );
 
     match final_status {
@@ -464,13 +467,12 @@ async fn run_streaming_turn(args: TurnRunArgs) {
                 .await;
         }
         MessageStatus::Error | MessageStatus::Streaming => {
-            let _ = args
-                .event_tx
-                .send(UiEvent::StreamError {
-                    message_id: Some(args.message_id),
-                    error: error_msg.unwrap_or_else(|| "stream terminated unexpectedly".to_owned()),
-                })
-                .await;
+            emit_stream_err(
+                &args.event_tx,
+                Some(args.message_id),
+                error_msg.unwrap_or_else(|| "stream terminated unexpectedly".to_owned()),
+            )
+            .await;
         }
     }
     cleanup_stream(&args.active_streams, args.conversation_id, args.message_id);

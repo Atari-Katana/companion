@@ -11,7 +11,10 @@ use std::sync::RwLock;
 
 use async_trait::async_trait;
 use chrono::Utc;
-use engram::{FactId, MemoryError, Scope, VectorFilter, VectorMatch, VectorStore};
+use engram::{
+    EmbeddingProvider, FactFilter, FactId, FactStore, MemoryError, Scope, SqliteFactStore,
+    VectorFilter, VectorMatch, VectorStore,
+};
 use sqlx::{Row, SqlitePool};
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -108,6 +111,50 @@ impl ScopedSqliteVectorStore {
         let key = scope_partition_key(scope);
         let guard = self.partitions.read().ok()?;
         guard.get(&key)?.get(&id).map(|v| v.embedding.clone())
+    }
+
+    /// Re-embeds and indexes any persisted facts missing from `partitions` (e.g. dimension migration).
+    pub async fn reconcile_missing_vectors(
+        &self,
+        fact_store: &SqliteFactStore,
+        embedder: &dyn EmbeddingProvider,
+    ) -> Result<usize, MemoryError> {
+        let mut missing = Vec::new();
+        let mut offset = 0_u32;
+        loop {
+            let mut filter = FactFilter::new();
+            filter.limit = 200;
+            filter.offset = offset;
+            let page = fact_store.list_facts(&filter).await?;
+            let count = page.len();
+            if let Ok(guard) = self.partitions.read() {
+                for f in page {
+                    let key = scope_partition_key(&f.scope);
+                    if !guard.get(&key).is_some_and(|b| b.contains_key(&f.id)) {
+                        missing.push(f);
+                    }
+                }
+            }
+            if count < 200 {
+                break;
+            }
+            offset = offset.saturating_add(200);
+        }
+        if missing.is_empty() {
+            return Ok(0);
+        }
+        let texts: Vec<&str> = missing.iter().map(|f| f.text.as_str()).collect();
+        let vecs = embedder.embed(&texts).await?;
+        let mut indexed = 0_usize;
+        for (fact, emb) in missing.into_iter().zip(vecs) {
+            let meta = serde_json::json!({
+                "fact_id": fact.id.to_string(),
+                "scope_key": scope_partition_key(&fact.scope),
+            });
+            self.upsert(fact.id, emb, meta).await?;
+            indexed += 1;
+        }
+        Ok(indexed)
     }
 
     async fn resolve_scope_for_fact(

@@ -30,7 +30,9 @@ pub fn project_to_english_prose(
     let mixed = detect_mixed_emotion(current);
     let intensity = describe_intensity(current);
 
-    let emotion_phrase = if let Some(ce) = compound {
+    let emotion_phrase = if intensity == "subtle" && basic.en_name == "Neutral" {
+        basic.en_name.to_owned()
+    } else if let Some(ce) = compound {
         format!("{} ({})", ce.en_name, basic.en_name)
     } else if let Some(mx) = mixed {
         format!("{} ({})", mx.en_name, basic.en_name)

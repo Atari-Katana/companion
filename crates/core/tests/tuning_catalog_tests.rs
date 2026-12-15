@@ -2,8 +2,9 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 
 use companion_core::tuning::{
-    TunableBounds, TunableValue, TuningConfig, TuningDomain, all_descriptors, current_tuning,
-    descriptor_by_key, global_telemetry, install_tuning, reset_tuning,
+    CURRENT_PROFILE_VERSION, TunableBounds, TunableValue, TuningConfig, TuningDomain,
+    all_descriptors, current_tuning, descriptor_by_key, global_telemetry, install_tuning,
+    reset_tuning,
 };
 
 static LIVE_LOCK: Mutex<()> = Mutex::new(());
@@ -106,5 +107,13 @@ fn live_store_clamps_corrupted_values_and_updates_atomically() {
 
     reset_tuning();
     assert_eq!(current_tuning().autotune.heartbeat_cadence, 5);
+    assert_eq!(current_tuning().profile_version, CURRENT_PROFILE_VERSION);
+    assert!((current_tuning().engine.chat_frequency_penalty - 0.0).abs() < 1e-9);
+    assert!((current_tuning().engine.chat_presence_penalty - 0.15).abs() < 1e-9);
+
+    let legacy = TuningConfig::from_json(r#"{"engine":{"chat_temperature":1.15}}"#)
+        .expect("legacy unversioned json");
+    assert_eq!(legacy.profile_version, 0);
+    assert!(legacy.engine.chat_temperature <= 0.95);
     global_telemetry().reset();
 }

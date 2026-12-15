@@ -73,6 +73,10 @@ pub struct TelemetrySnapshot {
     pub heartbeat_overlaps: u64,
     /// Heartbeat subscriber timeouts observed.
     pub heartbeat_timeouts: u64,
+    /// Assistant turns flagged for token degeneration, UTF-8 corruption, or n-gram loops.
+    pub degenerated_responses: u64,
+    /// Total assistant responses scored for linguistic coherence.
+    pub total_scored_responses: u64,
     #[doc(hidden)]
     ttft_samples: u64,
     #[doc(hidden)]
@@ -117,6 +121,8 @@ impl Default for TelemetrySnapshot {
             ema_sqlite_ms: 1.5,
             heartbeat_overlaps: 0,
             heartbeat_timeouts: 0,
+            degenerated_responses: 0,
+            total_scored_responses: 0,
             ttft_samples: 0,
             tps_samples: 0,
             itl_samples: 0,
@@ -124,6 +130,23 @@ impl Default for TelemetrySnapshot {
             embed_samples: 0,
             sqlite_samples: 0,
         }
+    }
+}
+
+impl TelemetrySnapshot {
+    /// Total active workload events (turns, recalls, context packs, background LLM calls, verifications).
+    #[must_use]
+    pub const fn activity_count(&self) -> u64 {
+        self.turns_completed
+            + self.turns_failed
+            + self.recall_attempts
+            + self.context_clean_packs
+            + self.context_truncated_packs
+            + self.classifier_json_ok
+            + self.classifier_json_fail
+            + self.appraisal_json_ok
+            + self.appraisal_json_fail
+            + self.verify_runs
     }
 }
 
@@ -304,6 +327,16 @@ impl TuningTelemetry {
         self.with_lock(|s| {
             s.heartbeat_overlaps = overlaps;
             s.heartbeat_timeouts = timeouts;
+        });
+    }
+
+    /// Records whether a completed assistant reply exhibited degeneration (repetition loop or UTF-8 corruption).
+    pub fn record_response_quality(&self, degenerated: bool) {
+        self.with_lock(|s| {
+            s.total_scored_responses = s.total_scored_responses.saturating_add(1);
+            if degenerated {
+                s.degenerated_responses = s.degenerated_responses.saturating_add(1);
+            }
         });
     }
 }

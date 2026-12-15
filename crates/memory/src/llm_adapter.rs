@@ -61,8 +61,8 @@ impl LlmClient for DreadnoughtLlmAdapter {
     ) -> Result<serde_json::Value, MemoryError> {
         let req = ChatRequest {
             model: self.model_id.clone(),
-            temperature: Some(0.0),
-            max_completion_tokens: Some(1024),
+            temperature: Some(0.1),
+            max_completion_tokens: Some(1536),
             stop: default_chat_stop_sequences(),
             ..ChatRequest::new(vec![
                 ChatPromptMessage {

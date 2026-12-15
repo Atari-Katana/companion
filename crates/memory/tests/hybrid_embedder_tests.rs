@@ -310,3 +310,44 @@ async fn empty_store_fast_path_skips_embedding_inference_on_recall() {
         "non-empty store must invoke embedder during recall_for_turn"
     );
 }
+
+#[tokio::test]
+async fn open_with_embedder_reconciles_legacy_256d_vectors_to_new_dims() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let db_path = tmp.path().join("legacy_reconcile.db");
+    let pid = PersonaId::new();
+
+    {
+        let db = Database::open(&db_path, 5000).await.expect("open db 1");
+        let svc256 = EngramMemoryService::open(&db, EventBus::default())
+            .await
+            .expect("open 256d service");
+        svc256
+            .store_fact(
+                pid,
+                "The user's name is David Jackson",
+                MemoryTier::Conversation,
+                None,
+                None,
+            )
+            .await
+            .expect("store legacy 256d fact");
+        db.close().await;
+    }
+
+    let db2 = Database::open(&db_path, 5000).await.expect("open db 2");
+    let emb384 = Arc::new(companion_memory::DeterministicLexicalEmbedder::new(384));
+    let svc384 =
+        EngramMemoryService::open_with_embedder(&db2, EventBus::default(), emb384, "lexical-384")
+            .await
+            .expect("reconcile to 384d");
+    let recalled = svc384
+        .recall_for_turn(pid, "What is the user's name David Jackson?", 5)
+        .await
+        .expect("recall after reconcile");
+    assert!(
+        recalled.iter().any(|f| f.text.contains("David Jackson")),
+        "expected legacy 256d fact reconciled into 384d recall: {recalled:?}"
+    );
+    db2.close().await;
+}

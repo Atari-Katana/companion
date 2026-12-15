@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use companion_autotune::{
     AutotuneHeartbeatSubscriber, CompanionAutotuner, PersistProfileCallback,
-    run_local_microbenchmarks,
+    run_local_microbenchmarks, score_objective,
 };
 use companion_core::tuning::{TelemetrySnapshot, TuningConfig, install_tuning, reset_tuning};
 use companion_core::{DomainEvent, EventBus};
@@ -110,4 +110,50 @@ fn local_microbench_probes_bge_threads_fast() {
     let m = run_local_microbenchmarks(4);
     assert!(m.best_bge_threads >= 1 && m.best_bge_threads <= 8);
     assert!(m.best_matmul_us > 0.0 && m.best_matmul_us.is_finite());
+}
+
+#[test]
+fn idle_heartbeats_never_drift_sampling_or_pipeline_toggles() {
+    let _g = AUTOTUNE_LOCK.blocking_lock();
+    reset_tuning();
+    let mut cfg = TuningConfig::default();
+    cfg.autotune.microbench_enabled = false;
+    install_tuning(cfg);
+
+    let tuner = CompanionAutotuner::new();
+    let idle = TelemetrySnapshot::default();
+    for i in 1..=6 {
+        let rep = tuner.evaluate_cycle_with_snapshot(i * 5, &idle);
+        assert!(
+            rep.next_trial_key.is_none(),
+            "idle heartbeat must not mutate workload knobs"
+        );
+    }
+    let live = current_tuning_check();
+    assert!((live.engine.chat_temperature - 0.7).abs() < 1e-6);
+    assert!((live.engine.chat_presence_penalty - 0.15).abs() < 1e-6);
+    assert!((live.engine.chat_frequency_penalty - 0.0).abs() < 1e-6);
+    assert!(live.pipeline.post_turn_extract_enabled);
+    assert!(live.emotion.appraisal_enabled);
+    reset_tuning();
+}
+
+#[test]
+fn degenerated_responses_penalize_accuracy_objective() {
+    let cfg = TuningConfig::default();
+    let mut clean = TelemetrySnapshot::default();
+    clean.turns_completed = 5;
+    clean.total_scored_responses = 5;
+    clean.degenerated_responses = 0;
+
+    let mut degraded = clean.clone();
+    degraded.degenerated_responses = 3;
+    let s_clean = score_objective(&clean, None, &cfg);
+    let s_deg = score_objective(&degraded, None, &cfg);
+    assert!(s_deg.accuracy < s_clean.accuracy - 0.15);
+    assert!(s_deg.composite < s_clean.composite);
+}
+
+fn current_tuning_check() -> TuningConfig {
+    (*companion_core::tuning::current_tuning()).clone()
 }

@@ -86,6 +86,12 @@ impl EngramMemoryService {
 
         let vector_store =
             Arc::new(ScopedSqliteVectorStore::open(pool, embedder.dimensions()).await?);
+        if let Err(err) = vector_store
+            .reconcile_missing_vectors(&fact_store, embedder.as_ref())
+            .await
+        {
+            tracing::warn!(%err, "Engram missing-vector reconciliation skipped");
+        }
 
         let memory = Memory::new(
             Arc::new(fact_store),
@@ -348,10 +354,7 @@ impl EngramMemoryService {
         fact.embedding = embedding.clone();
 
         let id = self.memory.fact_store().insert_fact(fact).await?;
-        let meta = serde_json::json!({
-            "fact_id": id.to_string(),
-            "scope_key": scope_partition_key(&scope),
-        });
+        let meta = serde_json::json!({ "fact_id": id.to_string(), "scope_key": scope_partition_key(&scope) });
         self.memory
             .vector_store()
             .upsert(id, embedding, meta)
@@ -457,22 +460,18 @@ impl EngramMemoryService {
         scope: Scope,
         tier: Option<MemoryTier>,
     ) -> Result<Vec<Fact>, MemoryServiceError> {
-        let mut out = Vec::new();
-        let mut offset = 0_u32;
+        let (mut out, mut offset) = (Vec::new(), 0_u32);
         loop {
             let mut filter = FactFilter::new().with_scope(scope.clone());
-            filter.tier = tier.clone();
-            filter.limit = FACT_PAGE_LIMIT;
-            filter.offset = offset;
+            (filter.tier, filter.limit, filter.offset) = (tier.clone(), FACT_PAGE_LIMIT, offset);
             let page = self.memory.fact_store().list_facts(&filter).await?;
-            let count = page.len();
+            let done = page.len() < FACT_PAGE_LIMIT as usize;
             out.extend(page);
-            if count < FACT_PAGE_LIMIT as usize {
-                break;
+            if done {
+                return Ok(out);
             }
             offset = offset.saturating_add(FACT_PAGE_LIMIT);
         }
-        Ok(out)
     }
 
     /// Hard-deletes all facts, vectors, and graph entries belonging solely to `persona_id`.
@@ -488,11 +487,12 @@ impl EngramMemoryService {
 }
 
 fn cosine_vec(a: &[f32], b: &[f32]) -> f32 {
-    let a_norm = a.iter().map(|x| x * x).sum::<f32>().sqrt();
-    let b_norm = b.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let (a_norm, b_norm) = (
+        a.iter().map(|x| x * x).sum::<f32>().sqrt(),
+        b.iter().map(|x| x * x).sum::<f32>().sqrt(),
+    );
     if a_norm == 0.0 || b_norm == 0.0 || a.len() != b.len() {
         return 0.0;
     }
-    let dot: f32 = a.iter().zip(b.iter()).map(|(x, y)| x * y).sum();
-    dot / (a_norm * b_norm)
+    a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>() / (a_norm * b_norm)
 }

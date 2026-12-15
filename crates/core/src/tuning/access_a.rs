@@ -57,10 +57,10 @@ pub(super) fn set_b(dst: &mut bool, val: TunableValue, key: &str) -> Result<(), 
 }
 
 pub(super) fn clamp_a(c: &mut TuningConfig) {
-    clamp_f(&mut c.engine.chat_temperature, 0.0, 1.5, 0.7);
-    clamp_f(&mut c.engine.chat_top_p, 0.1, 1.0, 0.9);
-    clamp_f(&mut c.engine.chat_presence_penalty, 0.0, 2.0, 0.6);
-    clamp_f(&mut c.engine.chat_frequency_penalty, 0.0, 2.0, 0.2);
+    clamp_f(&mut c.engine.chat_temperature, 0.1, 0.95, 0.7);
+    clamp_f(&mut c.engine.chat_top_p, 0.5, 1.0, 0.9);
+    clamp_f(&mut c.engine.chat_presence_penalty, 0.0, 0.5, 0.15);
+    clamp_f(&mut c.engine.chat_frequency_penalty, 0.0, 0.2, 0.0);
     clamp_u(&mut c.engine.chat_max_completion_tokens, 64, 8192);
     clamp_u(&mut c.engine.connect_timeout_secs, 1, 30);
     clamp_u(&mut c.engine.request_timeout_secs, 15, 600);
@@ -185,13 +185,13 @@ pub(super) fn set_a(
     v: TunableValue,
 ) -> Option<Result<(), String>> {
     Some(match key {
-        "engine.chat_temperature" => set_f(&mut c.engine.chat_temperature, v, key, 0.0, 1.5),
-        "engine.chat_top_p" => set_f(&mut c.engine.chat_top_p, v, key, 0.1, 1.0),
+        "engine.chat_temperature" => set_f(&mut c.engine.chat_temperature, v, key, 0.1, 0.95),
+        "engine.chat_top_p" => set_f(&mut c.engine.chat_top_p, v, key, 0.5, 1.0),
         "engine.chat_presence_penalty" => {
-            set_f(&mut c.engine.chat_presence_penalty, v, key, 0.0, 2.0)
+            set_f(&mut c.engine.chat_presence_penalty, v, key, 0.0, 0.5)
         }
         "engine.chat_frequency_penalty" => {
-            set_f(&mut c.engine.chat_frequency_penalty, v, key, 0.0, 2.0)
+            set_f(&mut c.engine.chat_frequency_penalty, v, key, 0.0, 0.2)
         }
         "engine.chat_max_completion_tokens" => {
             set_u(&mut c.engine.chat_max_completion_tokens, v, key, 64, 8192)

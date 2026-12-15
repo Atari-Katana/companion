@@ -326,6 +326,15 @@ impl ChatRepository {
         Ok(())
     }
 
+    /// Marks any leftover `status = 'streaming'` assistant messages as `'cancelled'` on startup.
+    pub async fn reconcile_stale_streaming_messages(&self) -> Result<u64, StorageError> {
+        let res =
+            sqlx::query("UPDATE messages SET status = 'cancelled' WHERE status = 'streaming';")
+                .execute(self.db.pool())
+                .await?;
+        Ok(res.rows_affected())
+    }
+
     /// Lists all messages in a conversation ordered chronologically.
     pub async fn list_messages(
         &self,

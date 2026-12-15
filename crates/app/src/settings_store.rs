@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use companion_beacons::BeaconService;
-use companion_core::tuning::TuningConfig;
+use companion_core::tuning::{CURRENT_PROFILE_VERSION, TuningConfig};
 use companion_core::{AppConfig, ConversationId, PersonaId, QuietHoursConfig, TypographyConfig};
 use companion_storage::ChatRepository;
 use companion_ui::UiEvent;
@@ -22,11 +22,17 @@ const KEY_VERIFY_ENABLED: &str = "verify_enabled";
 const KEY_TOOLS_ENABLED: &str = "tools_enabled";
 const KEY_AUTOTUNE_PROFILE: &str = "autotune_profile";
 
-/// Restores an autotuned [`TuningConfig`] persisted in SQLite `app_state`, if present.
+/// Restores an autotuned [`TuningConfig`] persisted in SQLite `app_state`, if valid and current.
 pub(crate) async fn load_autotune_profile(repo: &ChatRepository) -> Option<TuningConfig> {
-    match repo.get_app_state(KEY_AUTOTUNE_PROFILE).await {
-        Ok(Some(raw)) => TuningConfig::from_json(&raw).ok(),
-        _ => None,
+    let raw = repo.get_app_state(KEY_AUTOTUNE_PROFILE).await.ok()??;
+    match TuningConfig::from_json(&raw) {
+        Ok(cfg) if cfg.profile_version >= CURRENT_PROFILE_VERSION => Some(cfg),
+        _ => {
+            if let Ok(fresh) = TuningConfig::default().to_json() {
+                persist_autotune_profile(repo, &fresh).await;
+            }
+            None
+        }
     }
 }
 
@@ -57,6 +63,7 @@ pub(crate) async fn load_restored_settings(
     repo: &ChatRepository,
     defaults: &AppConfig,
 ) -> RestoredSettings {
+    let _ = repo.reconcile_stale_streaming_messages().await;
     let quiet = match repo.get_app_state(KEY_QUIET_CONFIG).await {
         Ok(Some(raw)) => BeaconService::deserialize_quiet_config(&raw)
             .unwrap_or_else(|_| defaults.beacons.clone()),

@@ -19,8 +19,9 @@ mod telemetry;
 use std::sync::{Arc, LazyLock, RwLock};
 
 pub use config::{
-    AgentsTuning, AutotuneControlTuning, ContextTuning, EmotionTuning, EngineTuning, MemoryTuning,
-    OperationsTuning, PipelineTuning, StorageTuning, TuningConfig, VerifyTuning,
+    AgentsTuning, AutotuneControlTuning, CURRENT_PROFILE_VERSION, ContextTuning, EmotionTuning,
+    EngineTuning, MemoryTuning, OperationsTuning, PipelineTuning, StorageTuning, TuningConfig,
+    VerifyTuning,
 };
 pub use telemetry::{TelemetrySnapshot, TuningTelemetry};
 

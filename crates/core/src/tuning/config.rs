@@ -4,10 +4,16 @@ use serde::{Deserialize, Serialize};
 
 use super::{TunableValue, access_a, access_b};
 
+/// Current schema version for persisted autotuning profiles.
+pub const CURRENT_PROFILE_VERSION: u32 = 2;
+
 /// Complete 108-point Companion runtime tuning configuration.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TuningConfig {
+    /// Profile schema version (`0` for legacy unversioned profiles).
+    #[serde(default)]
+    pub profile_version: u32,
     /// Engine client sampling, timeout, and pool settings (14 points).
     pub engine: EngineTuning,
     /// Context packing, estimator, and classifier settings (13 points).
@@ -28,6 +34,24 @@ pub struct TuningConfig {
     pub operations: OperationsTuning,
     /// Autotuner meta-control settings including 5-heartbeat cadence (8 points).
     pub autotune: AutotuneControlTuning,
+}
+
+impl Default for TuningConfig {
+    fn default() -> Self {
+        Self {
+            profile_version: CURRENT_PROFILE_VERSION,
+            engine: EngineTuning::default(),
+            context: ContextTuning::default(),
+            memory: MemoryTuning::default(),
+            emotion: EmotionTuning::default(),
+            verify: VerifyTuning::default(),
+            agents: AgentsTuning::default(),
+            pipeline: PipelineTuning::default(),
+            storage: StorageTuning::default(),
+            operations: OperationsTuning::default(),
+            autotune: AutotuneControlTuning::default(),
+        }
+    }
 }
 
 impl TuningConfig {
@@ -106,9 +130,9 @@ impl Default for EngineTuning {
         Self {
             chat_temperature: 0.7,
             chat_top_p: 0.9,
-            chat_presence_penalty: 0.6,
-            chat_frequency_penalty: 0.2,
-            chat_max_completion_tokens: 1024,
+            chat_presence_penalty: 0.15,
+            chat_frequency_penalty: 0.0,
+            chat_max_completion_tokens: 1536,
             connect_timeout_secs: 5,
             request_timeout_secs: 180,
             stream_idle_timeout_secs: 60,
