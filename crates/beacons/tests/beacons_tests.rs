@@ -261,7 +261,7 @@ async fn dedup_cooldown_quiet_hours_persona_isolation_and_reconcile_work() {
     let suppressed = svc
         .emit_or_update(
             BeaconDraft {
-                scope: BeaconScope::Global,
+                scope: BeaconScope::Persona(persona_a),
                 kind: BeaconKind::Custom {
                     category: "repeat".to_owned(),
                     metadata_json: serde_json::json!({}),

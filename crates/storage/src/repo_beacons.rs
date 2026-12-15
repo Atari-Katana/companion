@@ -7,12 +7,14 @@
 //! 5. Relationships: Owned by `BeaconService` in `crates/beacons`.
 
 use chrono::{DateTime, Utc};
-use companion_core::{Beacon, BeaconEvent, BeaconId, BeaconRule, PersonaId};
+use companion_core::{Beacon, BeaconEvent, BeaconId, BeaconRule, BeaconScope, PersonaId};
 use sqlx::Row;
 
 use crate::error::StorageError;
 use crate::pool::Database;
-use crate::repo_beacons_codec::{decode_beacon_row, decode_event_row, decode_rule_row};
+use crate::repo_beacons_codec::{
+    decode_beacon_row, decode_event_row, decode_rule_row, encode_json, parse_dt,
+};
 
 const SELECT_BEACON_COLS: &str = "id, scope_key, kind_key, kind_json, severity, state_kind, state_json, \
      salience, dedup_key, title, summary, source_ref_json, created_at, updated_at, expires_at, \
@@ -39,21 +41,9 @@ impl BeaconRepository {
         reason: &str,
     ) -> Result<(), StorageError> {
         let mut tx = self.db.pool().begin().await?;
-        let kind_json =
-            serde_json::to_string(&beacon.kind).map_err(|e| StorageError::CorruptData {
-                field: "attention_beacons.kind_json",
-                details: e.to_string(),
-            })?;
-        let state_json =
-            serde_json::to_string(&beacon.state).map_err(|e| StorageError::CorruptData {
-                field: "attention_beacons.state_json",
-                details: e.to_string(),
-            })?;
-        let source_ref_json =
-            serde_json::to_string(&beacon.source_ref).map_err(|e| StorageError::CorruptData {
-                field: "attention_beacons.source_ref_json",
-                details: e.to_string(),
-            })?;
+        let kind_json = encode_json(&beacon.kind, "attention_beacons.kind_json")?;
+        let state_json = encode_json(&beacon.state, "attention_beacons.state_json")?;
+        let source_ref_json = encode_json(&beacon.source_ref, "attention_beacons.source_ref_json")?;
 
         sqlx::query(
             "INSERT INTO attention_beacons (
@@ -106,19 +96,19 @@ impl BeaconRepository {
         reason: &str,
     ) -> Result<(), StorageError> {
         let mut tx = self.db.pool().begin().await?;
-        let state_json =
-            serde_json::to_string(&beacon.state).map_err(|e| StorageError::CorruptData {
-                field: "attention_beacons.state_json",
-                details: e.to_string(),
-            })?;
+        let kind_json = encode_json(&beacon.kind, "attention_beacons.kind_json")?;
+        let state_json = encode_json(&beacon.state, "attention_beacons.state_json")?;
 
         sqlx::query(
             "UPDATE attention_beacons
-             SET severity = ?2, state_kind = ?3, state_json = ?4, salience = ?5,
-                 title = ?6, summary = ?7, updated_at = ?8, expires_at = ?9, escalation_count = ?10
+             SET kind_key = ?2, kind_json = ?3, severity = ?4, state_kind = ?5, state_json = ?6,
+                 salience = ?7, title = ?8, summary = ?9, updated_at = ?10, expires_at = ?11,
+                 escalation_count = ?12, inject_into_context = ?13
              WHERE id = ?1",
         )
         .bind(beacon.id.to_string())
+        .bind(beacon.kind.kind_key())
+        .bind(kind_json)
         .bind(beacon.severity.as_i64())
         .bind(beacon.state.state_kind())
         .bind(state_json)
@@ -128,6 +118,7 @@ impl BeaconRepository {
         .bind(beacon.updated_at.to_rfc3339())
         .bind(beacon.expires_at.map(|d| d.to_rfc3339()))
         .bind(i64::from(beacon.escalation_count))
+        .bind(i64::from(beacon.inject_into_context))
         .execute(&mut *tx)
         .await?;
 
@@ -148,16 +139,8 @@ impl BeaconRepository {
 
     /// Updates salience/content on an already-open deduplicated beacon without changing lifecycle state.
     pub async fn update_open_beacon(&self, beacon: &Beacon) -> Result<(), StorageError> {
-        let kind_json =
-            serde_json::to_string(&beacon.kind).map_err(|e| StorageError::CorruptData {
-                field: "attention_beacons.kind_json",
-                details: e.to_string(),
-            })?;
-        let state_json =
-            serde_json::to_string(&beacon.state).map_err(|e| StorageError::CorruptData {
-                field: "attention_beacons.state_json",
-                details: e.to_string(),
-            })?;
+        let kind_json = encode_json(&beacon.kind, "attention_beacons.kind_json")?;
+        let state_json = encode_json(&beacon.state, "attention_beacons.state_json")?;
         sqlx::query(
             "UPDATE attention_beacons
              SET kind_json = ?2, severity = ?3, state_kind = ?4, state_json = ?5,
@@ -234,17 +217,41 @@ impl BeaconRepository {
         row.as_ref().map(decode_beacon_row).transpose()
     }
 
-    /// Lists beacons visible to `persona_id` (both `global` and `persona:<id>`), ordered by `salience DESC`.
+    /// Looks up an open (`active`, `acknowledged`, `snoozed`) beacon strictly partitioned by `(scope, dedup_key)`.
+    pub async fn find_open_by_scope_and_dedup_key(
+        &self,
+        scope: BeaconScope,
+        dedup_key: &str,
+    ) -> Result<Option<Beacon>, StorageError> {
+        let sql = format!(
+            "SELECT {SELECT_BEACON_COLS} FROM attention_beacons
+             WHERE scope_key = ?1 AND dedup_key = ?2
+               AND state_kind IN ('active', 'acknowledged', 'snoozed')
+             LIMIT 1"
+        );
+        let row = sqlx::query(&sql)
+            .bind(scope.scope_key())
+            .bind(dedup_key)
+            .fetch_optional(self.db.pool())
+            .await?;
+        row.as_ref().map(decode_beacon_row).transpose()
+    }
+
+    /// Lists beacons visible to `persona_id` (`global` only when `None`, or `global | persona:<id>` when `Some`), ordered by `salience DESC`.
     pub async fn list_for_scope(
         &self,
         persona_id: Option<PersonaId>,
         include_terminal: bool,
     ) -> Result<Vec<Beacon>, StorageError> {
-        let scope_filter = persona_id.map(|p| format!("persona:{p}"));
+        let scope_clause = if persona_id.is_some() {
+            "(scope_key = 'global' OR scope_key = ?1)"
+        } else {
+            "scope_key = 'global'"
+        };
         let sql = if include_terminal {
             format!(
                 "SELECT {SELECT_BEACON_COLS} FROM attention_beacons
-                 WHERE (?1 IS NULL OR scope_key = 'global' OR scope_key = ?1)
+                 WHERE {scope_clause}
                  ORDER BY salience DESC, updated_at DESC
                  LIMIT 200"
             )
@@ -252,14 +259,15 @@ impl BeaconRepository {
             format!(
                 "SELECT {SELECT_BEACON_COLS} FROM attention_beacons
                  WHERE state_kind IN ('active', 'acknowledged', 'snoozed')
-                   AND (?1 IS NULL OR scope_key = 'global' OR scope_key = ?1)
+                   AND {scope_clause}
                  ORDER BY salience DESC, updated_at DESC"
             )
         };
-        let rows = sqlx::query(&sql)
-            .bind(scope_filter)
-            .fetch_all(self.db.pool())
-            .await?;
+        let mut query = sqlx::query(&sql);
+        if let Some(pid) = persona_id {
+            query = query.bind(format!("persona:{pid}"));
+        }
+        let rows = query.fetch_all(self.db.pool()).await?;
         rows.iter().map(decode_beacon_row).collect()
     }
 
@@ -307,13 +315,52 @@ impl BeaconRepository {
             return Ok(None);
         };
         let raw: String = r.try_get("updated_at")?;
-        let dt = DateTime::parse_from_rfc3339(&raw)
-            .map(|d| d.with_timezone(&Utc))
-            .map_err(|e| StorageError::CorruptData {
-                field: "attention_beacons.updated_at",
-                details: e.to_string(),
-            })?;
-        Ok(Some(dt))
+        Ok(Some(parse_dt(&raw, "attention_beacons.updated_at")?))
+    }
+
+    /// Returns the most recent `updated_at` among terminal beacons scoped to `(scope, kind_key)`.
+    pub async fn last_terminal_for_scope_and_kind(
+        &self,
+        scope: BeaconScope,
+        kind_key: &str,
+    ) -> Result<Option<DateTime<Utc>>, StorageError> {
+        let row = sqlx::query(
+            "SELECT updated_at FROM attention_beacons
+             WHERE scope_key = ?1 AND kind_key = ?2
+               AND state_kind IN ('resolved', 'dismissed', 'expired')
+             ORDER BY updated_at DESC
+             LIMIT 1",
+        )
+        .bind(scope.scope_key())
+        .bind(kind_key)
+        .fetch_optional(self.db.pool())
+        .await?;
+        let Some(r) = row else {
+            return Ok(None);
+        };
+        let raw: String = r.try_get("updated_at")?;
+        Ok(Some(parse_dt(&raw, "attention_beacons.updated_at")?))
+    }
+
+    /// Returns the most recent terminal beacon matching `(scope, dedup_key)`.
+    pub async fn latest_terminal_for_scope_and_dedup(
+        &self,
+        scope: BeaconScope,
+        dedup_key: &str,
+    ) -> Result<Option<Beacon>, StorageError> {
+        let sql = format!(
+            "SELECT {SELECT_BEACON_COLS} FROM attention_beacons
+             WHERE scope_key = ?1 AND dedup_key = ?2
+               AND state_kind IN ('resolved', 'dismissed', 'expired')
+             ORDER BY updated_at DESC
+             LIMIT 1"
+        );
+        let row = sqlx::query(&sql)
+            .bind(scope.scope_key())
+            .bind(dedup_key)
+            .fetch_optional(self.db.pool())
+            .await?;
+        row.as_ref().map(decode_beacon_row).transpose()
     }
 
     /// Computes `[0.0, 1.0]` dismiss ratio over past beacons of `kind_key` for salience interaction dampening.

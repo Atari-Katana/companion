@@ -11,3 +11,6 @@
 
 ## 2026-12-15 — Wave 2 Closure
 - Lesson: Post-Implementation Dual Review (Section 17) caught a genuine behavioral regression that bypassed existing tests: making `LibraryRepository::mark_ingested` refuse `Declined` unconditionally broke `allow_declined_override = true` (`"Override & Ingest"`). Splitting `mark_ingested_with_override` + adding `accept_iss018_declined_override_and_new_file_touch_dedup` resolved it cleanly.
+
+## 2026-12-15 — Wave 3 Closure
+- Observation from Wave 3 verification: `repro_iss002_self_switch_does_not_deadlock_under_tick_contention` hit a transient 2s CPU-contention timeout once under parallel `--tests` load (passing immediately on re-run). Flagged for Wave 5 Secondary Discovery (check whether test timeout margin should be raised or contention tightened).

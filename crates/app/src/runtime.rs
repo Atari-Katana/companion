@@ -34,6 +34,7 @@ use crate::commands::{
 };
 use crate::commands_beacons::{emit_beacons_state, spawn_beacon_event_listener};
 use crate::commands_calendar::emit_calendar_state;
+use crate::settings_store::load_restored_settings;
 use crate::subscribers::{
     BeaconEvaluatorSubscriber, CalendarProcessorSubscriber, EmotionTickSubscriber,
     EngineHealthProbeSubscriber, LibraryScanSubscriber, MemoryConsolidationSubscriber,
@@ -82,52 +83,75 @@ impl AppRuntime {
         let client = DreadnoughtClient::new(config.engine.clone())
             .map_err(|e| format!("failed to build DreadnoughtClient: {e}"))?;
 
-        let (db, repo, tool_repo, verify_repo, memory, persona_mgr, library, calendar, beacons) =
-            tokio_rt.block_on(async {
-                let db = Database::open(
-                    &config.storage.database_path,
-                    config.storage.busy_timeout_ms,
-                )
-                .await
-                .map_err(|e| format!("SQLite startup failed: {e}"))?;
-                let repo = ChatRepository::new(db.clone());
-                let tool_repo = ToolRepository::new(db.clone());
-                let verify_repo = VerifyRepository::new(db.clone());
-                let memory = EngramMemoryService::open(&db, event_bus.clone())
-                    .await
-                    .map_err(|e| format!("Engram initialization failed: {e}"))?;
-                let persona_mgr =
-                    PersonaManager::initialize(&db, memory.clone(), event_bus.clone())
-                        .await
-                        .map_err(|e| format!("PersonaManager initialization failed: {e}"))?;
-                let library = LibraryService::new(
-                    config.library_dir.clone(),
-                    &db,
-                    memory.clone(),
-                    progress.clone(),
-                    event_bus.clone(),
-                );
-                let calendar = CalendarService::new(&db, event_bus.clone());
-                if let Err(err) = calendar.run_catchup_tick(chrono::Utc::now()).await {
-                    tracing::warn!(%err, "Initial calendar catch-up tick failed");
-                }
-                let beacons = BeaconService::new(&db, event_bus.clone(), config.beacons.clone());
-                if let Err(err) = beacons.reconcile_startup(chrono::Utc::now()).await {
-                    tracing::warn!(%err, "Initial Attention Beacons reconciliation failed");
-                }
+        let (cmd_tx, mut cmd_rx) = mpsc::channel::<UiCommand>(128);
+        let (event_tx, event_rx) = mpsc::channel::<UiEvent>(512);
 
-                Ok::<_, String>((
-                    db,
-                    repo,
-                    tool_repo,
-                    verify_repo,
-                    memory,
-                    Arc::new(persona_mgr),
-                    library,
-                    calendar,
-                    beacons,
-                ))
-            })?;
+        let (
+            db,
+            repo,
+            tool_repo,
+            verify_repo,
+            memory,
+            persona_mgr,
+            library,
+            calendar,
+            beacons,
+            restored,
+        ) = tokio_rt.block_on(async {
+            let db = Database::open(
+                &config.storage.database_path,
+                config.storage.busy_timeout_ms,
+            )
+            .await
+            .map_err(|e| format!("SQLite startup failed: {e}"))?;
+            let repo = ChatRepository::new(db.clone());
+            let tool_repo = ToolRepository::new(db.clone());
+            let verify_repo = VerifyRepository::new(db.clone());
+            let memory = EngramMemoryService::open(&db, event_bus.clone())
+                .await
+                .map_err(|e| format!("Engram initialization failed: {e}"))?;
+            let persona_mgr = Arc::new(
+                PersonaManager::initialize(&db, memory.clone(), event_bus.clone())
+                    .await
+                    .map_err(|e| format!("PersonaManager initialization failed: {e}"))?,
+            );
+            let library = LibraryService::new(
+                config.library_dir.clone(),
+                &db,
+                memory.clone(),
+                progress.clone(),
+                event_bus.clone(),
+            );
+            let restored = load_restored_settings(&repo, &config).await;
+            let beacons = BeaconService::new(&db, event_bus.clone(), restored.quiet.clone());
+            spawn_beacon_event_listener(
+                event_bus.clone(),
+                beacons.clone(),
+                Arc::clone(&persona_mgr),
+                event_tx.clone(),
+                shutdown.clone(),
+            );
+            let calendar = CalendarService::new(&db, event_bus.clone());
+            if let Err(err) = calendar.run_catchup_tick(chrono::Utc::now()).await {
+                tracing::warn!(%err, "Initial calendar catch-up tick failed");
+            }
+            if let Err(err) = beacons.reconcile_startup(chrono::Utc::now()).await {
+                tracing::warn!(%err, "Initial Attention Beacons reconciliation failed");
+            }
+
+            Ok::<_, String>((
+                db,
+                repo,
+                tool_repo,
+                verify_repo,
+                memory,
+                persona_mgr,
+                library,
+                calendar,
+                beacons,
+                restored,
+            ))
+        })?;
 
         let verify_pipeline = VerificationPipeline::new(
             config.verify.clone(),
@@ -135,11 +159,9 @@ impl AppRuntime {
             memory.clone(),
             event_bus.clone(),
         );
-        let verify_enabled = Arc::new(AtomicBool::new(config.verify.enabled_by_default));
-        let tools_enabled = Arc::new(AtomicBool::new(false));
+        let verify_enabled = Arc::new(AtomicBool::new(restored.verify_enabled));
+        let tools_enabled = Arc::new(AtomicBool::new(restored.tools_enabled));
 
-        let (cmd_tx, mut cmd_rx) = mpsc::channel::<UiCommand>(128);
-        let (event_tx, event_rx) = mpsc::channel::<UiEvent>(512);
         let initial_snap = persona_mgr.active_snapshot();
         let active_conv_slot = Arc::new(Mutex::new(initial_snap.active_conversation));
 
@@ -184,13 +206,6 @@ impl AppRuntime {
         let heartbeat_handle = tokio_rt.enter().tap(|| {
             let hb = heartbeat.spawn();
             drop(progress.spawn_monitor(shutdown.clone()));
-            spawn_beacon_event_listener(
-                event_bus.clone(),
-                beacons.clone(),
-                Arc::clone(&persona_mgr),
-                event_tx.clone(),
-                shutdown.clone(),
-            );
             hb
         });
 
@@ -201,10 +216,8 @@ impl AppRuntime {
             active_conversation: init_cid,
             messages: initial_snap.messages,
         });
-        let _ = event_tx.try_send(UiEvent::VerificationSettingChanged(
-            config.verify.enabled_by_default,
-        ));
-        let _ = event_tx.try_send(UiEvent::ToolsSettingChanged(false));
+        let _ = event_tx.try_send(UiEvent::VerificationSettingChanged(restored.verify_enabled));
+        let _ = event_tx.try_send(UiEvent::ToolsSettingChanged(restored.tools_enabled));
 
         {
             let pm = Arc::clone(&persona_mgr);

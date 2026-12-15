@@ -1,6 +1,6 @@
 {
   "baseline_commit": "8b60b5a",
-  "updated_at": "2026-12-15T03:27:00Z",
+  "updated_at": "2026-12-15T04:20:00Z",
   "issues": [
     {
       "id": "ISS-001",
@@ -936,13 +936,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Truncate dtstart nanoseconds to 0; expand recurring window from window_start-duration; clamp clock skew; validate target existence & transactional link/unlink; atomic reminder fired update.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal + post-impl)",
+        "programming_bug_expert": "APPROVE (proposal + post-impl)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W3",
+          "timestamp": "2026-12-15T04:19:31Z",
+          "proposal": "engineering/proposals/wave3-calendar-beacons-app.md",
+          "verification": "engineering/verification/regression/wave3.md"
+        }
+      ],
       "acceptance_criteria": "Calendar tests cover subsecond dtstart, in-progress recurring query, backward clock, no-op status preservation, and reminder atomicity.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates (153/153 tests); mutation spot-checks 3/3 killed (wave3.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-021",
@@ -985,13 +992,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Add migration 006_beacon_scope_isolation.sql with UNIQUE(scope_key, dedup_key); scope all repo queries; return error on invalid scope_key; track changed_count independently of should_toast; suppress respawn after dismissal unless escalated.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal + post-impl)",
+        "programming_bug_expert": "APPROVE (proposal + post-impl)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W3",
+          "timestamp": "2026-12-15T04:19:31Z",
+          "proposal": "engineering/proposals/wave3-calendar-beacons-app.md",
+          "verification": "engineering/verification/regression/wave3.md"
+        }
+      ],
       "acceptance_criteria": "Beacons + migration tests prove non-toasting UI updates, strict persona dedup/cooldown isolation, and no dismiss respawn spam.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates (153/153 tests); mutation spot-checks 3/3 killed (wave3.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-022",
@@ -1031,13 +1045,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Expand recurring events in evaluator, auto-resolve done/cancelled/deleted/healthy beacons, check expiry before wake, persist kind_json in transition_beacon_tx, include task_id in reminder dedup_key, refresh salience.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal + post-impl)",
+        "programming_bug_expert": "APPROVE (proposal + post-impl)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W3",
+          "timestamp": "2026-12-15T04:19:31Z",
+          "proposal": "engineering/proposals/wave3-calendar-beacons-app.md",
+          "verification": "engineering/verification/regression/wave3.md"
+        }
+      ],
       "acceptance_criteria": "Beacons tests verify recurring beacons, runtime auto-resolution, expired snooze handling, and kind_json persistence.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates (153/153 tests); mutation spot-checks 3/3 killed (wave3.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-023",
@@ -1071,13 +1092,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Register EventBus beacon listener prior to initial catch-up tick (or flush missed reminders after subscription) and trigger refresh on Lagged.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal + post-impl)",
+        "programming_bug_expert": "APPROVE (proposal + post-impl)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W3",
+          "timestamp": "2026-12-15T04:19:31Z",
+          "proposal": "engineering/proposals/wave3-calendar-beacons-app.md",
+          "verification": "engineering/verification/regression/wave3.md"
+        }
+      ],
       "acceptance_criteria": "E2E startup test confirms pre-existing due reminder produces an Active Attention Beacon.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates (153/153 tests); mutation spot-checks 3/3 killed (wave3.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-024",
@@ -1108,13 +1136,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Persist quiet_config, verify_enabled, and tools_enabled in SQLite app_state and hydrate on startup.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal + post-impl)",
+        "programming_bug_expert": "APPROVE (proposal + post-impl)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W3",
+          "timestamp": "2026-12-15T04:19:31Z",
+          "proposal": "engineering/proposals/wave3-calendar-beacons-app.md",
+          "verification": "engineering/verification/regression/wave3.md"
+        }
+      ],
       "acceptance_criteria": "E2E restart test confirms Focus Mode, Quiet Hours, Verify, and Tools persist across restart.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates (153/153 tests); mutation spot-checks 3/3 killed (wave3.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-025",
@@ -1143,13 +1178,20 @@
       "primary_agent": "specialist-engineer",
       "proposed_solution": "Rename when title is 'General' or 'New Chat' and emit updated conversation metadata to UI.",
       "reviewer_decisions": {
-        "coding_specialist": "pending",
-        "programming_bug_expert": "pending"
+        "coding_specialist": "APPROVE (proposal + post-impl)",
+        "programming_bug_expert": "APPROVE (proposal + post-impl)"
       },
-      "implementation_history": [],
+      "implementation_history": [
+        {
+          "wave": "W3",
+          "timestamp": "2026-12-15T04:19:31Z",
+          "proposal": "engineering/proposals/wave3-calendar-beacons-app.md",
+          "verification": "engineering/verification/regression/wave3.md"
+        }
+      ],
       "acceptance_criteria": "E2E test verifies new conversation auto-renames and emits updated title.",
-      "verification_evidence": null,
-      "final_disposition": "open"
+      "verification_evidence": "verify.sh 8/8 gates (153/153 tests); mutation spot-checks 3/3 killed (wave3.md).",
+      "final_disposition": "resolved"
     },
     {
       "id": "ISS-026",

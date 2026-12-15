@@ -7,7 +7,7 @@
 //! 5. Relationships: Called during creation, dedup updates, and periodic heartbeat evaluation in `engine.rs`.
 
 use chrono::{DateTime, Utc};
-use companion_core::{BeaconKind, BeaconScope, BeaconSeverity, SalienceScore};
+use companion_core::{BeaconKind, BeaconScope, BeaconSeverity, PersonaId, SalienceScore};
 
 /// Inputs supplied to [`compute_salience`].
 #[derive(Debug, Clone)]
@@ -65,6 +65,34 @@ pub fn compute_salience(input: &SalienceInput<'_>) -> SalienceScore {
         0.0_f32
     };
     SalienceScore::new(score.max(floor))
+}
+
+/// Convenience helper computing salience with optional active persona PAD matching.
+#[must_use]
+pub(crate) fn score_beacon_salience(
+    scope: BeaconScope,
+    kind: &BeaconKind,
+    severity: BeaconSeverity,
+    created_at: DateTime<Utc>,
+    now: DateTime<Utc>,
+    dismiss_ratio: f32,
+    active_pad: Option<(PersonaId, f32, f32)>,
+) -> SalienceScore {
+    let persona_pad = match (scope, active_pad) {
+        (BeaconScope::Persona(target), Some((pid, arousal, pleasure))) if target == pid => {
+            Some((arousal, pleasure))
+        }
+        _ => None,
+    };
+    compute_salience(&SalienceInput {
+        scope,
+        kind,
+        severity,
+        created_at,
+        now,
+        dismiss_ratio,
+        persona_pad,
+    })
 }
 
 fn urgency_adjustment(

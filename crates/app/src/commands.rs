@@ -26,6 +26,7 @@ use tokio::sync::mpsc;
 
 use crate::commands_beacons::emit_beacons_state;
 use crate::commands_calendar::handle_calendar_command;
+use crate::settings_store::persist_bool_setting;
 use crate::turn_runner::{ActiveStreamState, dispatch_send_message, probe_and_emit};
 
 /// Shared runtime handles passed into UI command dispatchers.
@@ -183,6 +184,7 @@ pub(crate) async fn handle_ui_command(cmd: UiCommand, ctx: &CommandContext) {
         UiCommand::DeletePersona { persona_id } => handle_delete_persona(persona_id, ctx).await,
         UiCommand::SetVerificationEnabled(enabled) => {
             ctx.verify_enabled.store(enabled, Ordering::Release);
+            persist_bool_setting(&ctx.repo, "verify_enabled", enabled).await;
             let _ = ctx
                 .event_tx
                 .send(UiEvent::VerificationSettingChanged(enabled))
@@ -190,6 +192,7 @@ pub(crate) async fn handle_ui_command(cmd: UiCommand, ctx: &CommandContext) {
         }
         UiCommand::SetToolsEnabled(enabled) => {
             ctx.tools_enabled.store(enabled, Ordering::Release);
+            persist_bool_setting(&ctx.repo, "tools_enabled", enabled).await;
             let _ = ctx
                 .event_tx
                 .send(UiEvent::ToolsSettingChanged(enabled))

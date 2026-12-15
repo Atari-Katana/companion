@@ -17,6 +17,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::commands::CommandContext;
+use crate::settings_store::persist_quiet_config;
 
 /// Emits Attention Beacons for `persona_id`, per-kind rules, Quiet Hours config, and optional toast.
 pub(crate) async fn emit_beacons_for_persona(
@@ -109,7 +110,8 @@ pub(crate) async fn handle_beacon_command(cmd: UiCommand, ctx: &CommandContext) 
         UiCommand::SetFocusMode(enabled) => {
             let mut q = ctx.beacons.quiet_config();
             q.focus_mode = enabled;
-            ctx.beacons.update_quiet_config(q);
+            ctx.beacons.update_quiet_config(q.clone());
+            persist_quiet_config(&ctx.repo, &q).await;
             Ok(())
         }
         UiCommand::UpdateBeaconRule(rule) => ctx
@@ -118,7 +120,8 @@ pub(crate) async fn handle_beacon_command(cmd: UiCommand, ctx: &CommandContext) 
             .await
             .map_err(|e| e.to_string()),
         UiCommand::UpdateQuietHours(cfg) => {
-            ctx.beacons.update_quiet_config(cfg);
+            ctx.beacons.update_quiet_config(cfg.clone());
+            persist_quiet_config(&ctx.repo, &cfg).await;
             Ok(())
         }
         UiCommand::RefreshBeacons => Ok(()),
@@ -177,7 +180,15 @@ pub(crate) fn spawn_beacon_event_listener(
                             }
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
-                            tracing::warn!(skipped, "beacon EventBus listener lagged");
+                            tracing::warn!(skipped, "beacon EventBus listener lagged; reconciling");
+                            let snap = persona_mgr.active_snapshot();
+                            let pad = Some((
+                                snap.persona.id,
+                                snap.emotion_inspector.pad[1],
+                                snap.emotion_inspector.pad[0],
+                            ));
+                            let _ = beacons.evaluate_tick(Utc::now(), pad).await;
+                            emit_beacons_state(&beacons, &persona_mgr, &event_tx, None).await;
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                     }

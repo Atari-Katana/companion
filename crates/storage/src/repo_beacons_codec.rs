@@ -16,13 +16,23 @@ use sqlx::sqlite::SqliteRow;
 
 use crate::error::StorageError;
 
-fn parse_dt(raw: &str, field: &'static str) -> Result<DateTime<Utc>, StorageError> {
+pub(crate) fn parse_dt(raw: &str, field: &'static str) -> Result<DateTime<Utc>, StorageError> {
     DateTime::parse_from_rfc3339(raw)
         .map(|d| d.with_timezone(&Utc))
         .map_err(|e| StorageError::CorruptData {
             field,
             details: e.to_string(),
         })
+}
+
+pub(crate) fn encode_json<T: serde::Serialize>(
+    val: &T,
+    field: &'static str,
+) -> Result<String, StorageError> {
+    serde_json::to_string(val).map_err(|e| StorageError::CorruptData {
+        field,
+        details: e.to_string(),
+    })
 }
 
 pub(crate) fn decode_beacon_row(row: &SqliteRow) -> Result<Beacon, StorageError> {
@@ -34,6 +44,11 @@ pub(crate) fn decode_beacon_row(row: &SqliteRow) -> Result<Beacon, StorageError>
             details: e.to_string(),
         })?;
     let scope_raw: String = row.try_get("scope_key")?;
+    let scope =
+        BeaconScope::from_scope_key(&scope_raw).ok_or_else(|| StorageError::CorruptData {
+            field: "attention_beacons.scope_key",
+            details: scope_raw.clone(),
+        })?;
     let kind_json: String = row.try_get("kind_json")?;
     let kind: BeaconKind =
         serde_json::from_str(&kind_json).map_err(|e| StorageError::CorruptData {
@@ -69,7 +84,7 @@ pub(crate) fn decode_beacon_row(row: &SqliteRow) -> Result<Beacon, StorageError>
 
     Ok(Beacon {
         id,
-        scope: BeaconScope::from_scope_key(&scope_raw),
+        scope,
         kind,
         severity,
         state,

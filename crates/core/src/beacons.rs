@@ -32,12 +32,15 @@ impl BeaconScope {
         }
     }
 
-    /// Parses canonical scope key string.
+    /// Parses canonical scope key string (`"global"` or `"persona:<uuid>"`).
     #[must_use]
-    pub fn from_scope_key(raw: &str) -> Self {
+    pub fn from_scope_key(raw: &str) -> Option<Self> {
+        if raw == "global" {
+            return Some(Self::Global);
+        }
         raw.strip_prefix("persona:")
             .and_then(|id| id.parse::<PersonaId>().ok())
-            .map_or(Self::Global, Self::Persona)
+            .map(Self::Persona)
     }
 
     /// Returns `true` when this beacon belongs to `active_persona` or is `Global`.
@@ -379,7 +382,16 @@ mod tests {
         let scoped = BeaconScope::Persona(p1);
         assert!(scoped.visible_to(p1));
         assert!(!scoped.visible_to(p2));
-        assert_eq!(BeaconScope::from_scope_key(&scoped.scope_key()), scoped);
+        assert_eq!(
+            BeaconScope::from_scope_key(&scoped.scope_key()),
+            Some(scoped)
+        );
+        assert_eq!(
+            BeaconScope::from_scope_key("global"),
+            Some(BeaconScope::Global)
+        );
+        assert_eq!(BeaconScope::from_scope_key("persona:not-a-uuid"), None);
+        assert_eq!(BeaconScope::from_scope_key("invalid"), None);
         assert!(
             BeaconState::Resolved {
                 resolved_at: Utc::now(),

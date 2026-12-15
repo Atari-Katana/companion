@@ -1,0 +1,121 @@
+//! Persisted runtime UI settings (`app_state`) and first-turn conversation auto-rename helpers.
+//!
+//! 1. Responsibility: Loads/persists `QuietHoursConfig`, `verify_enabled`, and `tools_enabled`, and syncs renamed conversations.
+//! 2. Why it exists: Keeps `runtime.rs` and `turn_runner.rs` well below the 500-line ceiling.
+//! 3. Architectural boundaries: Application runtime helpers backed by `ChatRepository`.
+//! 4. Dependencies: `serde_json`, `tracing`, `companion-{core,storage,ui}`.
+//! 5. Relationships: Called by `runtime.rs`, `commands.rs`, `commands_beacons.rs`, and `turn_runner.rs`.
+
+use companion_beacons::BeaconService;
+use companion_core::{AppConfig, ConversationId, PersonaId, QuietHoursConfig};
+use companion_storage::ChatRepository;
+use companion_ui::UiEvent;
+
+use crate::commands::{CommandContext, emit_conversation_reports, emit_conversation_tools};
+
+const KEY_QUIET_CONFIG: &str = "beacons_quiet_config";
+const KEY_VERIFY_ENABLED: &str = "verify_enabled";
+const KEY_TOOLS_ENABLED: &str = "tools_enabled";
+
+/// Restored persisted toggle and Quiet Hours configuration loaded at startup.
+pub(crate) struct RestoredSettings {
+    pub quiet: QuietHoursConfig,
+    pub verify_enabled: bool,
+    pub tools_enabled: bool,
+}
+
+fn parse_bool_setting(raw: &str) -> Option<bool> {
+    match raw.trim() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
+/// Loads persisted `QuietHoursConfig`, `verify_enabled`, and `tools_enabled` from `app_state`.
+pub(crate) async fn load_restored_settings(
+    repo: &ChatRepository,
+    defaults: &AppConfig,
+) -> RestoredSettings {
+    let quiet = match repo.get_app_state(KEY_QUIET_CONFIG).await {
+        Ok(Some(raw)) => BeaconService::deserialize_quiet_config(&raw)
+            .unwrap_or_else(|_| defaults.beacons.clone()),
+        _ => defaults.beacons.clone(),
+    };
+    let verify_enabled = match repo.get_app_state(KEY_VERIFY_ENABLED).await {
+        Ok(Some(raw)) => parse_bool_setting(&raw).unwrap_or(defaults.verify.enabled_by_default),
+        _ => defaults.verify.enabled_by_default,
+    };
+    let tools_enabled = match repo.get_app_state(KEY_TOOLS_ENABLED).await {
+        Ok(Some(raw)) => parse_bool_setting(&raw).unwrap_or(false),
+        _ => false,
+    };
+    RestoredSettings {
+        quiet,
+        verify_enabled,
+        tools_enabled,
+    }
+}
+
+/// Persists `QuietHoursConfig` to `app_state`.
+pub(crate) async fn persist_quiet_config(repo: &ChatRepository, cfg: &QuietHoursConfig) {
+    match BeaconService::serialize_quiet_config(cfg) {
+        Ok(json) => {
+            if let Err(err) = repo.set_app_state(KEY_QUIET_CONFIG, &json).await {
+                tracing::warn!(%err, "Failed to persist beacons_quiet_config");
+            }
+        }
+        Err(err) => tracing::warn!(%err, "Failed to serialize QuietHoursConfig"),
+    }
+}
+
+/// Persists a boolean setting (`verify_enabled` or `tools_enabled`) to `app_state`.
+pub(crate) async fn persist_bool_setting(repo: &ChatRepository, key: &str, enabled: bool) {
+    let json = if enabled { "true" } else { "false" };
+    if let Err(err) = repo.set_app_state(key, json).await {
+        tracing::warn!(%err, key, "Failed to persist boolean setting");
+    }
+}
+
+/// Auto-renames default `"General"` / `"New Chat"` conversations on first message and syncs UI state.
+pub(crate) async fn maybe_auto_rename_conversation(
+    conversation_id: ConversationId,
+    persona_id: PersonaId,
+    user_text: &str,
+    ctx: &CommandContext,
+) {
+    let Ok(convs) = ctx.repo.list_conversations(persona_id).await else {
+        return;
+    };
+    let Some(c) = convs.iter().find(|c| c.id == conversation_id) else {
+        return;
+    };
+    if !matches!(c.title.as_str(), "General" | "New Chat") {
+        return;
+    }
+    let snippet: String = user_text.trim().chars().take(36).collect();
+    if snippet.is_empty() {
+        return;
+    }
+    if let Err(err) = ctx
+        .repo
+        .rename_conversation(conversation_id, &snippet)
+        .await
+    {
+        tracing::warn!(%err, %conversation_id, "Failed to auto-rename conversation");
+        return;
+    }
+    if let Ok(updated) = ctx.persona_mgr.select_conversation(conversation_id).await {
+        let _ = ctx
+            .event_tx
+            .send(UiEvent::Hydrated {
+                persona_name: updated.persona.name,
+                conversations: updated.conversations,
+                active_conversation: updated.active_conversation,
+                messages: updated.messages,
+            })
+            .await;
+        emit_conversation_reports(&ctx.verify_repo, conversation_id, &ctx.event_tx).await;
+        emit_conversation_tools(&ctx.tool_repo, conversation_id, &ctx.event_tx).await;
+    }
+}

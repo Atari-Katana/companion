@@ -14,6 +14,7 @@ mod commands_beacons;
 mod commands_calendar;
 pub mod gui;
 pub mod runtime;
+mod settings_store;
 mod subscribers;
 mod turn_runner;
 mod verify_runner;

@@ -1,16 +1,16 @@
 # Master Issue Register
 
-**Baseline Commit:** `8b60b5a` (`main`) | **Last Updated:** 2026-12-15T03:27:00Z
+**Baseline Commit:** `8b60b5a` (`main`) | **Last Updated:** 2026-12-15T04:20:00Z
 
 ## Live Issue Dashboard
 | Status | Count |
 |---|---:|
 | Discovered | 31 |
 | Active / In Progress | 0 |
-| Pending Proposal / Review | 12 |
+| Pending Proposal / Review | 6 |
 | Implementing | 0 |
 | Verifying | 0 |
-| Resolved | 19 |
+| Resolved | 25 |
 | Blocked / Deferred / Rejected | 0 |
 
 ## Issue Index (Authoritative Schema: `engineering/governance/issues.json`)
@@ -36,12 +36,12 @@
 | ISS-017 | W2 | HIGH | CONFIRMED | `context` | `ContextAssembler` exceeds token budget; injects Error/Cancelled turns; fragile JSON tier | resolved |
 | ISS-018 | W2 | CRIT | CONFIRMED | `library`/`app` | Unchanged `New`/`Failed` files re-hashed every 10s; deleted/symlink scan bugs | resolved |
 | ISS-019 | W2 | HIGH | CONFIRMED | `library`/`memory`/`app` | Global library vs single-persona Engram conflict; `ingest_file` races & chunk leaks | resolved |
-| ISS-020 | W3 | HIGH | CONFIRMED | `calendar`/`storage` | `rrule` subsecond truncation drops 1st occurrence; active recurring window miss; clock skew | pending |
-| ISS-021 | W3 | CRIT | CONFIRMED | `beacons`/`core`/`storage` | Non-toasting beacons invisible in UI; cross-persona dedup/cooldown & dismiss-respawn loop | pending |
-| ISS-022 | W3 | HIGH | CONFIRMED | `beacons`/`storage` | Recurring beacons silent; completed/healthy beacons stay open; expired snooze toast; `kind_json` lost | pending |
-| ISS-023 | W3 | HIGH | CONFIRMED | `app` | Startup `run_catchup_tick` runs before `EventBus` subscriber, losing downtime reminders | pending |
-| ISS-024 | W3 | HIGH | CONFIRMED | `app`/`beacons` | Focus Mode, Quiet Hours, Verify, and Tools settings reset on every restart | pending |
-| ISS-025 | W3 | MED | CONFIRMED | `app` | Auto-rename checks `"General"` instead of `"New Chat"` and never refreshes UI title | pending |
+| ISS-020 | W3 | HIGH | CONFIRMED | `calendar`/`storage` | `rrule` subsecond truncation drops 1st occurrence; active recurring window miss; clock skew | resolved |
+| ISS-021 | W3 | CRIT | CONFIRMED | `beacons`/`core`/`storage` | Non-toasting beacons invisible in UI; cross-persona dedup/cooldown & dismiss-respawn loop | resolved |
+| ISS-022 | W3 | HIGH | CONFIRMED | `beacons`/`storage` | Recurring beacons silent; completed/healthy beacons stay open; expired snooze toast; `kind_json` lost | resolved |
+| ISS-023 | W3 | HIGH | CONFIRMED | `app` | Startup `run_catchup_tick` runs before `EventBus` subscriber, losing downtime reminders | resolved |
+| ISS-024 | W3 | HIGH | CONFIRMED | `app`/`beacons` | Focus Mode, Quiet Hours, Verify, and Tools settings reset on every restart | resolved |
+| ISS-025 | W3 | MED | CONFIRMED | `app` | Auto-rename checks `"General"` instead of `"New Chat"` and never refreshes UI title | resolved |
 | ISS-026 | W4 | HIGH | CONFIRMED | `ui`/`app` | Chat composer unfocused on launch, no IME/cursor/mid-text edit, unbounded height, draft drop | pending |
 | ISS-027 | W4 | HIGH | CONFIRMED | `ui` | `390px` inspector clips `Rules`/tabs/buttons; nested scroll traps; `progress-ops-scroll` `min_h_0` | pending |
 | ISS-028 | W4 | HIGH | CONFIRMED | `ui`/`app` | Stubbed Persona/Calendar/Thread/Beacon-settings CRUD editors; unwired `RefreshBeacons`; UTC Day/Agenda | pending |

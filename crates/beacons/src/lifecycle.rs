@@ -7,9 +7,57 @@
 //! 5. Relationships: Called by `BeaconService` before `BeaconRepository::transition_beacon_tx`.
 
 use chrono::{DateTime, Utc};
-use companion_core::{Beacon, BeaconSeverity, BeaconState};
+use companion_core::{Beacon, BeaconKind, BeaconSeverity, BeaconState};
 
 use crate::error::BeaconError;
+
+pub(crate) fn is_entity_dedup_kind(kind_key: &str) -> bool {
+    matches!(
+        kind_key,
+        "task_overdue"
+            | "calendar_upcoming"
+            | "routine_due"
+            | "verification_discrepancy"
+            | "agent_action_required"
+            | "engine_health"
+    )
+}
+
+pub(crate) fn same_dismissed_instance(prev: &BeaconKind, next: &BeaconKind) -> bool {
+    match (prev, next) {
+        (
+            BeaconKind::TaskOverdue {
+                task_id: a,
+                due_at: da,
+            },
+            BeaconKind::TaskOverdue {
+                task_id: b,
+                due_at: db,
+            },
+        ) => a == b && da == db,
+        (
+            BeaconKind::CalendarUpcoming {
+                event_id: a,
+                starts_at: sa,
+            },
+            BeaconKind::CalendarUpcoming {
+                event_id: b,
+                starts_at: sb,
+            },
+        ) => a == b && sa == sb,
+        (
+            BeaconKind::RoutineDue {
+                routine_id: a,
+                scheduled_for: sa,
+            },
+            BeaconKind::RoutineDue {
+                routine_id: b,
+                scheduled_for: sb,
+            },
+        ) => a == b && sa == sb,
+        _ => false,
+    }
+}
 
 /// Explicit lifecycle transition request applied to a [`Beacon`].
 #[derive(Debug, Clone)]
@@ -107,6 +155,19 @@ pub fn validate_and_apply_transition(
             beacon.state = BeaconState::Active;
             beacon.escalation_count = beacon.escalation_count.saturating_add(1);
         }
+        (BeaconState::Snoozed { .. }, TransitionAction::Escalate { new_severity }) => {
+            if new_severity <= beacon.severity {
+                return Err(BeaconError::InvalidTransition {
+                    from,
+                    action: action_name,
+                });
+            }
+            beacon.severity = new_severity;
+            beacon.escalation_count = beacon.escalation_count.saturating_add(1);
+            if new_severity == BeaconSeverity::Critical {
+                beacon.state = BeaconState::Active;
+            }
+        }
         (
             BeaconState::Active | BeaconState::Acknowledged { .. } | BeaconState::Snoozed { .. },
             TransitionAction::Resolve { note },
@@ -122,7 +183,10 @@ pub fn validate_and_apply_transition(
         ) => {
             beacon.state = BeaconState::Dismissed { dismissed_at: now };
         }
-        (BeaconState::Active | BeaconState::Acknowledged { .. }, TransitionAction::Expire) => {
+        (
+            BeaconState::Active | BeaconState::Acknowledged { .. } | BeaconState::Snoozed { .. },
+            TransitionAction::Expire,
+        ) => {
             beacon.state = BeaconState::Expired { expired_at: now };
         }
         _ => {

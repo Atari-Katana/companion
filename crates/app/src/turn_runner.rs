@@ -26,6 +26,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agent_runner::{AgentTurnArgs, run_agent_turn, spawn_engram_extraction};
 use crate::commands::CommandContext;
+use crate::settings_store::maybe_auto_rename_conversation;
 use crate::verify_runner::{VerifiedAgentContext, VerifyTurnArgs, run_verified_turn};
 
 /// Tracks an in-flight streaming or verified generation for cancellation.
@@ -79,16 +80,7 @@ pub(crate) async fn dispatch_send_message(
         .send(UiEvent::EmotionStateUpdated(emotion_view))
         .await;
 
-    if let Ok(convs) = ctx.repo.list_conversations(persona_id).await
-        && let Some(c) = convs.iter().find(|c| c.id == conversation_id)
-        && c.title == "General"
-    {
-        let snippet: String = text.chars().take(36).collect();
-        let _ = ctx
-            .repo
-            .rename_conversation(conversation_id, &snippet)
-            .await;
-    }
+    maybe_auto_rename_conversation(conversation_id, persona_id, &text, ctx).await;
 
     let recalled_facts = match ctx.memory.recall_for_turn(persona_id, &text, 8).await {
         Ok(facts) => facts,

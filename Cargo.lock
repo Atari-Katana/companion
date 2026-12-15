@@ -1306,9 +1306,11 @@ name = "companion-beacons"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "chrono-tz",
  "companion-core",
  "companion-storage",
  "criterion",
+ "rrule",
  "serde",
  "serde_json",
  "tempfile",

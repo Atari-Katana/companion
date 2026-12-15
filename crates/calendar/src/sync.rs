@@ -57,7 +57,7 @@ pub(crate) async fn update_event_status(
         (SyncOrigin::Direct, Some(t_id)) => {
             let mapped = event_to_task_status(new_status);
             match repo.get_task(t_id).await? {
-                Some(t) if t.status != mapped => Some((t_id, mapped)),
+                Some(t) if task_to_event_status(t.status) != new_status => Some((t_id, mapped)),
                 _ => None,
             }
         }

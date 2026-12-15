@@ -29,6 +29,26 @@ pub async fn handle_domain_event(
             ..
         } => {
             if state == EngineHealthState::Healthy {
+                if let Some(open) = service
+                    .repo
+                    .find_open_by_scope_and_dedup_key(BeaconScope::Global, "engine:health:status")
+                    .await?
+                {
+                    let resolved = service
+                        .transition(
+                            open.id,
+                            crate::lifecycle::TransitionAction::Resolve {
+                                note: Some("engine recovered to healthy".to_owned()),
+                            },
+                            "system:event_bus",
+                            "engine recovered",
+                        )
+                        .await?;
+                    return Ok(Some(EmitOutcome {
+                        beacon: Some(resolved),
+                        should_toast: false,
+                    }));
+                }
                 return Ok(None);
             }
             let (sev, status) = match state {
@@ -173,8 +193,9 @@ pub async fn handle_domain_event(
             },
             severity: BeaconSeverity::Urgent,
             dedup_key: format!(
-                "calendar:reminder:{}:{}",
+                "calendar:reminder:{}:{}:{}",
                 event_id.map_or_else(|| "none".to_owned(), |e| e.to_string()),
+                task_id.map_or_else(|| "none".to_owned(), |t| t.to_string()),
                 remind_at.timestamp()
             ),
             title: format!("Reminder: {title}"),

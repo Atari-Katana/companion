@@ -6,11 +6,15 @@
 //! 4. Dependencies: `chrono`, `chrono-tz`, `rrule`, `crate::error::CalendarError`.
 //! 5. Relationships: Called by `CalendarService` for routine catch-up and recurring event expansion.
 
-use chrono::{DateTime, Duration, LocalResult, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, Duration, LocalResult, NaiveDateTime, TimeZone, Timelike, Utc};
 use chrono_tz::Tz as ChronoTz;
 use rrule::{RRule, RRuleSet, Unvalidated};
 
 use crate::error::CalendarError;
+
+fn trunc_subsecs(dt: DateTime<Utc>) -> DateTime<Utc> {
+    dt.with_nanosecond(0).unwrap_or(dt)
+}
 
 /// Parses and validates an IANA timezone name (e.g., `"America/New_York"`, `"UTC"`).
 pub fn parse_timezone(name: &str) -> Result<ChronoTz, CalendarError> {
@@ -50,7 +54,7 @@ pub fn validate_rrule(
 ) -> Result<(), CalendarError> {
     let tz = parse_timezone(tz_name)?;
     let rrule_tz: rrule::Tz = tz.into();
-    let start_in_tz = dtstart_utc.with_timezone(&rrule_tz);
+    let start_in_tz = trunc_subsecs(dtstart_utc).with_timezone(&rrule_tz);
     let parsed: RRule<Unvalidated> =
         rrule_str
             .trim()
@@ -84,7 +88,8 @@ pub fn expand_rrule_occurrences(
     }
     let tz = parse_timezone(tz_name)?;
     let rrule_tz: rrule::Tz = tz.into();
-    let start_in_tz = dtstart_utc.with_timezone(&rrule_tz);
+    let start_in_tz = trunc_subsecs(dtstart_utc).with_timezone(&rrule_tz);
+    let eff_start = trunc_subsecs(window_start).min(window_end);
 
     let parsed: RRule<Unvalidated> =
         rrule_str
@@ -103,7 +108,7 @@ pub fn expand_rrule_occurrences(
 
     let set = RRuleSet::new(start_in_tz)
         .rrule(validated)
-        .after(window_start.with_timezone(&rrule_tz))
+        .after(eff_start.with_timezone(&rrule_tz))
         .before(window_end.with_timezone(&rrule_tz));
 
     let res = set.all(max_count.clamp(1, 2048));

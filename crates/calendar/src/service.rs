@@ -151,20 +151,28 @@ impl CalendarService {
         let mut out = Vec::new();
         for ev in base_events {
             if let Some(ref rule) = ev.rrule {
-                let dur = ev.ends_at.signed_duration_since(ev.starts_at);
-                let occs = expand_rrule_occurrences(
-                    ev.starts_at,
-                    &ev.timezone,
-                    rule,
-                    window_start,
-                    window_end,
-                    256,
-                )?;
-                for occ_start in occs {
-                    let mut instance = ev.clone();
-                    instance.starts_at = occ_start;
-                    instance.ends_at = occ_start + dur;
-                    out.push(instance);
+                let dur = ev
+                    .ends_at
+                    .signed_duration_since(ev.starts_at)
+                    .max(chrono::Duration::zero());
+                let search_start = (window_start - dur).max(ev.starts_at);
+                if search_start <= window_end {
+                    let occs = expand_rrule_occurrences(
+                        ev.starts_at,
+                        &ev.timezone,
+                        rule,
+                        search_start,
+                        window_end,
+                        256,
+                    )?;
+                    for occ_start in occs {
+                        let mut instance = ev.clone();
+                        instance.starts_at = occ_start;
+                        instance.ends_at = occ_start + dur;
+                        if instance.ends_at >= window_start && instance.starts_at <= window_end {
+                            out.push(instance);
+                        }
+                    }
                 }
             } else if ev.ends_at >= window_start && ev.starts_at <= window_end {
                 out.push(ev);
@@ -219,17 +227,22 @@ impl CalendarService {
         task_id: TaskId,
         depends_on: TaskId,
     ) -> Result<(), CalendarError> {
+        let mut task = self
+            .repo
+            .get_task(task_id)
+            .await?
+            .ok_or_else(|| CalendarError::NotFound(format!("task {task_id}")))?;
+        if self.repo.get_task(depends_on).await?.is_none() {
+            return Err(CalendarError::NotFound(format!(
+                "dependency task {depends_on}"
+            )));
+        }
         if task_id == depends_on || self.would_create_cycle(task_id, depends_on).await? {
             return Err(CalendarError::DependencyCycle {
                 task_id: task_id.to_string(),
                 depends_on: depends_on.to_string(),
             });
         }
-        let mut task = self
-            .repo
-            .get_task(task_id)
-            .await?
-            .ok_or_else(|| CalendarError::NotFound(format!("task {task_id}")))?;
         if !task.dependencies.contains(&depends_on) {
             task.dependencies.push(depends_on);
             task.updated_at = Utc::now();

@@ -16,8 +16,10 @@ use companion_core::{
 use companion_storage::{BeaconRepository, CalendarRepository, Database};
 
 use crate::error::BeaconError;
-use crate::lifecycle::{TransitionAction, validate_and_apply_transition};
-use crate::salience::{SalienceInput, compute_salience};
+use crate::lifecycle::{
+    TransitionAction, is_entity_dedup_kind, same_dismissed_instance, validate_and_apply_transition,
+};
+use crate::salience::score_beacon_salience;
 
 const CUSTOM_RATE_LIMIT_MAX: usize = 5;
 const CUSTOM_RATE_LIMIT_WINDOW_SECS: i64 = 600;
@@ -99,6 +101,16 @@ impl BeaconService {
         }
     }
 
+    /// Serializes [`QuietHoursConfig`] to JSON for `app_state` persistence.
+    pub fn serialize_quiet_config(cfg: &QuietHoursConfig) -> Result<String, BeaconError> {
+        serde_json::to_string(cfg).map_err(|e| BeaconError::InvalidInput(e.to_string()))
+    }
+
+    /// Deserializes [`QuietHoursConfig`] from `app_state` JSON.
+    pub fn deserialize_quiet_config(raw: &str) -> Result<QuietHoursConfig, BeaconError> {
+        serde_json::from_str(raw).map_err(|e| BeaconError::InvalidInput(e.to_string()))
+    }
+
     /// Evaluates whether a beacon of `severity` should suppress toast/pulse UI right now.
     #[must_use]
     pub fn is_suppressed_at(
@@ -121,44 +133,91 @@ impl BeaconService {
     }
 
     /// Ingests a signal, enforcing per-kind enablement, `min_severity`, open `dedup_key` coalescing,
-    /// severity escalation (including waking `Acknowledged`), and terminal cooldown windows.
+    /// severity escalation (including waking `Acknowledged` and `Critical` `Snoozed`), and scoped cooldowns.
     pub async fn emit_or_update(
         &self,
         draft: BeaconDraft,
         actor: &str,
         active_pad: Option<(PersonaId, f32, f32)>,
     ) -> Result<EmitOutcome, BeaconError> {
-        let now = Utc::now();
+        self.emit_or_update_at(draft, actor, active_pad, Utc::now())
+            .await
+    }
+
+    /// Deterministic-timestamp variant of [`BeaconService::emit_or_update`].
+    pub async fn emit_or_update_at(
+        &self,
+        draft: BeaconDraft,
+        actor: &str,
+        active_pad: Option<(PersonaId, f32, f32)>,
+        now: DateTime<Utc>,
+    ) -> Result<EmitOutcome, BeaconError> {
+        self.emit_or_update_tracked(draft, actor, active_pad, now)
+            .await
+            .map(|(outcome, _)| outcome)
+    }
+
+    pub(crate) async fn emit_or_update_tracked(
+        &self,
+        draft: BeaconDraft,
+        actor: &str,
+        active_pad: Option<(PersonaId, f32, f32)>,
+        now: DateTime<Utc>,
+    ) -> Result<(EmitOutcome, bool), BeaconError> {
         let kind_key = draft.kind.kind_key();
         let rule = self.repo.load_or_default_rule(kind_key).await?;
         if !rule.enabled || draft.severity < rule.min_severity {
-            return Ok(EmitOutcome {
-                beacon: None,
-                should_toast: false,
-            });
+            return Ok((
+                EmitOutcome {
+                    beacon: None,
+                    should_toast: false,
+                },
+                false,
+            ));
         }
 
         let dismiss_ratio = self.repo.dismiss_ratio(kind_key).await.unwrap_or(0.0);
         let title = clamp_chars(draft.title.trim(), 80);
         let summary = clamp_chars(draft.summary.trim(), 240);
-        let pad_match = match (draft.scope, active_pad) {
-            (BeaconScope::Persona(target), Some((pid, arousal, pleasure))) if target == pid => {
-                Some((arousal, pleasure))
-            }
-            _ => None,
-        };
 
-        if let Some(mut open) = self.repo.find_open_by_dedup_key(&draft.dedup_key).await? {
-            let old_sev = open.severity;
-            let was_ack = matches!(open.state, BeaconState::Acknowledged { .. });
+        if let Some(mut open) = self
+            .repo
+            .find_open_by_scope_and_dedup_key(draft.scope, &draft.dedup_key)
+            .await?
+        {
+            let new_expires = draft.expires_at.or(open.expires_at);
+            let escalated = draft.severity > open.severity;
+            let new_salience = score_beacon_salience(
+                open.scope,
+                &draft.kind,
+                draft.severity.max(open.severity),
+                open.created_at,
+                now,
+                dismiss_ratio,
+                active_pad,
+            );
+            let content_changed = open.kind != draft.kind
+                || open.title != title
+                || open.summary != summary
+                || new_expires != open.expires_at;
+            let salience_changed = (new_salience.value() - open.salience.value()).abs() >= 0.01;
+            if !escalated && !content_changed && !salience_changed {
+                return Ok((
+                    EmitOutcome {
+                        beacon: Some(open),
+                        should_toast: false,
+                    },
+                    false,
+                ));
+            }
+
             open.kind = draft.kind;
             open.title = title;
             open.summary = summary;
-            if draft.expires_at.is_some() {
-                open.expires_at = draft.expires_at;
-            }
-            let escalated = draft.severity > old_sev;
-            if escalated && was_ack {
+            open.expires_at = new_expires;
+            open.salience = new_salience;
+
+            let should_toast = if escalated {
                 let (from, _) = validate_and_apply_transition(
                     &mut open,
                     TransitionAction::Escalate {
@@ -166,67 +225,50 @@ impl BeaconService {
                     },
                     now,
                 )?;
-                open.salience = compute_salience(&SalienceInput {
-                    scope: open.scope,
-                    kind: &open.kind,
-                    severity: open.severity,
-                    created_at: open.created_at,
-                    now,
-                    dismiss_ratio,
-                    persona_pad: pad_match,
-                });
                 self.repo
                     .transition_beacon_tx(&open, from, actor, "escalated severity")
                     .await?;
+                open.state == BeaconState::Active
+                    && !self.is_suppressed_at(open.severity, &rule, Local::now().time())
             } else {
-                if escalated {
-                    open.severity = draft.severity;
-                    open.escalation_count = open.escalation_count.saturating_add(1);
-                }
                 open.updated_at = now;
-                open.salience = compute_salience(&SalienceInput {
-                    scope: open.scope,
-                    kind: &open.kind,
-                    severity: open.severity,
-                    created_at: open.created_at,
-                    now,
-                    dismiss_ratio,
-                    persona_pad: pad_match,
-                });
                 self.repo.update_open_beacon(&open).await?;
-            }
+                false
+            };
 
-            let should_toast = escalated
-                && open.state == BeaconState::Active
-                && !self.is_suppressed_at(open.severity, &rule, Local::now().time());
             self.event_bus
                 .publish(DomainEvent::BeaconUpdated { beacon_id: open.id });
-            return Ok(EmitOutcome {
-                beacon: Some(open),
-                should_toast,
-            });
+            return Ok((
+                EmitOutcome {
+                    beacon: Some(open),
+                    should_toast,
+                },
+                true,
+            ));
         }
 
-        if draft.severity != BeaconSeverity::Critical
-            && rule.cooldown_secs > 0
-            && let Some(last_term) = self.repo.last_terminal_timestamp(kind_key).await?
-            && now.signed_duration_since(last_term).num_seconds() < rule.cooldown_secs
+        if self
+            .is_suppressed_by_history(&draft, kind_key, rule.cooldown_secs, now)
+            .await?
         {
-            return Ok(EmitOutcome {
-                beacon: None,
-                should_toast: false,
-            });
+            return Ok((
+                EmitOutcome {
+                    beacon: None,
+                    should_toast: false,
+                },
+                false,
+            ));
         }
 
-        let salience = compute_salience(&SalienceInput {
-            scope: draft.scope,
-            kind: &draft.kind,
-            severity: draft.severity,
-            created_at: now,
+        let salience = score_beacon_salience(
+            draft.scope,
+            &draft.kind,
+            draft.severity,
+            now,
             now,
             dismiss_ratio,
-            persona_pad: pad_match,
-        });
+            active_pad,
+        );
         let beacon = Beacon {
             id: BeaconId::new(),
             scope: draft.scope,
@@ -252,10 +294,54 @@ impl BeaconService {
         });
 
         let should_toast = !self.is_suppressed_at(beacon.severity, &rule, Local::now().time());
-        Ok(EmitOutcome {
-            beacon: Some(beacon),
-            should_toast,
-        })
+        Ok((
+            EmitOutcome {
+                beacon: Some(beacon),
+                should_toast,
+            },
+            true,
+        ))
+    }
+
+    async fn is_suppressed_by_history(
+        &self,
+        draft: &BeaconDraft,
+        kind_key: &str,
+        cooldown_secs: i64,
+        now: DateTime<Utc>,
+    ) -> Result<bool, BeaconError> {
+        if is_entity_dedup_kind(kind_key) {
+            if let Some(term) = self
+                .repo
+                .latest_terminal_for_scope_and_dedup(draft.scope, &draft.dedup_key)
+                .await?
+            {
+                if matches!(term.state, BeaconState::Dismissed { .. })
+                    && same_dismissed_instance(&term.kind, &draft.kind)
+                {
+                    return Ok(true);
+                }
+                if draft.severity != BeaconSeverity::Critical
+                    && cooldown_secs > 0
+                    && now.signed_duration_since(term.updated_at).num_seconds() < cooldown_secs
+                {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
+
+        if draft.severity != BeaconSeverity::Critical
+            && cooldown_secs > 0
+            && let Some(last_term) = self
+                .repo
+                .last_terminal_for_scope_and_kind(draft.scope, kind_key)
+                .await?
+            && now.signed_duration_since(last_term).num_seconds() < cooldown_secs
+        {
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     /// Creates a rate-limited `Custom` beacon (e.g., from a Rig agent tool).

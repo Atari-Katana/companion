@@ -32,7 +32,7 @@ impl CalendarService {
             .map(|dt| dt.with_timezone(&Utc))
             .unwrap_or_else(|| now - Duration::minutes(5));
 
-        let bounded_start = last_processed.max(now - Duration::days(30));
+        let bounded_start = last_processed.min(now).max(now - Duration::days(30));
         let summary = self.process_window(bounded_start, now).await?;
         self.chat_repo
             .set_app_state(CATCHUP_CURSOR_KEY, &format!("\"{}\"", now.to_rfc3339()))
