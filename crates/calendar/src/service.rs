@@ -155,7 +155,10 @@ impl CalendarService {
                     .ends_at
                     .signed_duration_since(ev.starts_at)
                     .max(chrono::Duration::zero());
-                let search_start = (window_start - dur).max(ev.starts_at);
+                let search_start = window_start
+                    .checked_sub_signed(dur)
+                    .unwrap_or(DateTime::<Utc>::MIN_UTC)
+                    .max(ev.starts_at);
                 if search_start <= window_end {
                     let occs = expand_rrule_occurrences(
                         ev.starts_at,
@@ -168,7 +171,9 @@ impl CalendarService {
                     for occ_start in occs {
                         let mut instance = ev.clone();
                         instance.starts_at = occ_start;
-                        instance.ends_at = occ_start + dur;
+                        instance.ends_at = occ_start
+                            .checked_add_signed(dur)
+                            .unwrap_or(DateTime::<Utc>::MAX_UTC);
                         if instance.ends_at >= window_start && instance.starts_at <= window_end {
                             out.push(instance);
                         }
@@ -344,7 +349,7 @@ impl CalendarService {
             rrule: params.rrule,
             target_kind: params.target_kind,
             default_priority: params.default_priority,
-            duration_minutes: params.duration_minutes.max(5),
+            duration_minutes: params.duration_minutes.clamp(5, 10_080),
             active: true,
             created_at: now,
             updated_at: now,

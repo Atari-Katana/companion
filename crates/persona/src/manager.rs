@@ -356,13 +356,14 @@ impl PersonaManager {
 }
 
 pub(crate) fn snapshot_from_session(session: &ActiveSession) -> ActivePersonaSnapshot {
+    let emotion_inspector = session.emotion.inspector_view();
     ActivePersonaSnapshot {
         persona: session.persona.clone(),
         active_conversation: session.active_conversation,
         conversations: session.conversations.clone(),
         messages: session.messages.clone(),
-        emotion_prose: session.emotion.to_prompt_prose(),
-        emotion_inspector: session.emotion.inspector_view(),
+        emotion_prose: emotion_inspector.prompt_prose.clone(),
+        emotion_inspector,
     }
 }
 

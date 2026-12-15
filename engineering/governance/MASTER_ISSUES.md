@@ -1,16 +1,16 @@
 # Master Issue Register
 
-**Baseline Commit:** `8b60b5a` (`main`) | **Last Updated:** 2026-12-15T05:28:00Z
+**Baseline Commit:** `8b60b5a` (`main`) | **Last Updated:** 2026-12-15T06:12:00Z
 
 ## Live Issue Dashboard
 | Status | Count |
 |---|---:|
-| Discovered | 31 |
+| Discovered | 34 |
 | Active / In Progress | 0 |
 | Pending Proposal / Review | 0 |
 | Implementing | 0 |
 | Verifying | 0 |
-| Resolved | 31 |
+| Resolved | 34 |
 | Blocked / Deferred / Rejected | 0 |
 
 ## Issue Index (Authoritative Schema: `engineering/governance/issues.json`)
@@ -48,3 +48,6 @@
 | ISS-029 | W4 | HIGH | CONFIRMED | `ui` | `EngineStatus` wipes unrelated errors; `Hydrated` leaks state; unguarded emotion; missing `cx.notify()` | resolved |
 | ISS-030 | W4 | HIGH | CONFIRMED | `ui` | Markdown tables mash cells; nested lists/code corrupt blocks; links drop URLs | resolved |
 | ISS-031 | W4 | MED | CONFIRMED | `ui`/`app` | Progress window close handle leak; Decline contrast; font reload ignores disk & duplicates buffers | resolved |
+| ISS-032 | W5 | MED | CONFIRMED | `agents`/`beacons`/`calendar`/`library`/`ui` | Unbounded `chrono::Duration`/`DateTime` arithmetic panics & settings `cooldown_secs + 60` overflow | resolved |
+| ISS-033 | W5 | LOW | CONFIRMED | `app`/`persona` | GPUI `progress_win.borrow_mut()` held across window callbacks; duplicate `to_prompt_prose()` under lock | resolved |
+| ISS-034 | W5 | LOW | CONFIRMED | `persona` | `repro_iss002` busy-spin & runtime init inside 2s timeout flakes under parallel CI | resolved |

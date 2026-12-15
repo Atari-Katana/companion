@@ -6,7 +6,7 @@
 //! 4. Dependencies: `chrono`, `gpui`, `companion-core`, `crate::{text_input,theme,typography}`.
 //! 5. Relationships: Rendered inside `crates/ui/src/calendar/mod.rs`.
 
-use chrono::{DateTime, Duration, TimeDelta, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use companion_core::{FontRole, RoutineTargetKind, TaskPriority};
 use gpui::{Context, Div, KeyDownEvent, SharedString, Stateful, Window, div, prelude::*};
 
@@ -25,6 +25,9 @@ pub(crate) fn build_create_event_cmd(
     now: DateTime<Utc>,
 ) -> Result<UiCommand, String> {
     let start = parse_schedule_when(when_raw, now)?;
+    let end = start
+        .checked_add_signed(TimeDelta::hours(1))
+        .ok_or_else(|| "timestamp overflow computing event end".to_owned())?;
     let title = if title_raw.trim().is_empty() {
         "Scheduled Event".to_owned()
     } else {
@@ -34,7 +37,7 @@ pub(crate) fn build_create_event_cmd(
     Ok(UiCommand::CreateEvent {
         title,
         starts_at_rfc3339: start.to_rfc3339(),
-        ends_at_rfc3339: (start + Duration::hours(1)).to_rfc3339(),
+        ends_at_rfc3339: end.to_rfc3339(),
         timezone,
         rrule,
     })
@@ -48,7 +51,10 @@ pub(crate) fn build_create_task_cmd(
     now: DateTime<Utc>,
 ) -> Result<UiCommand, String> {
     let due_at_rfc3339 = if when_raw.trim().is_empty() {
-        Some((now + Duration::days(1)).to_rfc3339())
+        let due = now
+            .checked_add_signed(TimeDelta::days(1))
+            .ok_or_else(|| "timestamp overflow computing default task due date".to_owned())?;
+        Some(due.to_rfc3339())
     } else {
         Some(parse_schedule_when(when_raw, now)?.to_rfc3339())
     };
@@ -98,7 +104,9 @@ const MAX_RELATIVE_MINS: i64 = MAX_RELATIVE_HOURS * 60;
 pub fn parse_schedule_when(raw: &str, now: DateTime<Utc>) -> Result<DateTime<Utc>, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Ok(now + TimeDelta::hours(1));
+        return now
+            .checked_add_signed(TimeDelta::hours(1))
+            .ok_or_else(|| "timestamp overflow computing default schedule time".to_owned());
     }
     if let Some(rest) = trimmed.strip_prefix('+') {
         let Some((last_idx, unit_char)) = rest.char_indices().next_back() else {
@@ -299,4 +307,29 @@ fn editor_btn(
         .cursor_pointer()
         .on_click(on_click)
         .child(apply_font_role(div(), fonts, FontRole::GeneralUi).child(label.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::{DateTime, TimeDelta, Utc};
+    use companion_core::TaskPriority;
+
+    use super::{build_create_event_cmd, build_create_task_cmd, parse_schedule_when};
+
+    #[test]
+    fn wave5_schedule_builders_reject_max_utc_overflow_without_panic() {
+        let max_rfc = DateTime::<Utc>::MAX_UTC.to_rfc3339();
+        let near_max = DateTime::<Utc>::MAX_UTC - TimeDelta::minutes(30);
+        assert!(
+            build_create_event_cmd("Ev", "", "", "UTC".to_owned(), DateTime::<Utc>::MAX_UTC)
+                .is_err()
+        );
+        assert!(build_create_event_cmd("Ev", "+1m", "", "UTC".to_owned(), near_max).is_err());
+        assert!(build_create_event_cmd("Ev", &max_rfc, "", "UTC".to_owned(), Utc::now()).is_err());
+        assert!(
+            build_create_task_cmd("Task", "", TaskPriority::Medium, DateTime::<Utc>::MAX_UTC)
+                .is_err()
+        );
+        assert!(parse_schedule_when("", DateTime::<Utc>::MAX_UTC).is_err());
+    }
 }

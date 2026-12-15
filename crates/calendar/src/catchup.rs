@@ -6,7 +6,7 @@
 //! 4. Dependencies: `chrono`, `companion-core`, `crate::{error,recurrence,service}`.
 //! 5. Relationships: Invoked by `CalendarProcessorSubscriber`, `turn_runner.rs`, and Phase 6 beacons.
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use companion_core::{
     CalendarEvent, DomainEvent, EventId, EventStatus, RoutineRecord, RoutineTargetKind, TaskId,
     TaskRecord, TaskStatus,
@@ -30,9 +30,15 @@ impl CalendarService {
             .await?
             .and_then(|raw| DateTime::parse_from_rfc3339(raw.trim_matches('"')).ok())
             .map(|dt| dt.with_timezone(&Utc))
-            .unwrap_or_else(|| now - Duration::minutes(5));
+            .unwrap_or_else(|| {
+                now.checked_sub_signed(TimeDelta::minutes(5))
+                    .unwrap_or(DateTime::<Utc>::MIN_UTC)
+            });
 
-        let bounded_start = last_processed.min(now).max(now - Duration::days(30));
+        let bounded_start = last_processed.min(now).max(
+            now.checked_sub_signed(TimeDelta::days(30))
+                .unwrap_or(DateTime::<Utc>::MIN_UTC),
+        );
         let summary = self.process_window(bounded_start, now).await?;
         self.chat_repo
             .set_app_state(CATCHUP_CURSOR_KEY, &format!("\"{}\"", now.to_rfc3339()))
@@ -116,12 +122,18 @@ impl CalendarService {
         )
         .then(TaskId::new);
 
+        let dur = TimeDelta::try_minutes(r.duration_minutes.clamp(5, 10_080))
+            .unwrap_or_else(|| TimeDelta::minutes(30));
+        let ends_at = occ
+            .checked_add_signed(dur)
+            .unwrap_or(DateTime::<Utc>::MAX_UTC);
+
         let ev = ev_id.map(|id| CalendarEvent {
             id,
             title: r.title.clone(),
             description: r.description.clone(),
             starts_at: occ,
-            ends_at: occ + Duration::minutes(r.duration_minutes),
+            ends_at,
             timezone: r.timezone.clone(),
             rrule: None,
             status: EventStatus::Scheduled,
@@ -135,7 +147,7 @@ impl CalendarService {
             title: r.title.clone(),
             description: r.description.clone(),
             priority: r.default_priority,
-            due_at: Some(occ + Duration::minutes(r.duration_minutes)),
+            due_at: Some(ends_at),
             status: TaskStatus::Todo,
             parent_task_id: None,
             dependencies: Vec::new(),
@@ -158,7 +170,11 @@ impl CalendarService {
         now: DateTime<Utc>,
         horizon_hours: i64,
     ) -> Result<String, CalendarError> {
-        let end = now + Duration::hours(horizon_hours.max(1));
+        let delta = TimeDelta::try_hours(horizon_hours.clamp(1, 8_760))
+            .unwrap_or_else(|| TimeDelta::hours(24));
+        let end = now
+            .checked_add_signed(delta)
+            .unwrap_or(DateTime::<Utc>::MAX_UTC);
         let events = self.list_events_in_window(now, end).await?;
         let tasks = self.repo.list_tasks().await?;
 

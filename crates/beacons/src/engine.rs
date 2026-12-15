@@ -8,7 +8,7 @@
 
 use std::sync::{Arc, Mutex, RwLock};
 
-use chrono::{DateTime, Duration, Local, Utc};
+use chrono::{DateTime, Local, TimeDelta, Utc};
 use companion_core::{
     Beacon, BeaconEvent, BeaconId, BeaconKind, BeaconRule, BeaconScope, BeaconSeverity,
     BeaconState, DomainEvent, EventBus, PersonaId, QuietHoursConfig, SourceRef,
@@ -376,7 +376,12 @@ impl BeaconService {
             times.push(now);
         }
 
-        let expires_at = expires_in_minutes.map(|m| now + Duration::minutes(m.max(1)));
+        let expires_at = expires_in_minutes.and_then(|m| {
+            TimeDelta::try_minutes(m.clamp(1, 525_600)).map(|delta| {
+                now.checked_add_signed(delta)
+                    .unwrap_or(DateTime::<Utc>::MAX_UTC)
+            })
+        });
         let draft = BeaconDraft {
             scope,
             kind: BeaconKind::Custom {

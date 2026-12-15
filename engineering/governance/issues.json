@@ -1490,6 +1490,149 @@
       "acceptance_criteria": "Typography, contrast, and cancel feedback unit/GPUI tests pass.",
       "verification_evidence": "verify.sh 8/8 gates; mutation spot-checks 3/3 killed (wave4.md).",
       "final_disposition": "resolved"
+    },
+    {
+      "id": "ISS-032",
+      "wave": "W5",
+      "title": "Unbounded chrono Duration/DateTime arithmetic panics & settings cooldown_secs overflow",
+      "category": "panic-safety",
+      "severity": "MEDIUM",
+      "priority": "P1",
+      "confidence": "CONFIRMED",
+      "subsystem": "beacons",
+      "supporting_evidence": "Pre-fix tests repro_wave5_panics failed 4/4 with chrono TimeDelta::minutes out of bounds and DateTime +/- TimeDelta overflowed; Secondary Auditor B source inspection across agents, beacons, calendar, library, ui.",
+      "root_cause": "Unchecked chrono::Duration::{minutes,hours,days} and DateTime +/- operations lack upper bounds or checked_add_signed/checked_sub_signed fallback; settings.rs:188 omits saturating_add.",
+      "affected_files": [
+        "crates/agents/src/tools/beacons.rs",
+        "crates/beacons/src/engine.rs",
+        "crates/beacons/src/evaluator.rs",
+        "crates/calendar/src/recurrence.rs",
+        "crates/calendar/src/service.rs",
+        "crates/calendar/src/catchup.rs",
+        "crates/library/src/scanner.rs",
+        "crates/ui/src/calendar/editors.rs",
+        "crates/ui/src/beacons/settings.rs"
+      ],
+      "affected_functions": [
+        "BeaconsCreateTool::call",
+        "BeaconsSnoozeTool::call",
+        "BeaconService::create_custom",
+        "expand_upcoming_event_windows",
+        "resolve_local_datetime",
+        "validate_rrule",
+        "expand_rrule_occurrences",
+        "CalendarService::list_events_in_window",
+        "CalendarService::create_routine",
+        "CalendarService::run_catchup_tick",
+        "CalendarService::materialize_single",
+        "CalendarService::format_upcoming_schedule",
+        "defer_until",
+        "build_create_event_cmd"
+      ],
+      "reproduction_procedure": "Run cargo test -p companion-beacons --test repro_wave5_panics and cargo test -p companion-calendar --test repro_wave5_panics on commit 94c7931.",
+      "expected_behavior": "Tool validates 1..=525_600 bounds cleanly; internal schedulers/windows/rrule use checked/clamped chrono arithmetic with zero panics or spin.",
+      "actual_behavior": "4/4 pre-fix reproduction tests panic inside chrono TimeDelta::minutes / DateTime arithmetic.",
+      "related_issues": ["ISS-020", "ISS-022", "ISS-028"],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Proposal R2 engineering/proposals/wave5-secondary-hardening.md.",
+      "reviewer_decisions": {
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R1)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R1)"
+      },
+      "implementation_history": [
+        {
+          "wave": "W5",
+          "timestamp": "2026-12-15T06:10:26Z",
+          "proposal": "engineering/proposals/wave5-secondary-hardening.md",
+          "verification": "engineering/verification/regression/wave5.md"
+        }
+      ],
+      "acceptance_criteria": "All repro_wave5_panics and new agents/ui boundary tests pass; verify.sh passes 8/8 gates.",
+      "verification_evidence": "verify.sh 8/8 gates (202 tests); mutation spot-checks 2/2 killed (wave5.md).",
+      "final_disposition": "resolved"
+    },
+    {
+      "id": "ISS-033",
+      "wave": "W5",
+      "title": "GPUI progress_win.borrow_mut() held across window callbacks; duplicate to_prompt_prose() under lock",
+      "category": "concurrency",
+      "severity": "LOW",
+      "priority": "P2",
+      "confidence": "CONFIRMED",
+      "subsystem": "app",
+      "supporting_evidence": "Secondary Auditor A & B source inspection of crates/app/src/gui.rs:85-128 and crates/persona/src/manager.rs:364-365.",
+      "root_cause": "gui.rs holds Rc<RefCell<Option<AnyWindowHandle>>> mutable borrow while calling update/open_window/remove_window that can synchronously trigger on_window_closed borrow_mut; snapshot_from_session recomputes to_prompt_prose() twice under active lock.",
+      "affected_files": [
+        "crates/app/src/gui.rs",
+        "crates/persona/src/manager.rs"
+      ],
+      "affected_functions": [
+        "gui::run_desktop",
+        "snapshot_from_session"
+      ],
+      "reproduction_procedure": "Inspect gui.rs:85-128 RefCell borrow lifetime across remove_window/open_window vs on_window_closed; inspect manager.rs:364-365 + emotion/src/session.rs:255.",
+      "expected_behavior": "RefCell borrows are dropped before any GPUI window callback; snapshot_from_session reuses emotion_inspector.prompt_prose.",
+      "actual_behavior": "RefMut live across window callbacks; redundant prose formatting under active RwLock.",
+      "related_issues": ["ISS-004", "ISS-031"],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Proposal R2 engineering/proposals/wave5-secondary-hardening.md.",
+      "reviewer_decisions": {
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R1)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R1)"
+      },
+      "implementation_history": [
+        {
+          "wave": "W5",
+          "timestamp": "2026-12-15T06:10:26Z",
+          "proposal": "engineering/proposals/wave5-secondary-hardening.md",
+          "verification": "engineering/verification/regression/wave5.md"
+        }
+      ],
+      "acceptance_criteria": "RefCell borrows strictly scoped; snapshot_from_session computes prose once; verify.sh 8/8 passes.",
+      "verification_evidence": "verify.sh 8/8 gates (202 tests); gui.rs/manager.rs verified in regression/wave5.md.",
+      "final_disposition": "resolved"
+    },
+    {
+      "id": "ISS-034",
+      "wave": "W5",
+      "title": "repro_iss002 busy-spin & runtime init inside 2s timeout flakes under parallel CI",
+      "category": "test-stability",
+      "severity": "LOW",
+      "priority": "P2",
+      "confidence": "CONFIRMED",
+      "subsystem": "persona",
+      "supporting_evidence": "Measured repro_iss002 in 0.023s CPU-pinned vs 0.090s warm vs >2.0s intermittent timeout under 33 parallel workspace test binaries during Waves 3-4.",
+      "root_cause": "atomic_switch_tests.rs creates Tokio runtime inside the 2s recv_timeout while spinning an unyielding yield_now() ticker across cores under heavy scheduler contention.",
+      "affected_files": [
+        "crates/persona/tests/atomic_switch_tests.rs"
+      ],
+      "affected_functions": [
+        "repro_iss002_self_switch_does_not_deadlock_under_tick_contention"
+      ],
+      "reproduction_procedure": "Run full parallel cargo test --workspace --tests across all 33 binaries repeatedly; observe ~2.03s flake on repro_iss002.",
+      "expected_behavior": "Tokio runtime constructed before timeout timer, deadline reflects parallel CI contention (10s) while keeping 500 concurrent contended calls and fail-fast conditional ticker.join().",
+      "actual_behavior": "Intermittent >2.0s failure under heavy CPU saturation.",
+      "related_issues": ["ISS-002"],
+      "dependencies": [],
+      "primary_agent": "specialist-engineer",
+      "proposed_solution": "Proposal R2 engineering/proposals/wave5-secondary-hardening.md.",
+      "reviewer_decisions": {
+        "coding_specialist": "APPROVE (proposal R2 + post-impl R1)",
+        "programming_bug_expert": "APPROVE (proposal R2 + post-impl R1)"
+      },
+      "implementation_history": [
+        {
+          "wave": "W5",
+          "timestamp": "2026-12-15T06:10:26Z",
+          "proposal": "engineering/proposals/wave5-secondary-hardening.md",
+          "verification": "engineering/verification/regression/wave5.md"
+        }
+      ],
+      "acceptance_criteria": "atomic_switch_tests passes reliably standalone and in full parallel verify.sh without relaxing contention.",
+      "verification_evidence": "atomic_switch_tests passed 7/7 in 0.51s standalone and 0.23s inside full parallel verify.sh (202 tests).",
+      "final_disposition": "resolved"
     }
   ]
 }

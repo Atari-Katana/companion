@@ -6,7 +6,7 @@
 //! 4. Dependencies: `chrono`, `companion-{core,storage}`, `crate::{engine,error,lifecycle}`.
 //! 5. Relationships: Invoked at boot (`runtime.rs`), every 5s (`BeaconEvaluatorSubscriber`), and per turn (`turn_runner.rs`).
 
-use chrono::{DateTime, Duration, Local, Timelike, Utc};
+use chrono::{DateTime, Duration, Local, TimeDelta, Timelike, Utc};
 use chrono_tz::Tz as ChronoTz;
 use companion_core::{
     Beacon, BeaconKind, BeaconScope, BeaconSeverity, BeaconState, CalendarEvent, EventStatus,
@@ -366,6 +366,12 @@ struct UpcomingWindow {
     dedup_key: String,
 }
 
+fn safe_rrule_utc(dt: DateTime<Utc>) -> DateTime<Utc> {
+    let min = DateTime::<Utc>::MIN_UTC + TimeDelta::days(2);
+    let max = DateTime::<Utc>::MAX_UTC - TimeDelta::days(2);
+    dt.clamp(min, max)
+}
+
 fn expand_upcoming_event_windows(
     ev: &CalendarEvent,
     now: DateTime<Utc>,
@@ -393,12 +399,28 @@ fn expand_upcoming_event_windows(
         .map_err(|_| format!("invalid timezone `{}`", ev.timezone))?;
     let rrule_tz: rrule::Tz = tz.into();
     let trunc = |dt: DateTime<Utc>| dt.with_nanosecond(0).unwrap_or(dt);
-    let start_in_tz = trunc(ev.starts_at).with_timezone(&rrule_tz);
-    let win_start = trunc((now - dur - Duration::minutes(5)).max(ev.starts_at));
-    let win_end = now + Duration::minutes(35);
+    let win_start = trunc(
+        now.checked_sub_signed(dur)
+            .unwrap_or(DateTime::<Utc>::MIN_UTC)
+            .checked_sub_signed(TimeDelta::minutes(5))
+            .unwrap_or(DateTime::<Utc>::MIN_UTC)
+            .max(ev.starts_at),
+    );
+    let win_end = now
+        .checked_add_signed(TimeDelta::minutes(35))
+        .unwrap_or(DateTime::<Utc>::MAX_UTC);
     if win_start > win_end {
         return Ok(Vec::new());
     }
+    let start_clamped = trunc(safe_rrule_utc(ev.starts_at));
+    let win_start_clamped = trunc(safe_rrule_utc(win_start));
+    let win_end_clamped = safe_rrule_utc(win_end);
+    if win_start_clamped > win_end_clamped
+        || (win_start_clamped - start_clamped).num_days() > 3_650_000
+    {
+        return Ok(Vec::new());
+    }
+    let start_in_tz = start_clamped.with_timezone(&rrule_tz);
     let parsed: RRule<Unvalidated> = rule_str
         .trim()
         .parse()
@@ -406,8 +428,8 @@ fn expand_upcoming_event_windows(
     let validated = parsed.validate(start_in_tz).map_err(|e| e.to_string())?;
     let set = RRuleSet::new(start_in_tz)
         .rrule(validated)
-        .after(win_start.with_timezone(&rrule_tz))
-        .before(win_end.with_timezone(&rrule_tz));
+        .after(win_start_clamped.with_timezone(&rrule_tz))
+        .before(win_end_clamped.with_timezone(&rrule_tz));
 
     Ok(set
         .all(32)
@@ -415,7 +437,9 @@ fn expand_upcoming_event_windows(
         .into_iter()
         .filter_map(|occ| {
             let starts_at = occ.with_timezone(&Utc);
-            let ends_at = starts_at + dur;
+            let ends_at = starts_at
+                .checked_add_signed(dur)
+                .unwrap_or(DateTime::<Utc>::MAX_UTC);
             (ends_at > now).then(|| UpcomingWindow {
                 starts_at,
                 ends_at,

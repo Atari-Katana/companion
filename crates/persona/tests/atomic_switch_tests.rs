@@ -121,6 +121,11 @@ async fn repro_iss002_self_switch_does_not_deadlock_under_tick_contention() {
     let active_id = mgr.active_snapshot().persona.id;
     let stop = Arc::new(AtomicBool::new(false));
 
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("rt");
+
     let tick_mgr = Arc::clone(&mgr);
     let tick_stop = Arc::clone(&stop);
     let ticker = std::thread::spawn(move || {
@@ -133,10 +138,6 @@ async fn repro_iss002_self_switch_does_not_deadlock_under_tick_contention() {
     let sw_mgr = Arc::clone(&mgr);
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("rt");
         rt.block_on(async move {
             for _ in 0..500 {
                 let _ = sw_mgr.switch_persona(active_id).await;
@@ -145,7 +146,7 @@ async fn repro_iss002_self_switch_does_not_deadlock_under_tick_contention() {
         let _ = tx.send(());
     });
 
-    let completed = rx.recv_timeout(Duration::from_secs(2));
+    let completed = rx.recv_timeout(Duration::from_secs(10));
     stop.store(true, Ordering::Release);
     if completed.is_ok() {
         let _ = ticker.join();

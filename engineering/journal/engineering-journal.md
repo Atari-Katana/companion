@@ -18,3 +18,8 @@
 ## 2026-12-15 — Wave 4 Closure
 - Lesson: Adversarial Post-Implementation Review caught a multi-byte UTF-8 panic in `parse_schedule_when` (`split_at(rest.len() - 1)`) on inputs like `"+é"` or `"+1⏰"`. Replacing byte arithmetic with `char_indices().next_back()` eliminated the crash.
 - All 31 initial issues (`ISS-001`..`ISS-031`) are now resolved and verified; proceeding to Wave 5 (Dependency Audit, Post-Fix Benchmarks, Secondary Discovery incl. the transient 2s `repro_iss002` timeout, and Final Adversarial Certification).
+
+## 2026-12-15 — Wave 5 Secondary Discovery & Hardening
+- Lesson: Continuous Secondary Discovery (Section 21) caught two non-obvious classes of defects even after 31 initial issues were fixed: (1) unbounded `chrono::Duration`/`DateTime` & non-UTC `rrule::Tz` boundary panics (`ISS-032`), and (2) GPUI `RefCell` borrows held across window lifecycle callbacks (`ISS-033`).
+- Both permanent reviewers independently caught the exact same R1 proposal flaws in `wave5-secondary-hardening.md`: `catchup.rs:33,35` underflow, non-UTC `rrule::Tz` `MIN_UTC`/`MAX_UTC` panic + 260k-year `RRuleSet::all` spin, and unconditional `ticker.join()` hanging `repro_iss002` on a real deadlock!
+- All 34 issues (`ISS-001`..`ISS-034`) are resolved and verified (`202` workspace tests, 8/8 `verify.sh` gates); committing Wave 5 fixes before launching independent Final Adversarial Certification (Section 22).

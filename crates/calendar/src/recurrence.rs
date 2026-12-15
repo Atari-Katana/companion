@@ -6,7 +6,7 @@
 //! 4. Dependencies: `chrono`, `chrono-tz`, `rrule`, `crate::error::CalendarError`.
 //! 5. Relationships: Called by `CalendarService` for routine catch-up and recurring event expansion.
 
-use chrono::{DateTime, Duration, LocalResult, NaiveDateTime, TimeZone, Timelike, Utc};
+use chrono::{DateTime, LocalResult, NaiveDateTime, TimeDelta, TimeZone, Timelike, Utc};
 use chrono_tz::Tz as ChronoTz;
 use rrule::{RRule, RRuleSet, Unvalidated};
 
@@ -14,6 +14,12 @@ use crate::error::CalendarError;
 
 fn trunc_subsecs(dt: DateTime<Utc>) -> DateTime<Utc> {
     dt.with_nanosecond(0).unwrap_or(dt)
+}
+
+fn safe_rrule_utc(dt: DateTime<Utc>) -> DateTime<Utc> {
+    let min = DateTime::<Utc>::MIN_UTC + TimeDelta::days(2);
+    let max = DateTime::<Utc>::MAX_UTC - TimeDelta::days(2);
+    dt.clamp(min, max)
 }
 
 /// Parses and validates an IANA timezone name (e.g., `"America/New_York"`, `"UTC"`).
@@ -34,7 +40,10 @@ pub fn resolve_local_datetime(tz: ChronoTz, naive: NaiveDateTime) -> DateTime<Ch
         LocalResult::Ambiguous(earliest, _) => earliest,
         LocalResult::None => {
             for offset_min in 1_i64..=180 {
-                let candidate = naive + Duration::minutes(offset_min);
+                let Some(candidate) = naive.checked_add_signed(TimeDelta::minutes(offset_min))
+                else {
+                    break;
+                };
                 match tz.from_local_datetime(&candidate) {
                     LocalResult::Single(dt) => return dt,
                     LocalResult::Ambiguous(earliest, _) => return earliest,
@@ -54,7 +63,7 @@ pub fn validate_rrule(
 ) -> Result<(), CalendarError> {
     let tz = parse_timezone(tz_name)?;
     let rrule_tz: rrule::Tz = tz.into();
-    let start_in_tz = trunc_subsecs(dtstart_utc).with_timezone(&rrule_tz);
+    let start_in_tz = trunc_subsecs(safe_rrule_utc(dtstart_utc)).with_timezone(&rrule_tz);
     let parsed: RRule<Unvalidated> =
         rrule_str
             .trim()
@@ -88,8 +97,17 @@ pub fn expand_rrule_occurrences(
     }
     let tz = parse_timezone(tz_name)?;
     let rrule_tz: rrule::Tz = tz.into();
-    let start_in_tz = trunc_subsecs(dtstart_utc).with_timezone(&rrule_tz);
+    let start_clamped = trunc_subsecs(safe_rrule_utc(dtstart_utc));
     let eff_start = trunc_subsecs(window_start).min(window_end);
+    if eff_start > window_end {
+        return Ok(Vec::new());
+    }
+    let eff_start_clamped = trunc_subsecs(safe_rrule_utc(eff_start));
+    let window_end_clamped = safe_rrule_utc(window_end);
+    if eff_start_clamped > window_end_clamped {
+        return Ok(Vec::new());
+    }
+    let start_in_tz = start_clamped.with_timezone(&rrule_tz);
 
     let parsed: RRule<Unvalidated> =
         rrule_str
@@ -106,10 +124,14 @@ pub fn expand_rrule_occurrences(
             details: e.to_string(),
         })?;
 
+    if (eff_start_clamped - start_clamped).num_days() > 3_650_000 {
+        return Ok(Vec::new());
+    }
+
     let set = RRuleSet::new(start_in_tz)
         .rrule(validated)
-        .after(eff_start.with_timezone(&rrule_tz))
-        .before(window_end.with_timezone(&rrule_tz));
+        .after(eff_start_clamped.with_timezone(&rrule_tz))
+        .before(window_end_clamped.with_timezone(&rrule_tz));
 
     let res = set.all(max_count.clamp(1, 2048));
     Ok(res

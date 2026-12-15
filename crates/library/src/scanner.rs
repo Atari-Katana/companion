@@ -408,5 +408,9 @@ fn record_dir_error(root: &Path, dir: &Path, failed_prefixes: &mut Vec<String>, 
 /// Formats UTC deferral cutoff (`now + hours`) consistently.
 #[must_use]
 pub(crate) fn defer_until(hours: i64) -> DateTime<Utc> {
-    Utc::now() + chrono::Duration::hours(hours.max(1))
+    let delta = chrono::TimeDelta::try_hours(hours.clamp(1, 8_760))
+        .unwrap_or_else(|| chrono::TimeDelta::hours(1));
+    Utc::now()
+        .checked_add_signed(delta)
+        .unwrap_or(DateTime::<Utc>::MAX_UTC)
 }

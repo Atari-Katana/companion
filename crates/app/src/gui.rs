@@ -83,11 +83,14 @@ pub fn run_desktop(runtime: AppRuntime, bridge: UiBridge) {
         let progress_win: Rc<RefCell<Option<AnyWindowHandle>>> = Rc::new(RefCell::new(None));
         let progress_win_close = Rc::clone(&progress_win);
         cx.on_window_closed(move |cx| {
-            let mut slot = progress_win_close.borrow_mut();
-            if let Some(handle) = *slot
+            let maybe_handle = *progress_win_close.borrow();
+            if let Some(handle) = maybe_handle
                 && handle.update(cx, |_, _, _| {}).is_err()
             {
-                *slot = None;
+                let mut slot = progress_win_close.borrow_mut();
+                if slot.is_some_and(|s| s.window_id() == handle.window_id()) {
+                    *slot = None;
+                }
             }
         })
         .detach();
@@ -96,13 +99,17 @@ pub fn run_desktop(runtime: AppRuntime, bridge: UiBridge) {
             while prog_rx.changed().await.is_ok() {
                 let should_show = prog_rx.borrow().should_show_window;
                 let res = cx.update(|cx| {
-                    let mut slot = progress_win.borrow_mut();
-                    if let Some(existing) = *slot
+                    let maybe_existing = *progress_win.borrow();
+                    if let Some(existing) = maybe_existing
                         && existing.update(cx, |_, _, _| {}).is_err()
                     {
-                        *slot = None;
+                        let mut slot = progress_win.borrow_mut();
+                        if slot.is_some_and(|s| s.window_id() == existing.window_id()) {
+                            *slot = None;
+                        }
                     }
-                    if should_show && slot.is_none() {
+                    let currently_empty = progress_win.borrow().is_none();
+                    if should_show && currently_empty {
                         let p_bounds = Bounds::centered(None, size(px(460.0), px(280.0)), cx);
                         let p_typo = typography.clone();
                         let p_cmd = cmd_tx.clone();
@@ -119,12 +126,23 @@ pub fn run_desktop(runtime: AppRuntime, bridge: UiBridge) {
                             },
                             |_, cx| cx.new(|cx| ProgressWindowView::new(p_typo, p_cmd, p_rx, cx)),
                         ) {
-                            *slot = Some(handle.into());
+                            let mut slot = progress_win.borrow_mut();
+                            if slot.is_none() {
+                                *slot = Some(handle.into());
+                            } else {
+                                drop(slot);
+                                let _ = handle.update(cx, |_, window, _| {
+                                    window.remove_window();
+                                });
+                            }
                         }
-                    } else if !should_show && let Some(handle) = slot.take() {
-                        let _ = handle.update(cx, |_, window, _| {
-                            window.remove_window();
-                        });
+                    } else if !should_show {
+                        let maybe_handle = progress_win.borrow_mut().take();
+                        if let Some(handle) = maybe_handle {
+                            let _ = handle.update(cx, |_, window, _| {
+                                window.remove_window();
+                            });
+                        }
                     }
                 });
                 if res.is_err() {

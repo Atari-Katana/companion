@@ -8,7 +8,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use chrono::{Duration, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use companion_beacons::{BeaconError, BeaconService, TransitionAction};
 use companion_core::{Beacon, BeaconId, BeaconScope, BeaconSeverity, BeaconState, PersonaId};
 use rig_core::tool::{Tool, ToolContext, ToolExecutionError, args_schema};
@@ -318,12 +318,12 @@ impl_beacon_transition_tool!(
     BeaconsSnoozeArgs,
     "Snooze an active Attention Beacon for `duration_minutes` minutes.",
     |this, args| {
-        if args.duration_minutes < 1 {
-            return Err(ToolExecutionError::invalid_args(
-                "duration_minutes must be >= 1",
-            ));
-        }
-        let until = Utc::now() + Duration::minutes(args.duration_minutes.min(7 * 24 * 60));
+        let delta = TimeDelta::try_minutes(args.duration_minutes.clamp(1, 7 * 24 * 60))
+            .filter(|_| args.duration_minutes >= 1)
+            .ok_or_else(|| ToolExecutionError::invalid_args("duration_minutes must be >= 1"))?;
+        let until = Utc::now()
+            .checked_add_signed(delta)
+            .unwrap_or(DateTime::<Utc>::MAX_UTC);
         let reason = format!("snoozed {}m via Rig tool", args.duration_minutes);
         transition_beacon(
             &this.beacons,
@@ -449,19 +449,19 @@ impl Tool for BeaconsCreateTool {
         _context: &mut ToolContext,
         args: Self::Args,
     ) -> Result<Self::Output, Self::Error> {
-        let title = args.title.trim();
-        if title.is_empty() {
-            return Err(ToolExecutionError::invalid_args("title must not be empty"));
+        let (title, summary) = (args.title.trim(), args.summary.trim());
+        if title.is_empty() || summary.is_empty() {
+            let field = if title.is_empty() { "title" } else { "summary" };
+            return Err(ToolExecutionError::invalid_args(format!(
+                "{field} must not be empty"
+            )));
         }
-        let summary = args.summary.trim();
-        if summary.is_empty() {
+        if args
+            .expires_in_minutes
+            .is_some_and(|m| !(1..=525_600).contains(&m))
+        {
             return Err(ToolExecutionError::invalid_args(
-                "summary must not be empty",
-            ));
-        }
-        if args.expires_in_minutes.is_some_and(|m| m < 1) {
-            return Err(ToolExecutionError::invalid_args(
-                "expires_in_minutes must be >= 1",
+                "expires_in_minutes must be between 1 and 525600",
             ));
         }
         let sev = match args.severity.as_deref() {

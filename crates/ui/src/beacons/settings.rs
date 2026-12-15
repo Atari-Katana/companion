@@ -185,7 +185,7 @@ pub fn render_beacon_settings<V: 'static>(
         let mut cd_dec = rule.clone();
         cd_dec.cooldown_secs = cd_dec.cooldown_secs.saturating_sub(60);
         let mut cd_inc = rule.clone();
-        cd_inc.cooldown_secs = (cd_inc.cooldown_secs + 60).min(86_400);
+        cd_inc.cooldown_secs = cd_inc.cooldown_secs.saturating_add(60).min(86_400);
 
         let on_r1 = callbacks.on_update_rule.clone();
         let on_r2 = callbacks.on_update_rule.clone();

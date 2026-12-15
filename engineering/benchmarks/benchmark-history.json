@@ -5,6 +5,48 @@
       "timestamp": "2026-12-15T02:00:27Z",
       "commit": "8b60b5a",
       "baseline_file": "engineering/benchmarks/baseline.json"
+    },
+    {
+      "label": "post-wave4-remediation",
+      "timestamp": "2026-12-15T05:33:00Z",
+      "commit": "94c7931",
+      "hardware": "Ryzen 9 5900X / 31GiB / RTX 5060 Ti 16311 MiB (driver 620.73.04) / Linux 7.3.6-200.fc44.x86_64",
+      "toolchain": "rustc 1.99.1 / cargo 1.99.1",
+      "criterion_command_flags": "--sample-size 10 --warm-up-time 0.5 --measurement-time 1.0",
+      "smoke_headless": {
+        "command": "target/debug/companion --config <tmp> --smoke-headless",
+        "exit_code": 0,
+        "heartbeat_tick": 2,
+        "elapsed_s": 1.80,
+        "rss_kb": 41680,
+        "delta_elapsed_pct": -28.57,
+        "delta_rss_pct": 4.59
+      },
+      "benchmarks": {
+        "sqlite_wal_insert_message": { "median": 96.887, "unit": "us", "baseline": 90.361, "delta_pct": 7.22 },
+        "sqlite_wal_list_messages": { "median": 50.970, "unit": "ms", "baseline": 49.371, "delta_pct": 3.24 },
+        "reasoning_stream_parser_turn": {
+          "median": 542.85,
+          "unit": "ns",
+          "baseline": 493.92,
+          "delta_pct": 9.91,
+          "quiet_rerun_median": 557.78,
+          "note": "+49ns to +64ns attributable to Wave 2 ISS-010 !seen_tag_transition bare-</think> detection (~1.8M turns/s)."
+        },
+        "heartbeat_diagnostics_snapshot_read": { "median": 134.22, "unit": "ns", "baseline": 133.02, "delta_pct": 0.90 },
+        "emotion_tick": { "median": 1.5591, "unit": "us", "baseline": 1.8976, "delta_pct": -17.84 },
+        "emotion_snapshot_serialize": { "median": 25.788, "unit": "us", "baseline": 27.307, "delta_pct": -5.56 },
+        "engram_scoped_vector_recall_1k": { "median": 857.35, "unit": "us", "baseline": 809.06, "delta_pct": 5.97 },
+        "library_metadata_scan_50_files": { "median": 1.7552, "unit": "ms", "baseline": 2.2183, "delta_pct": -20.88 },
+        "library_chunk_10k_chars": { "median": 17.681, "unit": "us", "baseline": 17.426, "delta_pct": 1.46 },
+        "context_classify_turn": { "median": 135.70, "unit": "ns", "baseline": 176.20, "delta_pct": -22.99 },
+        "context_assemble_40_turns": { "median": 1.9900, "unit": "us", "baseline": 1.9243, "delta_pct": 3.41 },
+        "calendar_rrule_expand_30_days": { "median": 6.6350, "unit": "us", "baseline": 6.6582, "delta_pct": -0.35 },
+        "calendar_format_upcoming_schedule": { "median": 126.42, "unit": "us", "baseline": 124.98, "delta_pct": 1.15 },
+        "beacons_compute_salience": { "median": 11.872, "unit": "ns", "baseline": 12.116, "delta_pct": -2.01 },
+        "agents_sanitize_args_json": { "median": 1.2076, "unit": "us", "baseline": 1.1874, "delta_pct": 1.70 },
+        "agents_tool_schema_generate": { "median": 3.7464, "unit": "us", "baseline": 3.6198, "delta_pct": 3.50 }
+      }
     }
   ]
 }
