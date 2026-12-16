@@ -62,3 +62,13 @@
   - `crates/app/tests/chat_remediation_concurrency.rs` (375 lines): Scenarios 6, 7, 15, 16 (`persistence_failure_or_deleted_conv_never_emits_stream_finished`, parallel independent conversations A/B, rapid 3-message `M1`/`M2`/`M3` burst on A with thread switch to B, repeated 3-iteration stress).
 - **Verified:**
   - `chat_remediation_e2e` 2/2 passed (0.99s); `chat_remediation_concurrency` 2/2 passed (3.58s initial + 5/5 repeat runs at `3.56s`, `3.54s`, `3.53s`, `3.55s`, `3.57s`); `clippy -p companion --tests --all-features -- -D warnings` 0 warnings.
+
+## Entry 008 — Phases 10–11: Performance Benchmarks & Full Workspace Verification
+- **Phase 10 Benchmarks:**
+  - Criterion (`--warm-up-time 1 --measurement-time 2`): `context_classify_turn` `132.15 ns` (`-7.92%`), `context_assemble_40_turns` `2.6110 µs` (`-64.79%`), `reasoning_stream_parser_turn` `544.12 ns` (`-3.62%`), `sqlite_wal_insert_message` `88.302 µs` (`+1.04%`, `p=0.33`), `sqlite_wal_list_messages` `99.315 ms` (`-2.63%`).
+  - Deterministic mock-Dreadnought harness (`crates/app/tests/chat_remediation_bench.rs`, 268 lines, `#[ignore]`): `mean_ttft_ms=4.202`, `mean_e2e_ms=48.131`, `mean_fin_ms=0.454`, `effective_tok_s=1329.7`, `mean_cancel_ms=0.315`, `parallel_4conv_ms=55.048`, `VmRSS 16588->171928 KiB`, `num_alive_tasks 7->17`.
+- **Phase 11 Full Workspace Verification:**
+  - `cargo fmt --all -- --check`: PASS.
+  - `CARGO_BUILD_JOBS=2 cargo clippy --workspace --all-targets --all-features -- -D warnings`: PASS.
+  - `CARGO_BUILD_JOBS=2 cargo test --workspace --all-features`: PASS (`96` targets, `252` passed, `0` failed, `2` ignored).
+  - `CARGO_BUILD_JOBS=2 ./scripts/verify.sh`: PASS (`ALL 8 VERIFICATION GATES PASSED`, 3m25s).
