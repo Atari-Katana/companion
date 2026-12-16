@@ -10,13 +10,13 @@
 | C-03 | CRIT | Turn Finalization | `crates/app/src/{turn_runner,agent_runner,verify_runner}.rs`, `crates/verify/src/pipeline.rs` | CONFIRMED |
 | C-04 | HIGH | Post-Turn & Persona Epoch | `crates/app/src/{turn_runner,agent_runner,emotion_appraisal}.rs`, `crates/persona/src/manager.rs` | CONFIRMED |
 | C-05 | CRIT | UI Event Ownership | `crates/ui/src/bridge.rs`, `crates/ui/src/chat/{state,view}.rs` | CONFIRMED |
-| C-06 | MED | Inference Request Params | `crates/engine/src/client.rs`, `crates/app/src/emotion_appraisal.rs` | CONFIRMED |
+| C-06 | MED | Inference Request Params | `crates/engine/src/client.rs`, `crates/app/src/emotion_appraisal.rs` | IN PROGRESS (engine transport verified; E2E in Step 7) |
 | C-07..C-10 | HIGH | Regression Coverage | `crates/app/tests/*`, `crates/ui/tests/*` | CONFIRMED |
 | C-11 | HIGH | Prompt User Starvation & DB Swallow | `crates/context/src/assembler.rs`, `crates/app/src/turn_runner.rs` | IN PROGRESS (context reserve done; DB error propagation in Step 6) |
 | C-12 | CRIT | Fail-Open Stream Default | `crates/app/src/turn_runner.rs` (`final_status = Completed`) | CONFIRMED |
 | C-13 | MED | Stage/Recovery/Affect Bugs | `crates/ui/src/chat/state.rs`, `crates/app/src/{emotion_appraisal,turn_runner}.rs` | CONFIRMED |
 | C-14 | HIGH | Auto-Rename & Flush Races | `crates/app/src/{settings_store,subscribers}.rs`, `crates/ui/src/chat/state.rs` | CONFIRMED |
-| C-15 | HIGH | SSE Cancel Drop & Shutdown Drain | `crates/engine/src/sse.rs`, `crates/app/src/runtime.rs` | CONFIRMED |
+| C-15 | HIGH | SSE Cancel Drop & Shutdown Drain | `crates/engine/src/sse.rs`, `crates/app/src/runtime.rs` | IN PROGRESS (SSE backpressure & 4MiB cap verified; shutdown drain in Step 6) |
 
 ---
 

@@ -23,3 +23,11 @@
   - Updated `crates/context/src/assembler.rs` to reserve minimum latest-user-turn budget, neutralize control tokens across all roles at the wire boundary only, strip orphaned leading `assistant` turns, and keep line count `<= 500`.
   - Added `to_rig_history_from_prompt` in `crates/agents/src/runner.rs` for Step 6 agent/CoV context unification.
 - **Verified:** All unit & integration tests in `companion-context` (21/21 across `lib` + 4 test suites) and `companion-agents` (14/14), plus clippy and `cargo doc` with `-D warnings`, passed.
+
+## Entry 003 — Step 3: SSE Transport Cancellation, Backpressure & Buffer Cap (`C-06`, `C-15`)
+- **Pre-fix Reproduction (`crates/engine/tests/chat_transport_tests.rs`):**
+  - `repro_c15_cancel_delivers_stream_event_cancelled_even_when_channel_is_full` FAILED pre-fix (`cancelled SSE stream under full-channel backpressure MUST deliver StreamEvent::Cancelled rather than silently closing tx`).
+  - `c15_oversized_newline_less_sse_line_errors_without_oom` FAILED pre-fix (`Elapsed(())` — unbounded `sse_buf` accumulation without erroring).
+- **Implemented (`crates/engine/src/sse.rs`):**
+  - Added `send_cancellable`, cancellation-aware `process_sse_line` / `handle_sse_json` / `flush_parser` / `emit_segment`, loop-level `cancel.is_cancelled()` check, reliable bounded `StreamEvent::Cancelled` delivery, and a 4 MiB maximum SSE line cap.
+- **Verified:** `companion-engine` (17/17 tests across lib, `chat_transport_tests`, `contract_server`, `repro_wave2_engine`), clippy, and `cargo doc` passed with `-D warnings`.
