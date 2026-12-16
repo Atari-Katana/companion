@@ -54,3 +54,11 @@
   - Unified `turn_runner.rs`, `agent_runner.rs`, and `verify_runner.rs` onto `TurnFinalizer`, post-affect `emotion_view.prompt_prose`, canonical budgeted prior history (`to_rig_history_from_prompt`), cancel-aware tool/stage forwarders, and partial-tool UI refresh on cancel.
   - Hardened `crates/verify/src/pipeline.rs` (`recall_for_turn` + `emit_stage` cancel-select + Step 7 check), `emotion_appraisal.rs` (`affect_epoch` + recovery-cancel handling), `settings_store.rs` (`ConversationsUpdated` auto-rename), `subscribers.rs` (removed racy `active_conversation_id` write), and `runtime.rs` (`shutdown` drains command loop & lanes before `db.close()`).
 - **Verified:** All workspace `--all-features --lib --tests` suites passed cleanly (0 failures) and `companion` + `companion-verify` clippy `-D warnings` clean.
+
+## Entry 007 — Step 7: Deterministic 16-Scenario E2E & Repeated Concurrency Suites (`C-01`, `C-03`, `C-04`, `C-06`..`C-10`, `C-12`, `C-15`)
+- **Added:**
+  - `crates/app/tests/chat_mock_support/mod.rs` (264 lines): shared deterministic Axum mock-Dreadnought server (`turn1_transcript`, `long_stream`, `slow_replace_base`, `eof_now`, `engine_503`, `agent_slow_cancel`, `cov_ok`/`cov_slow`, wire request capture, delayed external affect appraisal).
+  - `crates/app/tests/chat_remediation_e2e.rs` (339 lines): Scenarios 1–5, 8–14, `C-06` (reasoning separation, `\nuser\n` preservation, `<|im_start|>` neutralization on `messages` while keeping `stop`, mid-stream cancel & replacement, agent + CoV completion & cancel, unexpected EOF, HTTP 503, DB restart hydration, stale persona affect epoch rejection). Fixed a test-side `MutexGuard` held across `.await` on `captured_wire` during authoring verification.
+  - `crates/app/tests/chat_remediation_concurrency.rs` (375 lines): Scenarios 6, 7, 15, 16 (`persistence_failure_or_deleted_conv_never_emits_stream_finished`, parallel independent conversations A/B, rapid 3-message `M1`/`M2`/`M3` burst on A with thread switch to B, repeated 3-iteration stress).
+- **Verified:**
+  - `chat_remediation_e2e` 2/2 passed (0.99s); `chat_remediation_concurrency` 2/2 passed (3.58s initial + 5/5 repeat runs at `3.56s`, `3.54s`, `3.53s`, `3.55s`, `3.57s`); `clippy -p companion --tests --all-features -- -D warnings` 0 warnings.

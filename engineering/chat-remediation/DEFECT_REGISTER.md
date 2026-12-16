@@ -5,18 +5,18 @@
 
 | ID | Sev | Category | Affected Files | Status |
 |---|---|---|---|---|
-| C-01 | CRIT | Turn Concurrency | `crates/app/src/{turn_coordinator,turn_runner,commands_conv,runtime}.rs` | VERIFIED (E2E stress in Step 7) |
-| C-02 | HIGH | History Sanitization | `crates/context/src/{assembler,history}.rs`, `crates/agents/src/runner.rs`, `turn_runner.rs` | VERIFIED |
-| C-03 | CRIT | Turn Finalization | `crates/app/src/{turn_lifecycle,turn_runner,agent_runner,verify_runner}.rs`, `crates/verify/src/pipeline.rs` | VERIFIED (E2E in Step 7) |
-| C-04 | HIGH | Post-Turn & Persona Epoch | `crates/app/src/{turn_coordinator,agent_runner,emotion_appraisal}.rs`, `crates/persona/src/manager_emotion.rs` | VERIFIED (E2E in Step 7) |
-| C-05 | CRIT | UI Event Ownership | `crates/ui/src/{bridge,chat/*}.rs`, `crates/core/src/ids.rs` | VERIFIED |
-| C-06 | MED | Inference Request Params | `crates/engine/src/client.rs`, `crates/app/src/emotion_appraisal.rs` | IN PROGRESS (engine transport verified; E2E in Step 7) |
-| C-07..C-10 | HIGH | Regression Coverage | `crates/app/tests/*`, `crates/ui/tests/*` | IN PROGRESS (Step 7) |
-| C-11 | HIGH | Prompt User Starvation & DB Swallow | `crates/context/src/assembler.rs`, `crates/app/src/turn_runner.rs` | VERIFIED |
-| C-12 | CRIT | Fail-Open Stream Default | `crates/app/src/{turn_runner,turn_lifecycle}.rs` | VERIFIED (E2E in Step 7) |
-| C-13 | MED | Stage/Recovery/Affect Bugs | `crates/ui/src/chat/state.rs`, `crates/app/src/{emotion_appraisal,turn_runner}.rs` | VERIFIED |
-| C-14 | HIGH | Auto-Rename & Flush Races | `crates/app/src/{settings_store,subscribers}.rs`, `crates/ui/src/chat/state.rs` | VERIFIED |
-| C-15 | HIGH | SSE Cancel Drop & Shutdown Drain | `crates/engine/src/sse.rs`, `crates/app/src/{runtime,turn_coordinator}.rs` | VERIFIED |
+| C-01 | CRIT | Turn Concurrency | `crates/app/src/{turn_coordinator,turn_runner,commands_conv,runtime}.rs` | VERIFIED (`chat_remediation_e2e`, `chat_remediation_concurrency` 5/5) |
+| C-02 | HIGH | History Sanitization | `crates/context/src/{assembler,history}.rs`, `crates/agents/src/runner.rs`, `turn_runner.rs` | VERIFIED (`chat_history_contract_tests`, `chat_remediation_e2e`) |
+| C-03 | CRIT | Turn Finalization | `crates/app/src/{turn_lifecycle,turn_runner,agent_runner,verify_runner}.rs`, `crates/verify/src/pipeline.rs` | VERIFIED (`chat_remediation_e2e`, `chat_remediation_concurrency`) |
+| C-04 | HIGH | Post-Turn & Persona Epoch | `crates/app/src/{turn_coordinator,agent_runner,emotion_appraisal}.rs`, `crates/persona/src/manager_emotion.rs` | VERIFIED (`emotion_epoch_tests`, `chat_remediation_e2e`) |
+| C-05 | CRIT | UI Event Ownership | `crates/ui/src/{bridge,chat/*}.rs`, `crates/core/src/ids.rs` | VERIFIED (`chat_stream_ownership_tests`, `chat_remediation_concurrency`) |
+| C-06 | MED | Inference Request Params | `crates/engine/src/client.rs`, `crates/app/src/emotion_appraisal.rs` | VERIFIED (`chat_remediation_e2e`, `contract_server`) |
+| C-07..C-10 | HIGH | Regression Coverage | `crates/app/tests/*`, `crates/ui/tests/*` | VERIFIED (`chat_remediation_{e2e,concurrency}`, `chat_stream_ownership_tests`) |
+| C-11 | HIGH | Prompt User Starvation & DB Swallow | `crates/context/src/assembler.rs`, `crates/app/src/turn_runner.rs` | VERIFIED (`chat_history_contract_tests`, `chat_remediation_concurrency`) |
+| C-12 | CRIT | Fail-Open Stream Default | `crates/app/src/{turn_runner,turn_lifecycle}.rs` | VERIFIED (`chat_remediation_e2e`, `chat_remediation_concurrency`) |
+| C-13 | MED | Stage/Recovery/Affect Bugs | `crates/ui/src/chat/state.rs`, `crates/app/src/{emotion_appraisal,turn_runner}.rs` | VERIFIED (`chat_stream_ownership_tests`, `chat_remediation_e2e`) |
+| C-14 | HIGH | Auto-Rename & Flush Races | `crates/app/src/{settings_store,subscribers}.rs`, `crates/ui/src/chat/state.rs` | VERIFIED (`chat_stream_ownership_tests`, `chat_remediation_concurrency`) |
+| C-15 | HIGH | SSE Cancel Drop & Shutdown Drain | `crates/engine/src/sse.rs`, `crates/app/src/{runtime,turn_coordinator}.rs` | VERIFIED (`chat_transport_tests`, `chat_remediation_{e2e,concurrency}`) |
 
 ---
 
