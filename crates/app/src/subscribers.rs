@@ -14,13 +14,12 @@ use async_trait::async_trait;
 use chrono::Utc;
 use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
-use companion_core::{ConversationId, DomainEvent, EngineHealthState, EventBus};
+use companion_core::{DomainEvent, EngineHealthState, EventBus};
 use companion_engine::{DreadnoughtClient, ModelInfo};
 use companion_heartbeat::{HeartbeatContext, HeartbeatSubscriber, SubscriberError};
 use companion_library::LibraryService;
 use companion_memory::{DreadnoughtLlmAdapter, EngramMemoryService};
 use companion_persona::PersonaManager;
-use companion_storage::ChatRepository;
 use companion_ui::UiEvent;
 use engram::LlmClient;
 use tokio::sync::mpsc;
@@ -143,11 +142,10 @@ impl HeartbeatSubscriber for EngineHealthProbeSubscriber {
     }
 }
 
-/// Periodic SQLite state & dirty emotion snapshot flush subscriber (skips writes when unchanged).
+/// Periodic dirty emotion snapshot flush subscriber (skips writes when unchanged;
+/// `active_conversation_id` is owned atomically by `PersonaManager` under `switch_lock`).
 pub(crate) struct StateFlushSubscriber {
-    pub repo: ChatRepository,
     pub persona_mgr: Arc<PersonaManager>,
-    pub active_conv: Arc<Mutex<ConversationId>>,
 }
 
 #[async_trait]
@@ -165,14 +163,6 @@ impl HeartbeatSubscriber for StateFlushSubscriber {
     }
 
     async fn on_tick(&self, _ctx: HeartbeatContext) -> Result<(), SubscriberError> {
-        let cid = self.active_conv.lock().ok().map(|g| *g);
-        if let Some(id) = cid {
-            let _ = self
-                .repo
-                .set_app_state("active_conversation_id", &format!("\"{id}\""))
-                .await
-                .map_err(|e| SubscriberError::Failed(e.to_string()))?;
-        }
         let _ = self
             .persona_mgr
             .flush_active_emotion_if_dirty()

@@ -2,22 +2,21 @@
 //!
 //! 1. Responsibility: Owns the Tokio runtime, SQLite pool, HTTP client, Engram memory, PersonaManager, Library, CoV, and heartbeat.
 //! 2. Why it exists: Strictly isolates all async I/O and persistence from the GPUI main/render thread.
-//! 3. Architectural boundaries: Application service orchestrator; delegates commands to `commands.rs` and turns to `turn_runner.rs`.
+//! 3. Architectural boundaries: Application service orchestrator; delegates commands to `commands.rs` and turns to `turn_coordinator.rs`.
 //! 4. Dependencies: `tokio`, `tokio-util`, `companion-{core,context,engine,heartbeat,library,memory,persona,progress,storage,ui,verify}`.
 //! 5. Relationships: Created in `main.rs` and tests; passes `UiBridge` to `gui.rs`.
 
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use companion_autotune::{AutotuneHeartbeatSubscriber, CompanionAutotuner, PersistProfileCallback};
+use companion_autotune::CompanionAutotuner;
 use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
 use companion_context::{CalibratedTokenCounter, PersistenceClassifier};
 use companion_core::tuning::install_tuning;
-use companion_core::{AppConfig, ConversationId, EngineHealthState, EventBus};
+use companion_core::{AppConfig, EventBus};
 use companion_engine::DreadnoughtClient;
 use companion_heartbeat::HeartbeatService;
 use companion_library::LibraryService;
@@ -31,22 +30,11 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::commands::{
-    CommandContext, emit_conversation_reports, emit_conversation_tools, emit_library_files,
-    emit_persona_state, handle_ui_command,
-};
-use crate::commands_beacons::{emit_beacons_state, spawn_beacon_event_listener};
-use crate::commands_calendar::emit_calendar_state;
-use crate::settings_store::{
-    load_autotune_profile, load_restored_settings, persist_autotune_profile,
-};
-use crate::subscribers::{
-    BeaconEvaluatorSubscriber, CalendarProcessorSubscriber, EmotionTickSubscriber,
-    EngineHealthProbeSubscriber, LibraryScanSubscriber, MemoryConsolidationSubscriber,
-    StateFlushSubscriber,
-};
-use crate::turn_probe::probe_and_emit;
-use crate::turn_runner::ActiveStreamState;
+use crate::commands::{CommandContext, handle_ui_command};
+use crate::commands_beacons::spawn_beacon_event_listener;
+use crate::runtime_init::{register_heartbeat_subscribers, spawn_startup_hydrations_and_probe};
+use crate::settings_store::{load_autotune_profile, load_restored_settings};
+use crate::turn_coordinator::ConversationCoordinator;
 
 /// Complete background application runtime executing on a dedicated multi-threaded Tokio pool.
 pub struct AppRuntime {
@@ -56,6 +44,8 @@ pub struct AppRuntime {
     progress: ProgressService,
     heartbeat: HeartbeatService,
     heartbeat_handle: Option<tokio::task::JoinHandle<()>>,
+    cmd_loop_handle: Option<tokio::task::JoinHandle<()>>,
+    coordinator: Arc<ConversationCoordinator>,
     client: DreadnoughtClient,
     repo: ChatRepository,
     verify_repo: VerifyRepository,
@@ -193,57 +183,23 @@ impl AppRuntime {
         let tts = crate::tts::TtsService::new(config.engine.tts_base_url.clone());
 
         let autotuner = Arc::new(CompanionAutotuner::new());
-        let persist_repo = repo.clone();
-        let persist_cb: PersistProfileCallback = Arc::new(move |json: String| {
-            let repo_c = persist_repo.clone();
-            Box::pin(async move {
-                persist_autotune_profile(&repo_c, &json).await;
-            })
-        });
         let heartbeat = HeartbeatService::new(shutdown.clone());
-        heartbeat.register(Arc::new(AutotuneHeartbeatSubscriber::new(
-            Arc::clone(&autotuner),
-            event_bus.clone(),
-            Some(persist_cb),
-        )));
-        heartbeat.register(Arc::new(EngineHealthProbeSubscriber {
-            client: client.clone(),
-            event_bus: event_bus.clone(),
-            event_tx: event_tx.clone(),
-            preferred_model: config.engine.model_id.clone(),
+        register_heartbeat_subscribers(
+            &heartbeat,
+            &autotuner,
+            &event_bus,
+            &repo,
+            &client,
+            &event_tx,
+            &config,
             pinned_max_context,
-            effective_max_context: Arc::clone(&effective_max_context),
-            last_state: Mutex::new(EngineHealthState::Unknown),
-        }));
-        heartbeat.register(Arc::new(StateFlushSubscriber {
-            repo: repo.clone(),
-            persona_mgr: Arc::clone(&persona_mgr),
-            active_conv: Arc::clone(&active_conv_slot),
-        }));
-        heartbeat.register(Arc::new(EmotionTickSubscriber {
-            persona_mgr: Arc::clone(&persona_mgr),
-            event_tx: event_tx.clone(),
-        }));
-        heartbeat.register(Arc::new(MemoryConsolidationSubscriber {
-            persona_mgr: Arc::clone(&persona_mgr),
-            memory: memory.clone(),
-            client: client.clone(),
-            preferred_model: config.engine.model_id.clone(),
-            event_tx: event_tx.clone(),
-        }));
-        heartbeat.register(Arc::new(LibraryScanSubscriber {
-            library: library.clone(),
-            event_tx: event_tx.clone(),
-        }));
-        heartbeat.register(Arc::new(CalendarProcessorSubscriber {
-            calendar: calendar.clone(),
-            event_tx: event_tx.clone(),
-        }));
-        heartbeat.register(Arc::new(BeaconEvaluatorSubscriber {
-            beacons: beacons.clone(),
-            persona_mgr: Arc::clone(&persona_mgr),
-            event_tx: event_tx.clone(),
-        }));
+            &effective_max_context,
+            &persona_mgr,
+            &memory,
+            &library,
+            &calendar,
+            &beacons,
+        );
 
         let heartbeat_handle = tokio_rt.enter().tap(|| {
             let hb = heartbeat.spawn();
@@ -261,46 +217,26 @@ impl AppRuntime {
         let _ = event_tx.try_send(UiEvent::VerificationSettingChanged(restored.verify_enabled));
         let _ = event_tx.try_send(UiEvent::ToolsSettingChanged(restored.tools_enabled));
 
-        {
-            let pm = Arc::clone(&persona_mgr);
-            let mem = memory.clone();
-            let lib = library.clone();
-            let cal = calendar.clone();
-            let bcn = beacons.clone();
-            let vrepo = verify_repo.clone();
-            let trepo = tool_repo.clone();
-            let tx = event_tx.clone();
-            tokio_rt.spawn(async move {
-                emit_persona_state(&pm, &mem, &tx).await;
-                emit_library_files(&lib, &tx).await;
-                emit_calendar_state(&cal, &tx).await;
-                emit_beacons_state(&bcn, &pm, &tx, None).await;
-                emit_conversation_reports(&vrepo, init_cid, &tx).await;
-                emit_conversation_tools(&trepo, init_cid, &tx).await;
-            });
-        }
+        spawn_startup_hydrations_and_probe(
+            &tokio_rt,
+            &persona_mgr,
+            &memory,
+            &library,
+            &calendar,
+            &beacons,
+            &verify_repo,
+            &tool_repo,
+            &client,
+            &progress,
+            &event_tx,
+            init_cid,
+            config.engine.model_id.clone(),
+            pinned_max_context,
+            &effective_max_context,
+        );
 
-        {
-            let client_c = client.clone();
-            let event_tx_c = event_tx.clone();
-            let progress_c = progress.clone();
-            let model_pref = config.engine.model_id.clone();
-            let eff_max_c = Arc::clone(&effective_max_context);
-            tokio_rt.spawn(async move {
-                probe_and_emit(
-                    &client_c,
-                    &event_tx_c,
-                    &progress_c,
-                    model_pref.as_deref(),
-                    pinned_max_context,
-                    &eff_max_c,
-                )
-                .await;
-            });
-        }
-
-        {
-            let bg_cancel = Arc::new(Mutex::new(shutdown.child_token()));
+        let coordinator = Arc::new(ConversationCoordinator::new(shutdown.clone()));
+        let cmd_loop_handle = {
             let ctx = CommandContext {
                 repo: repo.clone(),
                 tool_repo,
@@ -308,9 +244,7 @@ impl AppRuntime {
                 client: client.clone(),
                 progress: progress.clone(),
                 event_tx: event_tx.clone(),
-                active_streams: Arc::new(Mutex::new(
-                    HashMap::<ConversationId, ActiveStreamState>::new(),
-                )),
+                coordinator: Arc::clone(&coordinator),
                 active_conv_slot: Arc::clone(&active_conv_slot),
                 persona_mgr: Arc::clone(&persona_mgr),
                 memory: memory.clone(),
@@ -329,7 +263,6 @@ impl AppRuntime {
                 effective_max_context,
                 token_counter,
                 shutdown: shutdown.clone(),
-                bg_cancel,
             };
             let shutdown_c = shutdown.clone();
             tokio_rt.spawn(async move {
@@ -343,8 +276,8 @@ impl AppRuntime {
                         }
                     }
                 }
-            });
-        }
+            })
+        };
 
         let bridge = UiBridge {
             cmd_tx,
@@ -362,6 +295,8 @@ impl AppRuntime {
                 progress,
                 heartbeat,
                 heartbeat_handle: Some(heartbeat_handle),
+                cmd_loop_handle: Some(cmd_loop_handle),
+                coordinator,
                 client,
                 repo,
                 verify_repo,
@@ -461,11 +396,28 @@ impl AppRuntime {
         self.tokio_rt.block_on(fut)
     }
 
-    /// Cancels background tasks, awaits heartbeat drain, flushes emotion snapshot, and closes SQLite WAL cleanly.
+    /// Cancels background tasks, drains command loop & conversation lanes, flushes emotion, and closes SQLite WAL.
     pub fn shutdown(mut self) {
         self.shutdown.cancel();
-        if let Some(hb_handle) = self.heartbeat_handle.take() {
-            let _ = self.tokio_rt.block_on(hb_handle);
+        if let Some(mut cmd_handle) = self.cmd_loop_handle.take() {
+            let drained = self.tokio_rt.block_on(async {
+                tokio::time::timeout(Duration::from_secs(2), &mut cmd_handle).await
+            });
+            if drained.is_err() {
+                cmd_handle.abort();
+            }
+        }
+        let coord = Arc::clone(&self.coordinator);
+        self.tokio_rt.block_on(async move {
+            coord.cancel_and_drain_all().await;
+        });
+        if let Some(mut hb_handle) = self.heartbeat_handle.take() {
+            let drained = self.tokio_rt.block_on(async {
+                tokio::time::timeout(Duration::from_secs(2), &mut hb_handle).await
+            });
+            if drained.is_err() {
+                hb_handle.abort();
+            }
         }
         let pm = Arc::clone(&self.persona_mgr);
         self.tokio_rt.block_on(async move {

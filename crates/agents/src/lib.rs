@@ -19,5 +19,5 @@ pub use error::AgentError;
 pub use hook::{TelemetryPermissionHook, sanitize_args_json};
 pub use runner::{
     AgentDefinition, AgentExecutionService, AgentRunResult, AgentServices, default_allowed_tools,
-    to_rig_history,
+    to_rig_history, to_rig_history_from_prompt,
 };

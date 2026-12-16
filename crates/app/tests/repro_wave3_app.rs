@@ -290,7 +290,8 @@ fn repro_iss025_new_conversation_auto_renames_on_first_message_and_updates_ui() 
             if let Ok(Some(ev)) = tokio::time::timeout(Duration::from_millis(250), rx.recv()).await
             {
                 match ev {
-                    UiEvent::Hydrated { conversations, .. }
+                    UiEvent::ConversationsUpdated { conversations, .. }
+                    | UiEvent::Hydrated { conversations, .. }
                         if conversations
                             .iter()
                             .any(|c| c.id == new_cid && c.title == "Plan my Rust sprint") =>

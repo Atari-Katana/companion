@@ -15,7 +15,7 @@ use companion_storage::ChatRepository;
 use companion_ui::UiEvent;
 use companion_ui::typography::loader::scan_and_validate_fonts;
 
-use crate::commands::{CommandContext, emit_conversation_reports, emit_conversation_tools};
+use crate::commands::CommandContext;
 
 const KEY_QUIET_CONFIG: &str = "beacons_quiet_config";
 const KEY_VERIFY_ENABLED: &str = "verify_enabled";
@@ -104,7 +104,8 @@ pub(crate) async fn persist_bool_setting(repo: &ChatRepository, key: &str, enabl
     }
 }
 
-/// Auto-renames default `"General"` / `"New Chat"` conversations on first message and syncs UI state.
+/// Auto-renames default `"General"` / `"New Chat"` conversations on first message via metadata update
+/// without altering active conversation selection or wiping streaming state.
 pub(crate) async fn maybe_auto_rename_conversation(
     conversation_id: ConversationId,
     persona_id: PersonaId,
@@ -124,26 +125,29 @@ pub(crate) async fn maybe_auto_rename_conversation(
     if snippet.is_empty() {
         return;
     }
-    if let Err(err) = ctx
-        .repo
+    if let Ok(updated) = ctx
+        .persona_mgr
         .rename_conversation(conversation_id, &snippet)
         .await
     {
-        tracing::warn!(%err, %conversation_id, "Failed to auto-rename conversation");
+        if updated.persona.id == persona_id {
+            let _ = ctx
+                .event_tx
+                .send(UiEvent::ConversationsUpdated {
+                    persona_id,
+                    conversations: updated.conversations,
+                    active_conversation: updated.active_conversation,
+                })
+                .await;
+        }
         return;
     }
-    if let Ok(updated) = ctx.persona_mgr.select_conversation(conversation_id).await {
-        let _ = ctx
-            .event_tx
-            .send(UiEvent::Hydrated {
-                persona_name: updated.persona.name,
-                conversations: updated.conversations,
-                active_conversation: updated.active_conversation,
-                messages: updated.messages,
-            })
-            .await;
-        emit_conversation_reports(&ctx.verify_repo, conversation_id, &ctx.event_tx).await;
-        emit_conversation_tools(&ctx.tool_repo, conversation_id, &ctx.event_tx).await;
+    if let Err(err) = ctx
+        .repo
+        .rename_conversation_for_persona(persona_id, conversation_id, &snippet)
+        .await
+    {
+        tracing::warn!(%err, %conversation_id, "Failed to auto-rename conversation");
     }
 }
 

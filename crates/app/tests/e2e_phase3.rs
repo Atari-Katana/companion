@@ -241,8 +241,7 @@ fn phase3_library_decline_ingest_and_cov_revision_survive_restart() {
                     }
                     UiEvent::VerificationReportReady {
                         message_id, report, ..
-                    } if message_id == verified_msg_id && report.was_revised =>
-                    {
+                    } if message_id == verified_msg_id && report.was_revised => {
                         saw_report = true;
                     }
                     _ => {}

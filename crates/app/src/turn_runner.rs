@@ -1,69 +1,46 @@
-//! Streaming turn executor, budgeted context packing, memory extraction, and engine probes.
+//! Lane-serialized conversational turn executor, context packing, and streaming runner.
 //!
-//! 1. Responsibility: Dispatches turns through `ContextAssembler`, `PersistenceClassifier`, streaming, or CoV.
-//! 2. Why it exists: Separates conversational turn execution cleanly from command routing.
-//! 3. Architectural boundaries: Background Tokio worker functions; never touches GPUI.
-//! 4. Dependencies: `tokio`, `tokio-util`, `chrono`, `tracing`, `companion-*`.
-//! 5. Relationships: Invoked from `crates/app/src/commands.rs` and delegates CoV to `verify_runner.rs`.
+//! 1. Responsibility: Persists user/assistant placeholders, packs budgeted prompts, and drives streaming/agent/CoV turns.
+//! 2. Why it exists: Separates turn execution cleanly from coordinator queuing and command routing.
+//! 3. Architectural boundaries: Background Tokio lane worker; never touches GPUI threads.
+//! 4. Dependencies: `tokio`, `chrono`, `tracing`, `companion-{context,core,engine,ui}`.
+//! 5. Relationships: Invoked sequentially per conversation from `crates/app/src/turn_coordinator.rs`.
 
-use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use chrono::Utc;
 use companion_context::{
-    CalibratedTokenCounter, ContextAssembler, ContextBudgetConfig, ContextInputs,
+    ContextAssembler, ContextBudgetConfig, ContextInputs, build_prior_history_messages,
 };
 use companion_core::tuning::{current_tuning, global_telemetry};
-use companion_core::{
-    ConversationId, MessageId, MessageRecord, MessageRole, MessageStatus, PersonaId, TurnId,
-};
-use companion_engine::{ChatRequest, DreadnoughtClient, StreamEvent};
-use companion_memory::EngramMemoryService;
-use companion_persona::PersonaManager;
-use companion_storage::ChatRepository;
+use companion_core::{MessageId, MessageRecord, MessageRole, MessageStatus};
+use companion_engine::{ChatRequest, EngineError, StreamEvent};
 use companion_ui::UiEvent;
-use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
 
 use crate::agent_runner::{AgentTurnArgs, run_agent_turn, spawn_post_turn_pipeline};
 use crate::commands::CommandContext;
 use crate::emotion_appraisal::{
-    build_streaming_chat_request, emit_stream_err, extract_system_preamble, handle_stream_open_err,
-    prior_turns, record_turn_telemetry, recover_or_fail_empty_content,
+    build_streaming_chat_request, extract_system_preamble, recover_empty_content_from_reasoning,
 };
 use crate::settings_store::maybe_auto_rename_conversation;
+use crate::turn_coordinator::QueuedTurn;
+use crate::turn_lifecycle::{
+    PostTurnRequest, TurnFinalizer, TurnMode, TurnOutcome, TurnTerminalStatus, send_terminal_ui,
+};
 use crate::verify_runner::{VerifiedAgentContext, VerifyTurnArgs, run_verified_turn};
 
-/// Tracks an in-flight streaming or verified generation for cancellation.
-pub(crate) struct ActiveStreamState {
-    pub message_id: MessageId,
-    pub cancel: CancellationToken,
-}
-
-/// Dispatches a user prompt using `PersistenceClassifier`, `ContextAssembler`, and CoV if toggled ON.
-pub(crate) async fn dispatch_send_message(
-    conversation_id: ConversationId,
-    text: String,
-    ctx: &CommandContext,
-) {
-    let tuning = current_tuning();
-    if let Ok(mut map) = ctx.active_streams.lock()
-        && let Some(prev) = map.remove(&conversation_id)
-    {
-        prev.cancel.cancel();
-    }
-    let bg_cancel = ctx.shutdown.child_token();
-    if let Ok(mut slot) = ctx.bg_cancel.lock() {
-        let prev_bg = std::mem::replace(&mut *slot, bg_cancel.clone());
-        if tuning.pipeline.preempt_background_on_send {
-            prev_bg.cancel();
-        }
+/// Executes a single queued conversational turn sequentially inside its conversation lane.
+pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContext) {
+    if queued.cancel.is_cancelled() || ctx.shutdown.is_cancelled() {
+        return;
     }
 
-    let snap = ctx.persona_mgr.active_snapshot();
-    let persona_id = snap.persona.id;
-    let initial_class = ctx.classifier.classify(&text);
+    let conversation_id = queued.conversation_id;
+    let persona_id = queued.persona_id;
+    let turn_id = queued.turn_id;
+    let text = queued.text;
 
     let user_msg = MessageRecord {
         id: MessageId::new(),
@@ -77,26 +54,82 @@ pub(crate) async fn dispatch_send_message(
         created_at: Utc::now(),
     };
     if let Err(err) = ctx.repo.insert_message(&user_msg).await {
-        emit_stream_err(
-            &ctx.event_tx,
-            Some(conversation_id),
-            None,
-            None,
-            format!("failed to persist message: {err}"),
-        )
-        .await;
+        let err_str = err.to_string();
+        if !ctx.shutdown.is_cancelled() && !err_str.contains("not found") {
+            send_terminal_ui(
+                &ctx.event_tx,
+                UiEvent::StreamError {
+                    conversation_id: Some(conversation_id),
+                    message_id: None,
+                    turn_id: Some(turn_id),
+                    final_content: None,
+                    final_reasoning: None,
+                    error: format!("failed to persist message: {err_str}"),
+                },
+                &ctx.shutdown,
+            )
+            .await;
+        }
         return;
     }
-    let _ = ctx.event_tx.send(UiEvent::MessageAdded(user_msg)).await;
+    send_terminal_ui(
+        &ctx.event_tx,
+        UiEvent::MessageAdded(user_msg),
+        &ctx.shutdown,
+    )
+    .await;
 
-    let (_delta, emotion_view) = ctx.persona_mgr.apply_user_affect(&text);
-    let _ = ctx
-        .event_tx
-        .send(UiEvent::EmotionStateUpdated(emotion_view))
-        .await;
-
+    let affect_opt = ctx
+        .persona_mgr
+        .apply_user_affect_for_persona(persona_id, &text);
     maybe_auto_rename_conversation(conversation_id, persona_id, &text, ctx).await;
 
+    if queued.superseded || queued.cancel.is_cancelled() || ctx.shutdown.is_cancelled() {
+        if let Some((_, _, emotion_view)) = affect_opt {
+            send_terminal_ui(
+                &ctx.event_tx,
+                UiEvent::EmotionStateUpdated(emotion_view),
+                &ctx.shutdown,
+            )
+            .await;
+        }
+        return;
+    }
+
+    let Some((affect_epoch, _delta, emotion_view)) = affect_opt else {
+        tracing::debug!(%persona_id, %conversation_id, "Dropping turn for non-active persona");
+        return;
+    };
+    send_terminal_ui(
+        &ctx.event_tx,
+        UiEvent::EmotionStateUpdated(emotion_view.clone()),
+        &ctx.shutdown,
+    )
+    .await;
+
+    let history = match ctx.repo.list_messages(conversation_id).await {
+        Ok(msgs) => msgs,
+        Err(err) => {
+            send_terminal_ui(
+                &ctx.event_tx,
+                UiEvent::StreamError {
+                    conversation_id: Some(conversation_id),
+                    message_id: None,
+                    turn_id: Some(turn_id),
+                    final_content: None,
+                    final_reasoning: None,
+                    error: format!("failed to load conversation history: {err}"),
+                },
+                &ctx.shutdown,
+            )
+            .await;
+            return;
+        }
+    };
+
+    let tuning = current_tuning();
+    let snap = ctx.persona_mgr.active_snapshot();
+    let initial_class = ctx.classifier.classify(&text);
     let recall_cap = (tuning.memory.recall_max_results as usize).clamp(1, 32);
     let recalled_facts = match ctx
         .memory
@@ -109,12 +142,6 @@ pub(crate) async fn dispatch_send_message(
             Vec::new()
         }
     };
-
-    let history = ctx
-        .repo
-        .list_messages(conversation_id)
-        .await
-        .unwrap_or_default();
     let schedule_block = ctx
         .calendar
         .format_upcoming_schedule(
@@ -131,6 +158,7 @@ pub(crate) async fn dispatch_send_message(
         )
         .await
         .unwrap_or_default();
+
     let eff_max = ctx.effective_max_context.load(Ordering::Relaxed);
     let budget_cfg = ContextBudgetConfig {
         max_context_tokens: eff_max,
@@ -143,7 +171,7 @@ pub(crate) async fn dispatch_send_message(
         .assemble_with_estimator(
             &ContextInputs {
                 persona_system_prompt: &snap.persona.system_prompt,
-                emotion_prose: &snap.emotion_prose,
+                emotion_prose: &emotion_view.prompt_prose,
                 operational_beacons: &beacons_block,
                 operational_schedule: &schedule_block,
                 recalled_facts: &recalled_facts,
@@ -154,6 +182,10 @@ pub(crate) async fn dispatch_send_message(
         );
     global_telemetry().record_context(history.len(), assembled.retained_history_turns);
     let prompt_chars: usize = assembled.messages.iter().map(|m| m.content.len()).sum();
+
+    if queued.cancel.is_cancelled() || ctx.shutdown.is_cancelled() {
+        return;
+    }
 
     let asst_id = MessageId::new();
     let asst_msg = MessageRecord {
@@ -168,41 +200,72 @@ pub(crate) async fn dispatch_send_message(
         created_at: Utc::now(),
     };
     if let Err(err) = ctx.repo.insert_message(&asst_msg).await {
-        emit_stream_err(
-            &ctx.event_tx,
-            Some(conversation_id),
-            None,
-            None,
-            format!("failed to initialize assistant message: {err}"),
-        )
-        .await;
+        let err_str = err.to_string();
+        if !ctx.shutdown.is_cancelled() && !err_str.contains("not found") {
+            send_terminal_ui(
+                &ctx.event_tx,
+                UiEvent::StreamError {
+                    conversation_id: Some(conversation_id),
+                    message_id: None,
+                    turn_id: Some(turn_id),
+                    final_content: None,
+                    final_reasoning: None,
+                    error: format!("failed to initialize assistant message: {err_str}"),
+                },
+                &ctx.shutdown,
+            )
+            .await;
+        }
         return;
     }
-    let _ = ctx.event_tx.send(UiEvent::MessageAdded(asst_msg)).await;
-    let turn_id = TurnId::new();
-    let _ = ctx
-        .event_tx
-        .send(UiEvent::TurnStarted {
+    send_terminal_ui(
+        &ctx.event_tx,
+        UiEvent::MessageAdded(asst_msg),
+        &ctx.shutdown,
+    )
+    .await;
+    send_terminal_ui(
+        &ctx.event_tx,
+        UiEvent::TurnStarted {
             conversation_id,
             message_id: asst_id,
             turn_id,
-        })
-        .await;
-
-    let cancel = CancellationToken::new();
-    if let Ok(mut map) = ctx.active_streams.lock() {
-        map.insert(
-            conversation_id,
-            ActiveStreamState {
-                message_id: asst_id,
-                cancel: cancel.clone(),
-            },
-        );
-    }
+        },
+        &ctx.shutdown,
+    )
+    .await;
 
     let verify_on = ctx.verify_enabled.load(Ordering::Acquire);
     let tools_on = ctx.tools_enabled.load(Ordering::Acquire);
-    if verify_on {
+    let mode = if verify_on {
+        TurnMode::Verified
+    } else if tools_on {
+        TurnMode::Agent
+    } else {
+        TurnMode::Standard
+    };
+
+    let bg_cancel = ctx.shutdown.child_token();
+    let finalizer = TurnFinalizer::new(
+        turn_id,
+        conversation_id,
+        asst_id,
+        persona_id,
+        affect_epoch,
+        mode,
+        text,
+        initial_class,
+        ctx.model_pref.clone(),
+        Instant::now(),
+        ctx.repo.clone(),
+        ctx.event_tx.clone(),
+        queued.cancel,
+        ctx.shutdown.clone(),
+        bg_cancel,
+    );
+
+    let canonical_prior = build_prior_history_messages(&assembled.messages);
+    let post_req = if verify_on {
         let app_data_evidence = [beacons_block.trim(), schedule_block.trim()]
             .into_iter()
             .filter(|s| !s.is_empty())
@@ -214,150 +277,126 @@ pub(crate) async fn dispatch_send_message(
             calendar: ctx.calendar.clone(),
             beacons: ctx.beacons.clone(),
             system_preamble: extract_system_preamble(&assembled.messages),
-            prior_history: prior_turns(&history),
+            prior_history: canonical_prior,
         });
-        let args = VerifyTurnArgs {
+        run_verified_turn(VerifyTurnArgs {
             pipeline: ctx.verify_pipeline.clone(),
             client: ctx.client.clone(),
             verify_repo: ctx.verify_repo.clone(),
-            repo: ctx.repo.clone(),
             memory: ctx.memory.clone(),
             persona_mgr: Arc::clone(&ctx.persona_mgr),
-            event_tx: ctx.event_tx.clone(),
-            active_streams: Arc::clone(&ctx.active_streams),
-            persona_id,
-            conversation_id,
-            message_id: asst_id,
-            turn_id,
             model_id: ctx.model_pref.clone(),
             prompt_messages: assembled.messages,
             recent_history: history,
             app_data_evidence,
-            user_text: text,
-            initial_class,
             agent_ctx,
-            cancel,
-            bg_cancel,
-        };
-        tokio::spawn(async move {
-            run_verified_turn(args).await;
-        });
-        return;
-    }
-
-    if tools_on {
-        let agent_args = AgentTurnArgs {
+            finalizer,
+        })
+        .await
+    } else if tools_on {
+        run_agent_turn(AgentTurnArgs {
             client: ctx.client.clone(),
-            repo: ctx.repo.clone(),
             tool_repo: ctx.tool_repo.clone(),
             memory: ctx.memory.clone(),
             library: ctx.library.clone(),
             calendar: ctx.calendar.clone(),
             beacons: ctx.beacons.clone(),
             persona_mgr: Arc::clone(&ctx.persona_mgr),
-            event_tx: ctx.event_tx.clone(),
-            active_streams: Arc::clone(&ctx.active_streams),
-            persona_id,
-            conversation_id,
-            message_id: asst_id,
-            turn_id,
             system_preamble: extract_system_preamble(&assembled.messages),
-            prior_history: prior_turns(&history),
-            user_text: text,
-            initial_class,
+            prior_history: canonical_prior,
             model_pref: ctx.model_pref.clone(),
-            cancel,
-            bg_cancel,
-        };
-        tokio::spawn(async move {
-            run_agent_turn(agent_args).await;
-        });
-        return;
-    }
-
-    let req = build_streaming_chat_request(
-        assembled.messages,
-        ctx.model_pref.clone(),
-        eff_max,
-        assembled.estimated_tokens,
-        &tuning,
-    );
-    let turn_ctx = TurnRunArgs {
-        client: ctx.client.clone(),
-        repo: ctx.repo.clone(),
-        memory: ctx.memory.clone(),
-        persona_mgr: Arc::clone(&ctx.persona_mgr),
-        event_tx: ctx.event_tx.clone(),
-        active_streams: Arc::clone(&ctx.active_streams),
-        token_counter: ctx.token_counter.clone(),
-        prompt_chars,
-        persona_id,
-        conversation_id,
-        message_id: asst_id,
-        turn_id,
-        user_text: text,
-        initial_class,
-        model_pref: ctx.model_pref.clone(),
-        req,
-        cancel,
-        bg_cancel,
+            finalizer,
+        })
+        .await
+    } else {
+        let req = build_streaming_chat_request(
+            assembled.messages,
+            ctx.model_pref.clone(),
+            eff_max,
+            assembled.estimated_tokens,
+            &tuning,
+        );
+        run_streaming_turn(ctx, prompt_chars, req, finalizer).await
     };
 
-    tokio::spawn(async move {
-        run_streaming_turn(turn_ctx).await;
-    });
+    if let Some(req) = post_req {
+        let bg_cancel_reg = req.bg_cancel.clone();
+        let bg_conv = req.conversation_id;
+        let handle = spawn_post_turn_pipeline(
+            ctx.memory.clone(),
+            ctx.client.clone(),
+            Arc::clone(&ctx.persona_mgr),
+            ctx.event_tx.clone(),
+            req.persona_id,
+            req.affect_epoch,
+            req.user_text,
+            req.assistant_text,
+            req.model_pref,
+            req.initial_class,
+            req.bg_cancel,
+        );
+        ctx.coordinator
+            .register_bg_task(bg_conv, bg_cancel_reg, handle);
+    }
 }
 
-struct TurnRunArgs {
-    client: DreadnoughtClient,
-    repo: ChatRepository,
-    memory: EngramMemoryService,
-    persona_mgr: Arc<PersonaManager>,
-    event_tx: mpsc::Sender<UiEvent>,
-    active_streams: Arc<Mutex<HashMap<ConversationId, ActiveStreamState>>>,
-    token_counter: CalibratedTokenCounter,
+async fn run_streaming_turn(
+    ctx: &CommandContext,
     prompt_chars: usize,
-    persona_id: PersonaId,
-    conversation_id: ConversationId,
-    message_id: MessageId,
-    turn_id: TurnId,
-    user_text: String,
-    initial_class: companion_context::ClassificationDecision,
-    model_pref: Option<String>,
     req: ChatRequest,
-    cancel: CancellationToken,
-    bg_cancel: CancellationToken,
-}
+    mut finalizer: TurnFinalizer,
+) -> Option<PostTurnRequest> {
+    let cancel = finalizer.cancel.clone();
+    let shutdown = finalizer.shutdown.clone();
 
-async fn run_streaming_turn(args: TurnRunArgs) {
-    let turn_t0 = std::time::Instant::now();
-    let cancel = args.cancel.clone();
-    let mut rx = match args
-        .client
-        .chat_stream(args.req.clone(), cancel.clone())
-        .await
-    {
+    let open_res = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Err(EngineError::Cancelled),
+        _ = shutdown.cancelled() => Err(EngineError::Cancelled),
+        res = ctx.client.chat_stream(req.clone(), cancel.clone()) => res,
+    };
+    let mut rx = match open_res {
         Ok(rx) => rx,
         Err(err) => {
-            handle_stream_open_err(
-                &args.repo,
-                &args.event_tx,
-                args.message_id,
-                args.conversation_id,
-                args.turn_id,
-                err,
-            )
-            .await;
-            cleanup_stream(&args.active_streams, args.conversation_id, args.message_id);
-            return;
+            let status = if matches!(err, EngineError::Cancelled)
+                || cancel.is_cancelled()
+                || shutdown.is_cancelled()
+            {
+                TurnTerminalStatus::Cancelled
+            } else {
+                TurnTerminalStatus::Failed(err.to_string())
+            };
+            return finalizer
+                .finalize(TurnOutcome {
+                    content: String::new(),
+                    reasoning: None,
+                    token_count: None,
+                    status,
+                })
+                .await;
         }
     };
 
     let (mut content, mut reasoning) = (String::new(), String::new());
-    let (mut tok_count, mut first_ms, mut error_msg) = (None, None, None);
-    let mut final_status = MessageStatus::Completed;
+    let mut tok_count: Option<u32> = None;
+    let mut explicit_status: Option<TurnTerminalStatus> = None;
 
-    while let Some(item) = rx.recv().await {
+    loop {
+        let next = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => {
+                explicit_status = Some(TurnTerminalStatus::Cancelled);
+                break;
+            }
+            _ = shutdown.cancelled() => {
+                explicit_status = Some(TurnTerminalStatus::Cancelled);
+                break;
+            }
+            item = rx.recv() => item,
+        };
+        let Some(item) = next else {
+            break;
+        };
         match item {
             Ok(StreamEvent::ContentDelta(delta)) => {
                 let clean = if content.is_empty() {
@@ -368,160 +407,75 @@ async fn run_streaming_turn(args: TurnRunArgs) {
                 if clean.is_empty() {
                     continue;
                 }
-                first_ms.get_or_insert_with(|| turn_t0.elapsed().as_secs_f64() * 1000.0);
                 content.push_str(&clean);
-                let _ = args
-                    .event_tx
-                    .send(UiEvent::StreamContentDelta {
-                        conversation_id: args.conversation_id,
-                        message_id: args.message_id,
-                        turn_id: args.turn_id,
-                        delta: clean,
-                    })
-                    .await;
+                let _ = finalizer.emit_content_delta(clean).await;
             }
             Ok(StreamEvent::ReasoningDelta(delta)) => {
-                first_ms.get_or_insert_with(|| turn_t0.elapsed().as_secs_f64() * 1000.0);
                 reasoning.push_str(&delta);
-                let _ = args
-                    .event_tx
-                    .send(UiEvent::StreamReasoningDelta {
-                        conversation_id: args.conversation_id,
-                        message_id: args.message_id,
-                        turn_id: args.turn_id,
-                        delta,
-                    })
-                    .await;
+                let _ = finalizer.emit_reasoning_delta(delta).await;
             }
             Ok(StreamEvent::Usage {
                 prompt_tokens,
                 completion_tokens,
             }) => {
-                args.token_counter
-                    .record_observed_ratio(args.prompt_chars, prompt_tokens as usize);
+                ctx.token_counter
+                    .record_observed_ratio(prompt_chars, prompt_tokens as usize);
                 tok_count = Some(completion_tokens);
             }
             Ok(StreamEvent::Finished { .. }) => {
-                final_status = MessageStatus::Completed;
+                explicit_status = Some(TurnTerminalStatus::Completed);
                 break;
             }
             Ok(StreamEvent::Cancelled) => {
-                final_status = MessageStatus::Cancelled;
+                explicit_status = Some(TurnTerminalStatus::Cancelled);
                 break;
             }
             Err(err) => {
-                final_status = MessageStatus::Error;
-                error_msg = Some(err.to_string());
+                explicit_status = Some(TurnTerminalStatus::Failed(err.to_string()));
                 break;
             }
         }
     }
 
-    if final_status == MessageStatus::Completed
+    let mut status = match explicit_status {
+        Some(s) => s,
+        None => {
+            if cancel.is_cancelled() || shutdown.is_cancelled() {
+                TurnTerminalStatus::Cancelled
+            } else {
+                TurnTerminalStatus::Failed("stream closed unexpectedly".to_owned())
+            }
+        }
+    };
+
+    if matches!(status, TurnTerminalStatus::Completed)
         && content.trim().is_empty()
         && !reasoning.trim().is_empty()
         && !cancel.is_cancelled()
+        && !shutdown.is_cancelled()
     {
-        recover_or_fail_empty_content(
-            &args.client,
-            &args.req,
-            &reasoning,
-            &cancel,
-            &args.event_tx,
-            args.conversation_id,
-            args.message_id,
-            args.turn_id,
-            &mut content,
-            &mut tok_count,
-            &mut final_status,
-            &mut error_msg,
-        )
-        .await;
-    }
-
-    let r_opt = (!reasoning.trim().is_empty()).then_some(reasoning.trim());
-    let _ = args
-        .repo
-        .update_message_completion(
-            args.message_id,
-            args.conversation_id,
-            &content,
-            r_opt,
-            final_status,
-            tok_count,
-        )
-        .await;
-    record_turn_telemetry(
-        turn_t0,
-        first_ms,
-        tok_count,
-        final_status == MessageStatus::Completed,
-        final_status == MessageStatus::Cancelled,
-        &content,
-    );
-
-    match final_status {
-        MessageStatus::Completed => {
-            let _ = args
-                .event_tx
-                .send(UiEvent::StreamFinished {
-                    conversation_id: args.conversation_id,
-                    message_id: args.message_id,
-                    turn_id: args.turn_id,
-                    final_content: content.clone(),
-                    final_reasoning: r_opt.map(str::to_owned),
-                    token_count: tok_count,
-                })
-                .await;
-            spawn_post_turn_pipeline(
-                args.memory,
-                args.client,
-                args.persona_mgr,
-                args.event_tx,
-                args.persona_id,
-                args.user_text,
-                content,
-                args.model_pref,
-                args.initial_class,
-                args.bg_cancel,
+        if let Some((rec, extra)) =
+            recover_empty_content_from_reasoning(&ctx.client, &req, &reasoning, &cancel).await
+        {
+            content = rec.clone();
+            tok_count = Some(tok_count.unwrap_or(0).saturating_add(extra));
+            let _ = finalizer.emit_content_delta(rec).await;
+        } else if cancel.is_cancelled() || shutdown.is_cancelled() {
+            status = TurnTerminalStatus::Cancelled;
+        } else {
+            status = TurnTerminalStatus::Failed(
+                "Model exhausted its token budget inside internal reasoning without producing a visible reply."
+                    .to_owned(),
             );
         }
-        MessageStatus::Cancelled => {
-            let _ = args
-                .event_tx
-                .send(UiEvent::StreamCancelled {
-                    conversation_id: args.conversation_id,
-                    message_id: args.message_id,
-                    turn_id: args.turn_id,
-                    final_content: content,
-                    final_reasoning: r_opt.map(str::to_owned),
-                })
-                .await;
-        }
-        MessageStatus::Error | MessageStatus::Streaming => {
-            emit_stream_err(
-                &args.event_tx,
-                Some(args.conversation_id),
-                Some(args.message_id),
-                Some(args.turn_id),
-                error_msg.unwrap_or_else(|| "stream terminated unexpectedly".to_owned()),
-            )
-            .await;
-        }
     }
-    cleanup_stream(&args.active_streams, args.conversation_id, args.message_id);
-}
 
-pub(crate) fn cleanup_stream(
-    active_streams: &Arc<Mutex<HashMap<ConversationId, ActiveStreamState>>>,
-    conversation_id: ConversationId,
-    message_id: MessageId,
-) {
-    if let Ok(mut map) = active_streams.lock()
-        && map
-            .get(&conversation_id)
-            .is_some_and(|s| s.message_id == message_id)
-    {
-        map.remove(&conversation_id);
-    }
+    finalizer
+        .finalize(TurnOutcome {
+            content,
+            reasoning: (!reasoning.trim().is_empty()).then_some(reasoning),
+            token_count: tok_count,
+            status,
+        })
+        .await
 }

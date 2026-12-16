@@ -1,16 +1,16 @@
 //! Multi-turn Rig agent turn orchestrator forwarding live tool cards to GPUI.
 //!
-//! 1. Responsibility: Drives `AgentExecutionService::run_turn`, streams `ToolExecutionUpdated`, and persists results.
+//! 1. Responsibility: Drives `AgentExecutionService::run_turn`, streams `ToolExecutionUpdated`, and finalizes turns canonically.
 //! 2. Why it exists: Keeps `turn_runner.rs` under the 500-line ceiling and isolates agent orchestration.
 //! 3. Architectural boundaries: Background Tokio worker; never blocks GPUI render thread.
 //! 4. Dependencies: `tokio`, `tokio-util`, `companion-{core,agents,calendar,context,engine,library,memory,storage,ui}`.
 //! 5. Relationships: Dispatched from `crates/app/src/turn_runner.rs` when `tools_enabled` is ON.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::time::Duration;
 
 use companion_agents::{
-    AgentDefinition, AgentError, AgentExecutionService, AgentServices, to_rig_history,
+    AgentDefinition, AgentError, AgentExecutionService, AgentServices, to_rig_history_from_prompt,
 };
 use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
@@ -18,58 +18,68 @@ use companion_context::{
     ClassificationDecision, classify_with_dreadnought_async, disambiguate_with_dreadnought,
 };
 use companion_core::tuning::{current_tuning, global_telemetry};
-use companion_core::{
-    ConversationId, MessageId, MessageRecord, MessageStatus, PersonaId, ToolExecutionRecord,
-    TurnId,
-};
-use companion_engine::DreadnoughtClient;
+use companion_core::{PersonaId, ToolExecutionRecord, ToolExecutionStatus};
+use companion_engine::{ChatPromptMessage, DreadnoughtClient};
 use companion_library::LibraryService;
 use companion_memory::EngramMemoryService;
 use companion_persona::PersonaManager;
-use companion_storage::{ChatRepository, ToolRepository};
+use companion_storage::ToolRepository;
 use companion_ui::UiEvent;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::commands::emit_library_files;
 use crate::commands_beacons::emit_beacons_for_persona;
 use crate::commands_calendar::emit_calendar_state;
 use crate::emotion_appraisal::run_llm_emotion_appraisal;
-use crate::turn_runner::{ActiveStreamState, cleanup_stream};
+use crate::turn_lifecycle::{
+    PostTurnRequest, TurnFinalizer, TurnOutcome, TurnTerminalStatus, send_cancellable_ui,
+};
 
 /// Arguments passed to [`run_agent_turn`].
 pub(crate) struct AgentTurnArgs {
     pub client: DreadnoughtClient,
-    pub repo: ChatRepository,
     pub tool_repo: ToolRepository,
     pub memory: EngramMemoryService,
     pub library: LibraryService,
     pub calendar: CalendarService,
     pub beacons: BeaconService,
     pub persona_mgr: Arc<PersonaManager>,
-    pub event_tx: mpsc::Sender<UiEvent>,
-    pub active_streams: Arc<Mutex<HashMap<ConversationId, ActiveStreamState>>>,
-    pub persona_id: PersonaId,
-    pub conversation_id: ConversationId,
-    pub message_id: MessageId,
-    pub turn_id: TurnId,
     pub system_preamble: String,
-    pub prior_history: Vec<MessageRecord>,
-    pub user_text: String,
-    pub initial_class: ClassificationDecision,
+    pub prior_history: Vec<ChatPromptMessage>,
     pub model_pref: Option<String>,
-    pub cancel: CancellationToken,
-    pub bg_cancel: CancellationToken,
+    pub finalizer: TurnFinalizer,
 }
 
-/// Runs a bounded multi-turn Rig agent turn and publishes live tool cards and final state.
-pub(crate) async fn run_agent_turn(args: AgentTurnArgs) {
+/// Runs a bounded multi-turn Rig agent turn and settles via the canonical [`TurnFinalizer`].
+pub(crate) async fn run_agent_turn(mut args: AgentTurnArgs) -> Option<PostTurnRequest> {
+    let cancel = args.finalizer.cancel.clone();
+    let shutdown = args.finalizer.shutdown.clone();
+    let persona_id = args.finalizer.persona_id;
+    let message_id = args.finalizer.message_id;
+    let user_text = args.finalizer.user_text.clone();
+    let event_tx = args.finalizer.event_tx.clone();
+
     let (tool_tx, mut tool_rx) = mpsc::channel::<ToolExecutionRecord>(64);
-    let ui_tx = args.event_tx.clone();
-    let forwarder = tokio::spawn(async move {
+    let ui_tx = event_tx.clone();
+    let fwd_cancel = cancel.clone();
+    let fwd_shutdown = shutdown.clone();
+    let mut forwarder = tokio::spawn(async move {
+        let mut saw_completed_tool = false;
         while let Some(rec) = tool_rx.recv().await {
-            let _ = ui_tx.send(UiEvent::ToolExecutionUpdated(rec)).await;
+            if rec.status == ToolExecutionStatus::Completed {
+                saw_completed_tool = true;
+            }
+            let _ = send_cancellable_ui(
+                &ui_tx,
+                UiEvent::ToolExecutionUpdated(rec),
+                &fwd_cancel,
+                &fwd_shutdown,
+            )
+            .await;
         }
+        saw_completed_tool
     });
 
     let def = AgentDefinition {
@@ -78,7 +88,7 @@ pub(crate) async fn run_agent_turn(args: AgentTurnArgs) {
         ..AgentDefinition::default()
     };
     let services = AgentServices {
-        persona_id: args.persona_id,
+        persona_id,
         memory: args.memory.clone(),
         library: args.library.clone(),
         calendar: args.calendar.clone(),
@@ -86,138 +96,108 @@ pub(crate) async fn run_agent_turn(args: AgentTurnArgs) {
         tool_repo: args.tool_repo.clone(),
         updates_tx: Some(tool_tx),
     };
-    let rig_history = to_rig_history(&args.prior_history);
+    let rig_history = to_rig_history_from_prompt(&args.prior_history);
 
     let outcome = AgentExecutionService::run_turn(
         &args.client,
         &def,
         &services,
         rig_history,
-        &args.user_text,
-        args.message_id,
-        args.cancel,
+        &user_text,
+        message_id,
+        cancel.clone(),
     )
     .await;
 
-    // Ensure tool_tx inside `services` is dropped and all queued UI updates flush.
+    // Drop `updates_tx` inside `services` then drain tool card forwarder with bounded wait.
     drop(services);
-    let _ = forwarder.await;
-
-    match outcome {
-        Ok(res) => {
-            let _ = args
-                .repo
-                .update_message_completion(
-                    args.message_id,
-                    args.conversation_id,
-                    &res.final_text,
-                    None,
-                    MessageStatus::Completed,
-                    None,
-                )
-                .await;
-            let _ = args
-                .event_tx
-                .send(UiEvent::StreamContentDelta {
-                    conversation_id: args.conversation_id,
-                    message_id: args.message_id,
-                    turn_id: args.turn_id,
-                    delta: res.final_text.clone(),
-                })
-                .await;
-            let _ = args
-                .event_tx
-                .send(UiEvent::StreamFinished {
-                    conversation_id: args.conversation_id,
-                    message_id: args.message_id,
-                    turn_id: args.turn_id,
-                    final_content: res.final_text.clone(),
-                    final_reasoning: None,
-                    token_count: None,
-                })
-                .await;
-
-            if !res.tool_executions.is_empty() {
-                emit_calendar_state(&args.calendar, &args.event_tx).await;
-                emit_library_files(&args.library, &args.event_tx).await;
-                let toast = res.toast_beacons.into_iter().next();
-                emit_beacons_for_persona(&args.beacons, args.persona_id, &args.event_tx, toast)
-                    .await;
-                if let Ok(facts) = args.memory.list_persona_facts(args.persona_id).await {
-                    let _ = args
-                        .event_tx
-                        .send(UiEvent::MemoryFactsUpdated {
-                            persona_id: args.persona_id,
-                            fact_count: facts.len(),
-                        })
-                        .await;
-                }
+    let mut saw_completed_tool =
+        match tokio::time::timeout(Duration::from_secs(1), &mut forwarder).await {
+            Ok(Ok(flag)) => flag,
+            Ok(Err(_)) => false,
+            Err(_) => {
+                forwarder.abort();
+                false
             }
+        };
 
-            spawn_post_turn_pipeline(
-                args.memory,
-                args.client,
-                args.persona_mgr,
-                args.event_tx,
-                args.persona_id,
-                args.user_text,
-                res.final_text,
-                args.model_pref,
-                args.initial_class,
-                args.bg_cancel,
-            );
-        }
-        Err(AgentError::Cancelled) => {
-            let _ = args
-                .repo
-                .update_message_completion(
-                    args.message_id,
-                    args.conversation_id,
-                    "",
-                    None,
-                    MessageStatus::Cancelled,
-                    None,
+    let (turn_outcome, toast_beacons) = match outcome {
+        Ok(res) => {
+            if !res.tool_executions.is_empty() {
+                saw_completed_tool = true;
+            }
+            if cancel.is_cancelled() || shutdown.is_cancelled() {
+                (
+                    TurnOutcome {
+                        content: res.final_text,
+                        reasoning: None,
+                        token_count: None,
+                        status: TurnTerminalStatus::Cancelled,
+                    },
+                    Vec::new(),
                 )
-                .await;
-            let _ = args
-                .event_tx
-                .send(UiEvent::StreamCancelled {
-                    conversation_id: args.conversation_id,
-                    message_id: args.message_id,
-                    turn_id: args.turn_id,
-                    final_content: String::new(),
-                    final_reasoning: None,
-                })
-                .await;
+            } else {
+                let _ = args
+                    .finalizer
+                    .emit_content_delta(res.final_text.clone())
+                    .await;
+                (
+                    TurnOutcome {
+                        content: res.final_text,
+                        reasoning: None,
+                        token_count: None,
+                        status: TurnTerminalStatus::Completed,
+                    },
+                    res.toast_beacons,
+                )
+            }
         }
+        Err(AgentError::Cancelled) => (
+            TurnOutcome {
+                content: String::new(),
+                reasoning: None,
+                token_count: None,
+                status: TurnTerminalStatus::Cancelled,
+            },
+            Vec::new(),
+        ),
         Err(err) => {
-            let err_str = err.to_string();
-            let _ = args
-                .repo
-                .update_message_completion(
-                    args.message_id,
-                    args.conversation_id,
-                    &err_str,
-                    None,
-                    MessageStatus::Error,
-                    None,
-                )
-                .await;
-            let _ = args
-                .event_tx
-                .send(UiEvent::StreamError {
-                    conversation_id: Some(args.conversation_id),
-                    message_id: Some(args.message_id),
-                    turn_id: Some(args.turn_id),
-                    final_content: Some(err_str.clone()),
-                    final_reasoning: None,
-                    error: err_str,
+            let status = if cancel.is_cancelled() || shutdown.is_cancelled() {
+                TurnTerminalStatus::Cancelled
+            } else {
+                TurnTerminalStatus::Failed(err.to_string())
+            };
+            (
+                TurnOutcome {
+                    content: String::new(),
+                    reasoning: None,
+                    token_count: None,
+                    status,
+                },
+                Vec::new(),
+            )
+        }
+    };
+
+    if saw_completed_tool
+        && !shutdown.is_cancelled()
+        && args.persona_mgr.active_snapshot().persona.id == persona_id
+    {
+        emit_calendar_state(&args.calendar, &event_tx).await;
+        emit_library_files(&args.library, &event_tx).await;
+        let toast = toast_beacons.into_iter().next();
+        emit_beacons_for_persona(&args.beacons, persona_id, &event_tx, toast).await;
+        if let Ok(facts) = args.memory.list_persona_facts(persona_id).await {
+            let _ = event_tx
+                .send(UiEvent::MemoryFactsUpdated {
+                    persona_id,
+                    fact_count: facts.len(),
                 })
                 .await;
         }
     }
 
-    cleanup_stream(&args.active_streams, args.conversation_id, args.message_id);
+    args.finalizer.finalize(turn_outcome).await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -227,12 +207,13 @@ pub(crate) fn spawn_post_turn_pipeline(
     persona_mgr: Arc<PersonaManager>,
     tx: mpsc::Sender<UiEvent>,
     pid: PersonaId,
+    affect_epoch: u64,
     u_txt: String,
     a_txt: String,
     m_id: Option<String>,
     initial: ClassificationDecision,
     bg_cancel: CancellationToken,
-) {
+) -> JoinHandle<()> {
     tokio::spawn(async move {
         let pipe = current_tuning().pipeline.clone();
         if bg_cancel.is_cancelled() {
@@ -242,7 +223,7 @@ pub(crate) fn spawn_post_turn_pipeline(
             tokio::select! {
                 biased;
                 _ = bg_cancel.cancelled() => return,
-                _ = tokio::time::sleep(std::time::Duration::from_millis(pipe.post_turn_settle_ms)) => {}
+                _ = tokio::time::sleep(Duration::from_millis(pipe.post_turn_settle_ms)) => {}
             }
         }
         let final_class = if !pipe.post_turn_classify_enabled {
@@ -267,6 +248,8 @@ pub(crate) fn spawn_post_turn_pipeline(
             cli.clone(),
             m_id.clone(),
             persona_mgr,
+            pid,
+            affect_epoch,
             tx.clone(),
             u_txt.clone(),
             a_txt.clone(),
@@ -305,5 +288,5 @@ pub(crate) fn spawn_post_turn_pipeline(
                 "Skipping Engram extraction for non-persistent category"
             );
         }
-    });
+    })
 }

@@ -82,7 +82,7 @@ impl VerificationPipeline {
         cancel: CancellationToken,
     ) -> Result<VerificationOutcome, VerifyError> {
         check_cancel(&cancel)?;
-        emit_stage(&stage_tx, VerifyStage::Drafting).await;
+        emit_stage(&stage_tx, VerifyStage::Drafting, &cancel).await;
         let draft = self
             .complete_step(
                 "step1_draft",
@@ -123,7 +123,7 @@ impl VerificationPipeline {
     ) -> Result<VerificationOutcome, VerifyError> {
         // Step 2: Verification question planning.
         check_cancel(&cancel)?;
-        emit_stage(&stage_tx, VerifyStage::PlanningQuestions).await;
+        emit_stage(&stage_tx, VerifyStage::PlanningQuestions, &cancel).await;
         let questions = self
             .plan_questions(req.model_id.clone(), &draft, &cancel)
             .await?;
@@ -139,6 +139,7 @@ impl VerificationPipeline {
                     question_idx: idx + 1,
                     total,
                 },
+                &cancel,
             )
             .await;
             let qa = self.answer_question_blindly(&req, &q, &cancel).await?;
@@ -147,7 +148,7 @@ impl VerificationPipeline {
 
         // Steps 4 & 5: Cross-check draft claims against independent answers and flag discrepancies.
         check_cancel(&cancel)?;
-        emit_stage(&stage_tx, VerifyStage::CrossChecking).await;
+        emit_stage(&stage_tx, VerifyStage::CrossChecking, &cancel).await;
         let discrepancies = if qa_items.is_empty() {
             Vec::new()
         } else {
@@ -160,7 +161,7 @@ impl VerificationPipeline {
         let (final_content, was_revised) = if discrepancies.is_empty() {
             (draft, false)
         } else {
-            emit_stage(&stage_tx, VerifyStage::Revising).await;
+            emit_stage(&stage_tx, VerifyStage::Revising, &cancel).await;
             let revised = self
                 .revise_draft(
                     req.model_id.clone(),
@@ -175,7 +176,8 @@ impl VerificationPipeline {
         };
 
         // Step 7: Package provenance report and emit completion event.
-        emit_stage(&stage_tx, VerifyStage::Completed).await;
+        check_cancel(&cancel)?;
+        emit_stage(&stage_tx, VerifyStage::Completed, &cancel).await;
         let discrepancy_count = discrepancies.len();
         companion_core::tuning::global_telemetry().record_verify(discrepancy_count);
         let report = VerificationReport {
@@ -231,10 +233,11 @@ impl VerificationPipeline {
         cancel: &CancellationToken,
     ) -> Result<VerificationQa, VerifyError> {
         let cap = self.config.max_evidence_per_question.clamp(1, 10);
-        let facts = self
-            .memory
-            .recall_for_turn(req.persona_id, question, cap)
-            .await?;
+        let facts = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(VerifyError::Cancelled),
+            res = self.memory.recall_for_turn(req.persona_id, question, cap) => res?,
+        };
 
         let fact_pairs: Vec<(String, Option<String>)> =
             facts.into_iter().map(|f| (f.text, f.source)).collect();
@@ -398,8 +401,16 @@ fn check_cancel(cancel: &CancellationToken) -> Result<(), VerifyError> {
     }
 }
 
-async fn emit_stage(tx: &Option<mpsc::Sender<VerifyStage>>, stage: VerifyStage) {
+async fn emit_stage(
+    tx: &Option<mpsc::Sender<VerifyStage>>,
+    stage: VerifyStage,
+    cancel: &CancellationToken,
+) {
     if let Some(sender) = tx {
-        let _ = sender.send(stage).await;
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => {}
+            _ = sender.send(stage) => {}
+        }
     }
 }
