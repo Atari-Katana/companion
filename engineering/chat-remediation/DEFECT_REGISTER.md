@@ -8,7 +8,7 @@
 | C-01 | CRIT | Turn Concurrency | `crates/app/src/{turn_runner,commands,runtime}.rs` | CONFIRMED |
 | C-02 | HIGH | History Sanitization | `crates/context/src/{assembler,history}.rs`, `crates/agents/src/runner.rs` | IN PROGRESS (context/agents done; turn_runner wiring in Step 6) |
 | C-03 | CRIT | Turn Finalization | `crates/app/src/{turn_runner,agent_runner,verify_runner}.rs`, `crates/verify/src/pipeline.rs` | CONFIRMED |
-| C-04 | HIGH | Post-Turn & Persona Epoch | `crates/app/src/{turn_runner,agent_runner,emotion_appraisal}.rs`, `crates/persona/src/manager.rs` | CONFIRMED |
+| C-04 | HIGH | Post-Turn & Persona Epoch | `crates/app/src/{turn_runner,agent_runner,emotion_appraisal}.rs`, `crates/persona/src/manager_emotion.rs` | IN PROGRESS (persona affect_epoch verified; per-conv bg coordinator in Step 6) |
 | C-05 | CRIT | UI Event Ownership | `crates/ui/src/bridge.rs`, `crates/ui/src/chat/{state,view}.rs` | CONFIRMED |
 | C-06 | MED | Inference Request Params | `crates/engine/src/client.rs`, `crates/app/src/emotion_appraisal.rs` | IN PROGRESS (engine transport verified; E2E in Step 7) |
 | C-07..C-10 | HIGH | Regression Coverage | `crates/app/tests/*`, `crates/ui/tests/*` | CONFIRMED |

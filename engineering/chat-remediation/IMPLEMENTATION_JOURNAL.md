@@ -31,3 +31,10 @@
 - **Implemented (`crates/engine/src/sse.rs`):**
   - Added `send_cancellable`, cancellation-aware `process_sse_line` / `handle_sse_json` / `flush_parser` / `emit_segment`, loop-level `cancel.is_cancelled()` check, reliable bounded `StreamEvent::Cancelled` delivery, and a 4 MiB maximum SSE line cap.
 - **Verified:** `companion-engine` (17/17 tests across lib, `chat_transport_tests`, `contract_server`, `repro_wave2_engine`), clippy, and `cargo doc` passed with `-D warnings`.
+
+## Entry 004 — Step 4: Persona Affect Epoch & Scoped Appraisals (`C-04`)
+- **Implemented:**
+  - Extracted emotion methods from `crates/persona/src/manager.rs` (now 372 lines) into `crates/persona/src/manager_emotion.rs` (165 lines).
+  - Added monotonic `affect_epoch: u64` on `ActiveSession`, incrementing strictly on persona transitions and conversational affect updates (NEVER on 1Hz `tick_active_emotion`).
+  - Added `active_affect_epoch`, `apply_user_affect_for_persona`, and `apply_external_appraisal_for_persona` while preserving delegating compatibility wrappers.
+- **Verified (`crates/persona/tests/emotion_epoch_tests.rs`):** All 8 `companion-persona` tests (7 `atomic_switch_tests` + `c04_epoch_rejects_stale_appraisal_after_switch_or_newer_turn_but_allows_ticks`), clippy, and `cargo doc` passed with `-D warnings`.

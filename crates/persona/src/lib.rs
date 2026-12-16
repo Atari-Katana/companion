@@ -11,6 +11,7 @@
 pub mod error;
 pub mod manager;
 mod manager_conv;
+mod manager_emotion;
 
 pub use error::PersonaError;
 pub use manager::{ActivePersonaSnapshot, PersonaCreateParams, PersonaManager};

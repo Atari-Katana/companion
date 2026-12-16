@@ -13,10 +13,7 @@ use companion_core::{
     ConversationId, ConversationRecord, DomainEvent, EventBus, MessageRecord, PersonaId,
     PersonaRecord, VoiceMetadata,
 };
-use companion_emotion::{
-    EmotionDeltaReport, EmotionDirection, EmotionInspectorState, EmotionState,
-    PersonaEmotionSession,
-};
+use companion_emotion::{EmotionInspectorState, PersonaEmotionSession};
 use companion_memory::EngramMemoryService;
 use companion_storage::{ChatRepository, Database, PersonaRepository};
 use tokio::sync::Mutex;
@@ -59,7 +56,8 @@ pub struct ActivePersonaSnapshot {
 
 pub(crate) struct ActiveSession {
     pub(crate) persona: PersonaRecord,
-    emotion: PersonaEmotionSession,
+    pub(crate) emotion: PersonaEmotionSession,
+    pub(crate) affect_epoch: u64,
     pub(crate) active_conversation: ConversationId,
     pub(crate) conversations: Vec<ConversationRecord>,
     pub(crate) messages: Vec<MessageRecord>,
@@ -68,10 +66,10 @@ pub(crate) struct ActiveSession {
 /// Thread-safe manager owning persona CRUD and atomic switching.
 #[derive(Clone)]
 pub struct PersonaManager {
-    persona_repo: PersonaRepository,
+    pub(crate) persona_repo: PersonaRepository,
     pub(crate) chat_repo: ChatRepository,
     memory: EngramMemoryService,
-    event_bus: EventBus,
+    pub(crate) event_bus: EventBus,
     pub(crate) switch_lock: Arc<Mutex<()>>,
     pub(crate) active: Arc<RwLock<ActiveSession>>,
 }
@@ -210,7 +208,9 @@ impl PersonaManager {
 
         let snap = {
             let mut act = self.active.write().expect("active persona lock");
+            let next_epoch = act.affect_epoch.wrapping_add(1);
             *act = new_session;
+            act.affect_epoch = next_epoch;
             snapshot_from_session(&act)
         };
 
@@ -304,84 +304,6 @@ impl PersonaManager {
         act.messages = msgs;
         Ok(snapshot_from_session(&act))
     }
-
-    /// Applies deterministic affect from a user message to the active persona's emotion engine.
-    #[must_use]
-    pub fn apply_user_affect(&self, text: &str) -> (EmotionDeltaReport, EmotionInspectorState) {
-        let (pid, report, view) = {
-            let mut act = self.active.write().expect("active persona lock");
-            let report = act.emotion.apply_user_message(text);
-            let view = act.emotion.inspector_view();
-            (act.persona.id, report, view)
-        };
-        if report.delta_magnitude >= 0.05 {
-            self.event_bus.publish(DomainEvent::EmotionUpdated {
-                persona_id: pid,
-                dominant_emotion: report.dominant_emotion.clone(),
-                delta_magnitude: report.delta_magnitude,
-            });
-        }
-        (report, view)
-    }
-
-    /// Applies an external LLM-appraised affect delta to the active persona's emotion engine.
-    #[must_use]
-    pub fn apply_external_appraisal(
-        &self,
-        delta: EmotionState,
-        direction: EmotionDirection,
-        has_memory_cue: bool,
-    ) -> (EmotionDeltaReport, EmotionInspectorState) {
-        let (pid, report, view) = {
-            let mut act = self.active.write().expect("active persona lock");
-            let report = act
-                .emotion
-                .apply_external_appraisal(delta, direction, has_memory_cue);
-            let view = act.emotion.inspector_view();
-            (act.persona.id, report, view)
-        };
-        if report.delta_magnitude >= 0.05 {
-            self.event_bus.publish(DomainEvent::EmotionUpdated {
-                persona_id: pid,
-                dominant_emotion: report.dominant_emotion.clone(),
-                delta_magnitude: report.delta_magnitude,
-            });
-        }
-        (report, view)
-    }
-
-    /// Advances the active persona's emotion engine by one heartbeat tick.
-    #[must_use]
-    pub fn tick_active_emotion(&self) -> EmotionInspectorState {
-        let mut act = self.active.write().expect("active persona lock");
-        act.emotion.tick()
-    }
-
-    /// Flushes active persona's emotion snapshot to SQLite only if dirty.
-    pub async fn flush_active_emotion_if_dirty(&self) -> Result<bool, PersonaError> {
-        let _guard = self.switch_lock.lock().await;
-        let maybe_snap = {
-            let act = self.active.read().expect("active persona lock");
-            if !act.emotion.is_dirty() {
-                None
-            } else {
-                Some((
-                    act.persona.id,
-                    act.emotion.snapshot_json()?,
-                    act.emotion.dirty_seq(),
-                ))
-            }
-        };
-        let Some((pid, json, seq)) = maybe_snap else {
-            return Ok(false);
-        };
-        let wrote = self.persona_repo.save_emotion_snapshot(pid, &json).await?;
-        let mut act = self.active.write().expect("active persona lock");
-        if act.persona.id == pid {
-            act.emotion.mark_clean_if_seq(seq);
-        }
-        Ok(wrote)
-    }
 }
 
 pub(crate) fn snapshot_from_session(session: &ActiveSession) -> ActivePersonaSnapshot {
@@ -442,6 +364,7 @@ async fn load_session(
     Ok(ActiveSession {
         persona,
         emotion,
+        affect_epoch: 0,
         active_conversation,
         conversations,
         messages,
