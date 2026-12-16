@@ -125,7 +125,7 @@ impl Default for StorageTuning {
     }
 }
 
-/// Library, calendar, beacons, TTS, and progress parameters (10 points).
+/// Library, calendar, signals, TTS, and progress parameters (10 points).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OperationsTuning {
@@ -139,12 +139,15 @@ pub struct OperationsTuning {
     pub library_max_file_mb: u64,
     /// Calendar lookahead window injected into operational prompt block.
     pub calendar_lookahead_hours: u64,
-    /// Max tokens allocated to active Attention Beacons in context.
-    pub beacons_context_token_budget: u64,
-    /// Weight applied to historical beacon dismiss ratio during salience scoring.
-    pub beacons_dismiss_penalty_weight: f64,
-    /// Scale of persona PAD mood modulation on non-urgent beacon salience.
-    pub beacons_mood_influence_scale: f64,
+    /// Max tokens allocated to active Signals in context.
+    #[serde(alias = "beacons_context_token_budget")]
+    pub signals_context_token_budget: u64,
+    /// Weight applied to historical signal dismiss ratio during salience scoring.
+    #[serde(alias = "beacons_dismiss_penalty_weight")]
+    pub signals_dismiss_penalty_weight: f64,
+    /// Scale of persona PAD mood modulation on non-urgent signal salience.
+    #[serde(alias = "beacons_mood_influence_scale")]
+    pub signals_mood_influence_scale: f64,
     /// Default TTS speaking rate multiplier.
     pub tts_default_rate: f64,
     /// Delay before background progress toast/window becomes visible.
@@ -159,9 +162,9 @@ impl Default for OperationsTuning {
             library_scan_cadence_secs: 10,
             library_max_file_mb: 64,
             calendar_lookahead_hours: 24,
-            beacons_context_token_budget: 400,
-            beacons_dismiss_penalty_weight: 0.25,
-            beacons_mood_influence_scale: 0.05,
+            signals_context_token_budget: 400,
+            signals_dismiss_penalty_weight: 0.25,
+            signals_mood_influence_scale: 0.05,
             tts_default_rate: 1.0,
             progress_visibility_threshold_ms: 300,
         }

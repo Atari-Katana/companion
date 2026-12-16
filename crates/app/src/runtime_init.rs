@@ -3,14 +3,13 @@
 //! 1. Responsibility: Wires `HeartbeatService` subscribers and emits initial state/probes cleanly.
 //! 2. Why it exists: Keeps `runtime.rs` concise and well under the 500-line ceiling.
 //! 3. Architectural boundaries: Application startup wiring helper.
-//! 4. Dependencies: `tokio`, `companion-{autotune,beacons,calendar,core,engine,heartbeat,library,memory,persona,progress,storage,ui}`.
+//! 4. Dependencies: `tokio`, `companion-{autotune,signals,calendar,core,engine,heartbeat,library,memory,persona,progress,storage,ui}`.
 //! 5. Relationships: Called once from `AppRuntime::start_with_config_path`.
 
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 
 use companion_autotune::{AutotuneHeartbeatSubscriber, CompanionAutotuner, PersistProfileCallback};
-use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
 use companion_core::{AppConfig, ConversationId, EngineHealthState, EventBus};
 use companion_engine::DreadnoughtClient;
@@ -19,6 +18,7 @@ use companion_library::LibraryService;
 use companion_memory::EngramMemoryService;
 use companion_persona::PersonaManager;
 use companion_progress::ProgressService;
+use companion_signals::SignalService;
 use companion_storage::{ChatRepository, ToolRepository, VerifyRepository};
 use companion_ui::UiEvent;
 use tokio::runtime::Runtime;
@@ -27,12 +27,12 @@ use tokio::sync::mpsc;
 use crate::commands::{
     emit_conversation_reports, emit_conversation_tools, emit_library_files, emit_persona_state,
 };
-use crate::commands_beacons::emit_beacons_state;
 use crate::commands_calendar::emit_calendar_state;
+use crate::commands_signals::emit_signals_state;
 use crate::settings_store::persist_autotune_profile;
 use crate::subscribers::{
-    BeaconEvaluatorSubscriber, CalendarProcessorSubscriber, EmotionTickSubscriber,
-    EngineHealthProbeSubscriber, LibraryScanSubscriber, MemoryConsolidationSubscriber,
+    CalendarProcessorSubscriber, EmotionTickSubscriber, EngineHealthProbeSubscriber,
+    LibraryScanSubscriber, MemoryConsolidationSubscriber, SignalEvaluatorSubscriber,
     StateFlushSubscriber,
 };
 use crate::turn_probe::probe_and_emit;
@@ -52,7 +52,7 @@ pub(crate) fn register_heartbeat_subscribers(
     memory: &EngramMemoryService,
     library: &LibraryService,
     calendar: &CalendarService,
-    beacons: &BeaconService,
+    signals: &SignalService,
 ) {
     let persist_repo = repo.clone();
     let persist_cb: PersistProfileCallback = Arc::new(move |json: String| {
@@ -97,8 +97,8 @@ pub(crate) fn register_heartbeat_subscribers(
         calendar: calendar.clone(),
         event_tx: event_tx.clone(),
     }));
-    heartbeat.register(Arc::new(BeaconEvaluatorSubscriber {
-        beacons: beacons.clone(),
+    heartbeat.register(Arc::new(SignalEvaluatorSubscriber {
+        signals: signals.clone(),
         persona_mgr: Arc::clone(persona_mgr),
         event_tx: event_tx.clone(),
     }));
@@ -111,7 +111,7 @@ pub(crate) fn spawn_startup_hydrations_and_probe(
     memory: &EngramMemoryService,
     library: &LibraryService,
     calendar: &CalendarService,
-    beacons: &BeaconService,
+    signals: &SignalService,
     verify_repo: &VerifyRepository,
     tool_repo: &ToolRepository,
     client: &DreadnoughtClient,
@@ -126,7 +126,7 @@ pub(crate) fn spawn_startup_hydrations_and_probe(
     let mem = memory.clone();
     let lib = library.clone();
     let cal = calendar.clone();
-    let bcn = beacons.clone();
+    let bcn = signals.clone();
     let vrepo = verify_repo.clone();
     let trepo = tool_repo.clone();
     let tx = event_tx.clone();
@@ -134,7 +134,7 @@ pub(crate) fn spawn_startup_hydrations_and_probe(
         emit_persona_state(&pm, &mem, &tx).await;
         emit_library_files(&lib, &tx).await;
         emit_calendar_state(&cal, &tx).await;
-        emit_beacons_state(&bcn, &pm, &tx, None).await;
+        emit_signals_state(&bcn, &pm, &tx, None).await;
         emit_conversation_reports(&vrepo, init_cid, &tx).await;
         emit_conversation_tools(&trepo, init_cid, &tx).await;
     });

@@ -12,7 +12,6 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::Utc;
-use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
 use companion_core::{DomainEvent, EngineHealthState, EventBus};
 use companion_engine::{DreadnoughtClient, ModelInfo};
@@ -20,6 +19,7 @@ use companion_heartbeat::{HeartbeatContext, HeartbeatSubscriber, SubscriberError
 use companion_library::LibraryService;
 use companion_memory::{DreadnoughtLlmAdapter, EngramMemoryService};
 use companion_persona::PersonaManager;
+use companion_signals::SignalService;
 use companion_ui::UiEvent;
 use engram::LlmClient;
 use tokio::sync::mpsc;
@@ -319,17 +319,17 @@ impl HeartbeatSubscriber for CalendarProcessorSubscriber {
     }
 }
 
-/// 5-second Attention Beacons evaluator checking calendar escalations, overdue tasks, snoozes, and TTL expiry.
-pub(crate) struct BeaconEvaluatorSubscriber {
-    pub beacons: BeaconService,
+/// 5-second Signals evaluator checking calendar escalations, overdue tasks, snoozes, and TTL expiry.
+pub(crate) struct SignalEvaluatorSubscriber {
+    pub signals: SignalService,
     pub persona_mgr: Arc<PersonaManager>,
     pub event_tx: mpsc::Sender<UiEvent>,
 }
 
 #[async_trait]
-impl HeartbeatSubscriber for BeaconEvaluatorSubscriber {
+impl HeartbeatSubscriber for SignalEvaluatorSubscriber {
     fn id(&self) -> &'static str {
-        "beacon_evaluator"
+        "signal_evaluator"
     }
 
     fn cadence(&self) -> Duration {
@@ -348,7 +348,7 @@ impl HeartbeatSubscriber for BeaconEvaluatorSubscriber {
             snap.emotion_inspector.pad[0],
         ));
         let summary = self
-            .beacons
+            .signals
             .evaluate_tick(Utc::now(), active_pad)
             .await
             .map_err(|e| SubscriberError::Failed(e.to_string()))?;
@@ -356,22 +356,22 @@ impl HeartbeatSubscriber for BeaconEvaluatorSubscriber {
         if summary.changed_count > 0 || !summary.toast_candidates.is_empty() {
             let pid = snap.persona.id;
             let items = self
-                .beacons
+                .signals
                 .list_for_persona(pid, true)
                 .await
                 .unwrap_or_default();
             let rules = self
-                .beacons
+                .signals
                 .list_rules_with_defaults()
                 .await
                 .unwrap_or_default();
-            let quiet_config = self.beacons.quiet_config();
-            let toast_beacon = summary.toast_candidates.into_iter().next().map(Box::new);
-            let _ = self.event_tx.try_send(UiEvent::BeaconsUpdated {
-                beacons: items,
+            let quiet_config = self.signals.quiet_config();
+            let toast_signal = summary.toast_candidates.into_iter().next().map(Box::new);
+            let _ = self.event_tx.try_send(UiEvent::SignalsUpdated {
+                signals: items,
                 rules,
                 quiet_config,
-                toast_beacon,
+                toast_signal,
             });
         }
         Ok(())

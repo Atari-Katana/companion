@@ -2,22 +2,22 @@
 
 use chrono::Utc;
 use companion_core::{
-    Beacon, BeaconId, BeaconKind, BeaconScope, BeaconSeverity, BeaconState, PersonaId,
-    SalienceScore, SourceRef,
+    PersonaId, SalienceScore, Signal, SignalId, SignalKind, SignalScope, SignalSeverity,
+    SignalState, SourceRef,
 };
-use companion_storage::{BeaconRepository, Database, StorageError};
+use companion_storage::{Database, SignalRepository, StorageError};
 use sqlx::Row;
 use sqlx::sqlite::SqliteConnectOptions;
 
 #[tokio::test]
 async fn accept_malformed_scope_key_returns_corrupt_data() {
     let db = Database::open_in_memory().await.expect("db");
-    let repo = BeaconRepository::new(db.clone());
+    let repo = SignalRepository::new(db.clone());
     let bad_id = uuid::Uuid::now_v7().to_string();
     let now_str = Utc::now().to_rfc3339();
 
     sqlx::query(
-        "INSERT INTO attention_beacons (
+        "INSERT INTO signals (
             id, scope_key, kind_key, kind_json, severity, state_kind, state_json, salience,
             dedup_key, title, summary, source_ref_json, created_at, updated_at, expires_at,
             escalation_count, inject_into_context
@@ -40,11 +40,11 @@ async fn accept_malformed_scope_key_returns_corrupt_data() {
         matches!(
             err,
             StorageError::CorruptData {
-                field: "attention_beacons.scope_key",
+                field: "signals.scope_key",
                 ..
             }
         ),
-        "expected CorruptData for attention_beacons.scope_key, got: {err:?}"
+        "expected CorruptData for signals.scope_key, got: {err:?}"
     );
 }
 
@@ -124,26 +124,26 @@ async fn accept_migration_005_to_006_upgrade_partitions_open_dedup_by_scope() {
         .unwrap()
         .try_get("v")
         .unwrap();
-    assert_eq!(max_ver, 6, "migration 006 must be applied on upgrade");
+    assert_eq!(max_ver, 7, "migrations 006..007 must be applied on upgrade");
 
-    // Step 3: Insert open beacons with identical dedup_key under Persona A and Persona B.
-    let repo = BeaconRepository::new(db.clone());
+    // Step 3: Insert open signals with identical dedup_key under Persona A and Persona B.
+    let repo = SignalRepository::new(db.clone());
     let now = Utc::now();
     let pa = PersonaId::new();
     let pb = PersonaId::new();
     for (scope, title) in [
-        (BeaconScope::Persona(pa), "A"),
-        (BeaconScope::Persona(pb), "B"),
+        (SignalScope::Persona(pa), "A"),
+        (SignalScope::Persona(pb), "B"),
     ] {
-        let b = Beacon {
-            id: BeaconId::new(),
+        let b = Signal {
+            id: SignalId::new(),
             scope,
-            kind: BeaconKind::Custom {
+            kind: SignalKind::Custom {
                 category: "upgrade".to_owned(),
                 metadata_json: serde_json::json!({}),
             },
-            severity: BeaconSeverity::Advisory,
-            state: BeaconState::Active,
+            severity: SignalSeverity::Advisory,
+            state: SignalState::Active,
             salience: SalienceScore::new(0.4),
             dedup_key: "shared:upgrade:key".to_owned(),
             title: title.to_owned(),
@@ -155,17 +155,17 @@ async fn accept_migration_005_to_006_upgrade_partitions_open_dedup_by_scope() {
             escalation_count: 0,
             inject_into_context: true,
         };
-        repo.insert_beacon_tx(&b, "test", "seed").await.unwrap();
+        repo.insert_signal_tx(&b, "test", "seed").await.unwrap();
     }
 
     assert!(
-        repo.find_open_by_scope_and_dedup_key(BeaconScope::Persona(pa), "shared:upgrade:key")
+        repo.find_open_by_scope_and_dedup_key(SignalScope::Persona(pa), "shared:upgrade:key")
             .await
             .unwrap()
             .is_some()
     );
     assert!(
-        repo.find_open_by_scope_and_dedup_key(BeaconScope::Persona(pb), "shared:upgrade:key")
+        repo.find_open_by_scope_and_dedup_key(SignalScope::Persona(pb), "shared:upgrade:key")
             .await
             .unwrap()
             .is_some()

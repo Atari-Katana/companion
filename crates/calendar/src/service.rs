@@ -1,10 +1,10 @@
 //! High-level Calendar, Task, Routine, Reminder, Catch-up, and Context Formatting service.
 //!
 //! 1. Responsibility: Manages scheduling CRUD, DAG validation, catch-up materialization, sync, and context formatting.
-//! 2. Why it exists: Centralizes schedule invariants and bridges storage to heartbeat, context, agents, and beacons.
+//! 2. Why it exists: Centralizes schedule invariants and bridges storage to heartbeat, context, agents, and signals.
 //! 3. Architectural boundaries: Service layer over `CalendarRepository`, `ChatRepository`, and `EventBus`.
 //! 4. Dependencies: `chrono`, `companion-{core,storage}`, `uuid`.
-//! 5. Relationships: Owned by `AppRuntime` and queried by `crates/{context,agents,beacons,ui}`.
+//! 5. Relationships: Owned by `AppRuntime` and queried by `crates/{context,agents,signals,ui}`.
 
 use std::collections::{HashSet, VecDeque};
 

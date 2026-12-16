@@ -12,7 +12,6 @@ use std::time::Duration;
 use companion_agents::{
     AgentDefinition, AgentError, AgentExecutionService, AgentServices, to_rig_history_from_prompt,
 };
-use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
 use companion_context::{
     ClassificationDecision, classify_with_dreadnought_async, disambiguate_with_dreadnought,
@@ -23,6 +22,7 @@ use companion_engine::{ChatPromptMessage, DreadnoughtClient};
 use companion_library::LibraryService;
 use companion_memory::EngramMemoryService;
 use companion_persona::PersonaManager;
+use companion_signals::SignalService;
 use companion_storage::ToolRepository;
 use companion_ui::UiEvent;
 use tokio::sync::mpsc;
@@ -30,8 +30,8 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::commands::emit_library_files;
-use crate::commands_beacons::emit_beacons_for_persona;
 use crate::commands_calendar::emit_calendar_state;
+use crate::commands_signals::emit_signals_for_persona;
 use crate::emotion_appraisal::run_llm_emotion_appraisal;
 use crate::turn_lifecycle::{
     PostTurnRequest, TurnFinalizer, TurnOutcome, TurnTerminalStatus, send_cancellable_ui,
@@ -44,7 +44,7 @@ pub(crate) struct AgentTurnArgs {
     pub memory: EngramMemoryService,
     pub library: LibraryService,
     pub calendar: CalendarService,
-    pub beacons: BeaconService,
+    pub signals: SignalService,
     pub persona_mgr: Arc<PersonaManager>,
     pub system_preamble: String,
     pub prior_history: Vec<ChatPromptMessage>,
@@ -92,7 +92,7 @@ pub(crate) async fn run_agent_turn(mut args: AgentTurnArgs) -> Option<PostTurnRe
         memory: args.memory.clone(),
         library: args.library.clone(),
         calendar: args.calendar.clone(),
-        beacons: args.beacons.clone(),
+        signals: args.signals.clone(),
         tool_repo: args.tool_repo.clone(),
         updates_tx: Some(tool_tx),
     };
@@ -121,7 +121,7 @@ pub(crate) async fn run_agent_turn(mut args: AgentTurnArgs) -> Option<PostTurnRe
             }
         };
 
-    let (turn_outcome, toast_beacons) = match outcome {
+    let (turn_outcome, toast_signals) = match outcome {
         Ok(res) => {
             if !res.tool_executions.is_empty() {
                 saw_completed_tool = true;
@@ -148,7 +148,7 @@ pub(crate) async fn run_agent_turn(mut args: AgentTurnArgs) -> Option<PostTurnRe
                         token_count: None,
                         status: TurnTerminalStatus::Completed,
                     },
-                    res.toast_beacons,
+                    res.toast_signals,
                 )
             }
         }
@@ -185,8 +185,8 @@ pub(crate) async fn run_agent_turn(mut args: AgentTurnArgs) -> Option<PostTurnRe
     {
         emit_calendar_state(&args.calendar, &event_tx).await;
         emit_library_files(&args.library, &event_tx).await;
-        let toast = toast_beacons.into_iter().next();
-        emit_beacons_for_persona(&args.beacons, persona_id, &event_tx, toast).await;
+        let toast = toast_signals.into_iter().next();
+        emit_signals_for_persona(&args.signals, persona_id, &event_tx, toast).await;
         if let Ok(facts) = args.memory.list_persona_facts(persona_id).await {
             let _ = event_tx
                 .send(UiEvent::MemoryFactsUpdated {

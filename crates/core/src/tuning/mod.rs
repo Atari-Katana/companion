@@ -5,7 +5,7 @@
 //! 2. Why it exists: Enables closed-loop runtime adaptation every 5 heartbeats for throughput and accuracy without restarts.
 //! 3. Architectural boundaries: Pure domain core (`companion-core`); zero async runtime or SQLite dependencies.
 //! 4. Dependencies: `serde`, `serde_json`, `std::sync`.
-//! 5. Relationships: Consumed by `companion-autotune` and read across `engine`, `context`, `memory`, `emotion`, `verify`, `agents`, `beacons`, and `app`.
+//! 5. Relationships: Consumed by `companion-autotune` and read across `engine`, `context`, `memory`, `emotion`, `verify`, `agents`, `signals`, and `app`.
 
 mod access_a;
 mod access_b;
@@ -44,7 +44,7 @@ pub enum TuningDomain {
     Pipeline,
     /// SQLite pool, WAL parameters, and profile persistence toggles.
     Storage,
-    /// Library ingestion, calendar lookahead, beacons salience, TTS, and progress.
+    /// Library ingestion, calendar lookahead, signals salience, TTS, and progress.
     Operations,
     /// Autotuner meta-parameters (5-heartbeat cadence, objective weights, rollback).
     Autotune,

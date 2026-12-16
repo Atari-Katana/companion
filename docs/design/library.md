@@ -12,7 +12,7 @@
   - When a file is newly discovered or its `(size_bytes, mtime_ns)` changes, record `observed_at` in an in-memory stability map and mark `PendingStability`.
   - Only after `(size_bytes, mtime_ns)` remains unchanged across **two consecutive scan cycles** (>= 10s quiet window, preventing hashing half-written downloads/copies) does it compute `SHA-256` and compare against `library_files.content_hash`.
 - **State Machine per File:**
-  - `New` -> surfaced to GUI (`DomainEvent::LibraryFilesDetected`) + Attention Beacon (`LibraryNewFiles`).
+  - `New` -> surfaced to GUI (`DomainEvent::LibraryFilesDetected`) + Signal (`LibraryNewFiles`).
   - `Deferred { until }` -> hidden until deferred window elapses or manually ingested.
   - `Declined { declined_at }` -> **permanently persisted in SQLite (`library_files.declined_at`)**. Never re-prompted and never auto-ingested on future scans or restarts unless the user explicitly clicks "Ingest" in the Library UI or invokes a user-directed request.
   - `Ingested { content_hash, chunk_count, last_ingested_at }` -> skipped unless `content_hash` changes.
@@ -22,7 +22,7 @@
 For every `New` (or `Deferred`) file, the Library panel and notification action card present 3 explicit actions:
 1. **Ingest Now:** Runs the ingestion pipeline under `ProgressService` (shows GPUI Progress Window if > 500ms).
 2. **Defer:** Marks `Deferred` (snoozes prompt for configurable interval, e.g. 24h, while remaining available for manual/tool ingestion).
-3. **Decline:** Persists `status = 'declined'` + `declined_at` in SQLite; clears related `LibraryNewFiles` beacon.
+3. **Decline:** Persists `status = 'declined'` + `declined_at` in SQLite; clears related `LibraryNewFiles` signal.
 
 ## 4. Ingestion Pipeline (`ingest.rs`)
 

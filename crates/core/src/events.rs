@@ -1,7 +1,7 @@
 //! Typed in-process broadcast event bus for subsystem coordination.
 //!
 //! 1. Responsibility: Provides `EventBus` and `DomainEvent` for non-blocking cross-crate signaling.
-//! 2. Why it exists: Decouples producers (`engine`, `progress`, `storage`) from consumers (`ui`, `beacons`).
+//! 2. Why it exists: Decouples producers (`engine`, `progress`, `storage`) from consumers (`ui`, `signals`).
 //! 3. Architectural boundaries: Domain Core; uses `tokio::sync::broadcast` without owning tasks.
 //! 4. Dependencies: `tokio`, `chrono`, `serde`, `crate::chat`, `crate::ids`.
 //! 5. Relationships: Instantiated once in `crates/app` and passed to service layers.
@@ -12,7 +12,7 @@ use tokio::sync::broadcast;
 
 use crate::chat::EngineHealthState;
 use crate::ids::{
-    BeaconId, ConversationId, EventId, MessageId, OperationId, PersonaId, RoutineId, TaskId,
+    ConversationId, EventId, MessageId, OperationId, PersonaId, RoutineId, SignalId, TaskId,
 };
 
 /// Domain events broadcast across background services.
@@ -132,10 +132,10 @@ pub enum DomainEvent {
         reason: String,
     },
 
-    /// Emitted whenever an Attention Beacon is created, escalated, or transitioned.
-    BeaconUpdated {
-        /// Affected beacon ID.
-        beacon_id: BeaconId,
+    /// Emitted whenever an Signal is created, escalated, or transitioned.
+    SignalUpdated {
+        /// Affected signal ID.
+        signal_id: SignalId,
     },
 
     /// Emitted every 5 heartbeats when a closed-loop autotuner cycle finishes.

@@ -1,6 +1,6 @@
 //! UI command router for conversations, persona switching, library actions, verification toggle, and probes.
 //!
-//! 1. Responsibility: Dispatches `UiCommand`s onto `PersonaManager`, `LibraryService`, `ConversationCoordinator`, and calendar/beacons.
+//! 1. Responsibility: Dispatches `UiCommand`s onto `PersonaManager`, `LibraryService`, `ConversationCoordinator`, and calendar/signals.
 //! 2. Why it exists: Keeps `turn_runner.rs` and `runtime.rs` cleanly decomposed below 500 lines.
 //! 3. Architectural boundaries: Background Tokio worker logic; never touches GPUI threads.
 //! 4. Dependencies: `tokio`, `companion-{core,context,engine,library,memory,persona,progress,storage,ui,verify}`.
@@ -10,7 +10,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
 use companion_context::{CalibratedTokenCounter, PersistenceClassifier};
 use companion_core::{ConversationId, TypographyConfig, VoiceMetadata};
@@ -19,6 +18,7 @@ use companion_library::LibraryService;
 use companion_memory::EngramMemoryService;
 use companion_persona::{PersonaCreateParams, PersonaManager};
 use companion_progress::ProgressService;
+use companion_signals::SignalService;
 use companion_storage::{ChatRepository, ToolRepository, VerifyRepository};
 use companion_ui::{UiCommand, UiEvent};
 use companion_verify::VerificationPipeline;
@@ -49,7 +49,7 @@ pub(crate) struct CommandContext {
     pub memory: EngramMemoryService,
     pub library: LibraryService,
     pub calendar: CalendarService,
-    pub beacons: BeaconService,
+    pub signals: SignalService,
     pub classifier: PersistenceClassifier,
     pub verify_pipeline: VerificationPipeline,
     pub verify_enabled: Arc<AtomicBool>,

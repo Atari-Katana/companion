@@ -182,8 +182,8 @@
   {
     "timestamp": "2026-12-14T05:29:04Z",
     "git_commit": "phase7-audit",
-    "subsystem": "beacons",
-    "benchmark_name": "beacons_compute_salience",
+    "subsystem": "signals",
+    "benchmark_name": "signals_compute_salience",
     "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
     "conditions": "SalienceScore calculation across deadline/affinity/PAD mood, 20 samples / 172M iterations",
     "measurement": { "value": 11.603, "unit": "ns" },

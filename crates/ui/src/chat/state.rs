@@ -10,7 +10,7 @@ use crate::bridge::UiEvent;
 use crate::chat::stream_state::{StreamErrorFinish, TerminalMessageSnapshot, upsert_tool_record};
 use crate::chat::view::ChatWorkspaceView;
 use crate::layout::InspectorPane;
-use companion_core::{BeaconSeverity, BeaconState, EngineHealthState};
+use companion_core::{EngineHealthState, SignalSeverity, SignalState};
 
 impl ChatWorkspaceView {
     /// Applies an inbound [`UiEvent`] cleanly to view state (also directly callable in GPUI tests).
@@ -217,7 +217,7 @@ impl ChatWorkspaceView {
                 if changed {
                     self.stream_state.clear();
                     self.composer.set_text("");
-                    self.beacon_pulse = false;
+                    self.signal_pulse = false;
                     self.pending_delete_persona = None;
                     self.renaming_conversation = None;
                 } else if let Some(pid) = self.pending_delete_persona
@@ -301,38 +301,38 @@ impl ChatWorkspaceView {
                     upsert_tool_record(list, rec);
                 }
             }
-            UiEvent::BeaconsUpdated {
-                beacons,
+            UiEvent::SignalsUpdated {
+                signals,
                 rules,
                 quiet_config,
-                toast_beacon,
+                toast_signal,
             } => {
-                let open = self.active_inspector == Some(InspectorPane::Beacons);
-                let has_new = beacons.iter().any(|b| {
-                    b.state == BeaconState::Active
-                        && b.severity >= BeaconSeverity::Actionable
-                        && !self.beacons.iter().any(|old| old.id == b.id)
+                let open = self.active_inspector == Some(InspectorPane::Signals);
+                let has_new = signals.iter().any(|b| {
+                    b.state == SignalState::Active
+                        && b.severity >= SignalSeverity::Actionable
+                        && !self.signals.iter().any(|old| old.id == b.id)
                 });
                 if !open && has_new && !quiet_config.reduced_motion {
-                    self.beacon_pulse = true;
+                    self.signal_pulse = true;
                 }
-                self.beacons = beacons;
-                self.beacon_rules = rules;
+                self.signals = signals;
+                self.signal_rules = rules;
                 self.quiet_config = quiet_config;
                 if open {
-                    if self.toast_beacon.take().is_some() {
+                    if self.toast_signal.take().is_some() {
                         self.toast_generation = self.toast_generation.wrapping_add(1);
                     }
-                } else if let Some(toast) = toast_beacon {
-                    self.toast_beacon = Some(*toast);
+                } else if let Some(toast) = toast_signal {
+                    self.toast_signal = Some(*toast);
                     self.toast_generation = self.toast_generation.wrapping_add(1);
-                } else if let Some(ref cur) = self.toast_beacon
+                } else if let Some(ref cur) = self.toast_signal
                     && !self
-                        .beacons
+                        .signals
                         .iter()
-                        .any(|b| b.id == cur.id && b.state == BeaconState::Active)
+                        .any(|b| b.id == cur.id && b.state == SignalState::Active)
                 {
-                    self.toast_beacon = None;
+                    self.toast_signal = None;
                     self.toast_generation = self.toast_generation.wrapping_add(1);
                 }
             }

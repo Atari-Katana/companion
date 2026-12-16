@@ -1,7 +1,7 @@
 //! Typed identifier newtypes shared across `companion`.
 //!
 //! 1. Responsibility: Defines strongly typed UUID wrappers for every domain entity.
-//! 2. Why it exists: Prevents accidental mixing of IDs across personas, conversations, tasks, and beacons.
+//! 2. Why it exists: Prevents accidental mixing of IDs across personas, conversations, tasks, and signals.
 //! 3. Architectural boundaries: Pure domain value types; no I/O or database driver awareness.
 //! 4. Dependencies: `uuid`, `serde`, `std::fmt`.
 //! 5. Relationships: Used across `storage`, `engine`, `progress`, `ui`, and future Phase 2-6 crates.
@@ -96,8 +96,8 @@ define_uuid_id!(
     now_v7
 );
 define_uuid_id!(
-    BeaconId,
-    "Time-ordered UUIDv7 identifier for an Attention Beacon.",
+    SignalId,
+    "Time-ordered UUIDv7 identifier for an Signal.",
     now_v7
 );
 define_uuid_id!(
@@ -116,12 +116,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn uuidv7_beacons_and_messages_are_monotonic_and_parseable() {
-        let a = BeaconId::new();
-        let b = BeaconId::new();
+    fn uuidv7_signals_and_messages_are_monotonic_and_parseable() {
+        let a = SignalId::new();
+        let b = SignalId::new();
         assert_ne!(a, b);
         assert!(a.as_uuid().get_version_num() == 7);
-        let parsed: BeaconId = a.to_string().parse().expect("valid uuid");
+        let parsed: SignalId = a.to_string().parse().expect("valid uuid");
         assert_eq!(a, parsed);
 
         let m1 = MessageId::new();

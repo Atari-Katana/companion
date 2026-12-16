@@ -33,7 +33,7 @@ pub trait HeartbeatSubscriber: Send + Sync {
 | `library_metadata_scan` | 10s | 5s | `library` |
 | `memory_consolidation` | 300s | 30s | `memory` |
 | `calendar_processor` | 300s (5m) | 10s | `calendar` |
-| `beacon_evaluator` | 5s | 3s | `beacons` |
+| `signal_evaluator` | 5s | 3s | `signals` |
 | `engine_health_probe` | 15s | 3s | `engine` |
 
 ---
@@ -62,4 +62,4 @@ pub struct OperationRecord {
 2. `OperationHandle` supports `.set_progress(completed, total)`, `.set_indeterminate(msg)`, `.complete()`, `.fail(err)`, and automatically marks cancelled/abandoned if dropped early without completion.
 3. A lightweight monitor checks active `Running` operations every 100ms (or on registration): once any operation's `started_at.elapsed() >= config.visibility_threshold_ms` (default 500ms), `UiProgressState.should_show_window` becomes `true`.
 4. `crates/ui` opens the dedicated GPUI **Progress Window** listing all active operations, determinate/indeterminate progress bars, elapsed `mm:ss.t` timers, and per-operation **Cancel** buttons.
-5. When all operations complete or are cancelled, the progress window auto-closes. If any operation transitions to `Failed(err)`, the progress window closes and surfaces the exact error in the main application's error banner (and emits an Attention Beacon for background failures).
+5. When all operations complete or are cancelled, the progress window auto-closes. If any operation transitions to `Failed(err)`, the progress window closes and surfaces the exact error in the main application's error banner (and emits an Signal for background failures).

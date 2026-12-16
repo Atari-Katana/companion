@@ -10,14 +10,14 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
 use companion_core::{
-    Beacon, MessageId, MessageRecord, MessageRole, MessageStatus, PersonaId, ToolExecutionRecord,
+    MessageId, MessageRecord, MessageRole, MessageStatus, PersonaId, Signal, ToolExecutionRecord,
 };
 use companion_engine::{ChatPromptMessage, DreadnoughtClient};
 use companion_library::LibraryService;
 use companion_memory::EngramMemoryService;
+use companion_signals::SignalService;
 use companion_storage::ToolRepository;
 use rig_agent::AgentBuilder;
 use rig_core::message::Message as RigMessage;
@@ -27,15 +27,15 @@ use tokio_util::sync::CancellationToken;
 use crate::dreadnought_model::build_dreadnought_model;
 use crate::error::AgentError;
 use crate::hook::TelemetryPermissionHook;
-use crate::tools::beacons::{
-    BeaconsAcknowledgeTool, BeaconsCreateTool, BeaconsListActiveTool, BeaconsResolveTool,
-    BeaconsSnoozeTool,
-};
 use crate::tools::calendar::{CalendarCreateEventTool, CalendarListUpcomingTool, RoutineListTool};
 use crate::tools::library::{
     LibraryIngestDeferredTool, LibraryListTool, LibrarySearchTool, LibraryStatusTool,
 };
 use crate::tools::memory::{MemoryRecallTool, MemoryStoreTool};
+use crate::tools::signals::{
+    SignalsAcknowledgeTool, SignalsCreateTool, SignalsListActiveTool, SignalsResolveTool,
+    SignalsSnoozeTool,
+};
 use crate::tools::tasks::{TaskCreateTool, TaskListTool, TaskSetStatusTool};
 
 /// Canonical names of all built-in Phase 5 tools.
@@ -54,11 +54,11 @@ pub fn default_allowed_tools() -> HashSet<String> {
         "task_create",
         "task_set_status",
         "routine_list",
-        "beacons_list_active",
-        "beacons_acknowledge",
-        "beacons_snooze",
-        "beacons_resolve",
-        "beacons_create",
+        "signals_list_active",
+        "signals_acknowledge",
+        "signals_snooze",
+        "signals_resolve",
+        "signals_create",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -110,8 +110,8 @@ pub struct AgentServices {
     pub library: LibraryService,
     /// Calendar, task, and routine orchestrator.
     pub calendar: CalendarService,
-    /// Attention Beacons orchestrator.
-    pub beacons: BeaconService,
+    /// Signals orchestrator.
+    pub signals: SignalService,
     /// SQLite repository persisting tool execution cards.
     pub tool_repo: ToolRepository,
     /// Optional live channel streaming [`ToolExecutionRecord`] updates to GPUI.
@@ -127,8 +127,8 @@ pub struct AgentRunResult {
     pub model_id: String,
     /// Chronological list of executed or denied tool records.
     pub tool_executions: Vec<ToolExecutionRecord>,
-    /// Toast-eligible Attention Beacons emitted via `beacons_create` during this run.
-    pub toast_beacons: Vec<Beacon>,
+    /// Toast-eligible Signals emitted via `signals_create` during this run.
+    pub toast_signals: Vec<Signal>,
 }
 
 /// Converts persisted [`MessageRecord`] history into chronological Rig messages.
@@ -200,7 +200,7 @@ impl AgentExecutionService {
             services.updates_tx.clone(),
         );
 
-        let toast_sink: Arc<Mutex<Vec<Beacon>>> = Arc::new(Mutex::new(Vec::new()));
+        let toast_sink: Arc<Mutex<Vec<Signal>>> = Arc::new(Mutex::new(Vec::new()));
 
         let agent = AgentBuilder::new(model)
             .name(&def.name)
@@ -230,25 +230,25 @@ impl AgentExecutionService {
             .tool(TaskCreateTool::new(services.calendar.clone()))
             .tool(TaskSetStatusTool::new(services.calendar.clone()))
             .tool(RoutineListTool::new(services.calendar.clone()))
-            .tool(BeaconsListActiveTool::new(
+            .tool(SignalsListActiveTool::new(
                 services.persona_id,
-                services.beacons.clone(),
+                services.signals.clone(),
             ))
-            .tool(BeaconsAcknowledgeTool::with_persona(
+            .tool(SignalsAcknowledgeTool::with_persona(
                 services.persona_id,
-                services.beacons.clone(),
+                services.signals.clone(),
             ))
-            .tool(BeaconsSnoozeTool::with_persona(
+            .tool(SignalsSnoozeTool::with_persona(
                 services.persona_id,
-                services.beacons.clone(),
+                services.signals.clone(),
             ))
-            .tool(BeaconsResolveTool::with_persona(
+            .tool(SignalsResolveTool::with_persona(
                 services.persona_id,
-                services.beacons.clone(),
+                services.signals.clone(),
             ))
-            .tool(BeaconsCreateTool::with_toast_sink(
+            .tool(SignalsCreateTool::with_toast_sink(
                 services.persona_id,
-                services.beacons.clone(),
+                services.signals.clone(),
                 Arc::clone(&toast_sink),
             ))
             .add_hook(hook.clone())
@@ -286,7 +286,7 @@ impl AgentExecutionService {
             }
         };
 
-        let toast_beacons = toast_sink
+        let toast_signals = toast_sink
             .lock()
             .map(|mut g| std::mem::take(&mut *g))
             .unwrap_or_default();
@@ -295,7 +295,7 @@ impl AgentExecutionService {
             final_text: run_result.output().to_owned(),
             model_id,
             tool_executions: hook.snapshot_records(),
-            toast_beacons,
+            toast_signals,
         })
     }
 }

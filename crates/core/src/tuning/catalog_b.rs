@@ -98,7 +98,7 @@ pub(super) const DESCRIPTORS_B: &[TunableDescriptor] = &[
         O::Accuracy,
         B::UintRange { min: 1, max: 8 },
         true,
-        "Reserved evidence slots for calendar and beacons state",
+        "Reserved evidence slots for calendar and signals state",
     ),
     desc(
         "verify.recent_history_evidence_turns",

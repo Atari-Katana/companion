@@ -22,7 +22,7 @@ pub enum PersistenceCategory {
     TemporaryContext,
     /// 5. Active multi-step debugging, implementation, or research goals.
     ActiveTaskContext,
-    /// 6. System alerts, active Attention Beacons, imminent schedule deadlines.
+    /// 6. System alerts, active Signals, imminent schedule deadlines.
     AlwaysInjectedOperational,
     /// 7. Filler, greetings, short acknowledgements, cancelled fragments (never persisted to Engram).
     Ephemeral,
@@ -167,19 +167,19 @@ fn classify_rules(trimmed: &str, lower: &str, word_count: usize) -> Classificati
     if contains_any(
         lower,
         &[
-            "[active attention beacons]",
+            "[active signals]",
             "quiet hours",
             "focus mode",
             "upcoming deadline",
             "engine health",
-            "beacon alert",
+            "signal alert",
             "system notice:",
         ],
     ) {
         return make_decision(
             PersistenceCategory::AlwaysInjectedOperational,
             0.90,
-            "live operational alert or beacon directive",
+            "live operational alert or signal directive",
         );
     }
 
@@ -318,7 +318,7 @@ mod tests {
         assert_eq!(active_task.category, PersistenceCategory::ActiveTaskContext);
         assert_eq!(active_task.target, PersistenceTarget::WorkingTaskWindow);
 
-        let operational = clf.classify("[ACTIVE ATTENTION BEACONS] Deadline in 10 minutes.");
+        let operational = clf.classify("[ACTIVE SIGNALS] Deadline in 10 minutes.");
         assert_eq!(
             operational.category,
             PersistenceCategory::AlwaysInjectedOperational

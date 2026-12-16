@@ -10,7 +10,7 @@ async-trait = { workspace = true }
 chrono = { workspace = true }
 companion-agents = { workspace = true }
 companion-autotune = { workspace = true }
-companion-beacons = { workspace = true }
+companion-signals = { workspace = true }
 companion-calendar = { workspace = true }
 companion-context = { workspace = true }
 companion-core = { workspace = true }

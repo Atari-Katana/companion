@@ -1,11 +1,11 @@
-//! GPUI tests for transient Attention Beacon toast timeout and generation safety.
+//! GPUI tests for transient Signal toast timeout and generation safety.
 
 use std::time::Duration;
 
 use chrono::Utc;
 use companion_core::{
-    Beacon, BeaconId, BeaconKind, BeaconScope, BeaconSeverity, BeaconState, QuietHoursConfig,
-    SalienceScore, SourceRef, TypographyConfig,
+    QuietHoursConfig, SalienceScore, Signal, SignalId, SignalKind, SignalScope, SignalSeverity,
+    SignalState, SourceRef, TypographyConfig,
 };
 use companion_heartbeat::HeartbeatDiagnostics;
 use companion_progress::ProgressSnapshot;
@@ -31,18 +31,18 @@ fn make_test_bridge() -> UiBridge {
     }
 }
 
-fn sample_critical_beacon(title: &str) -> Beacon {
+fn sample_critical_signal(title: &str) -> Signal {
     let now = Utc::now();
-    Beacon {
-        id: BeaconId::new(),
-        scope: BeaconScope::Global,
-        kind: BeaconKind::EngineHealth {
+    Signal {
+        id: SignalId::new(),
+        scope: SignalScope::Global,
+        kind: SignalKind::EngineHealth {
             status: "degraded".to_owned(),
             latency_ms: Some(250),
             error_summary: Some("test alert".to_owned()),
         },
-        severity: BeaconSeverity::Critical,
-        state: BeaconState::Active,
+        severity: SignalSeverity::Critical,
+        state: SignalState::Active,
         salience: SalienceScore::new(0.95),
         dedup_key: format!("test:{title}"),
         title: title.to_owned(),
@@ -65,41 +65,41 @@ async fn toast_generation_increments_on_arrival_dismiss_and_inspector_open(
     let (view, vcx) =
         cx.add_window_view(|_, cx| ChatWorkspaceView::new(bridge, None, "Test".to_owned(), cx));
 
-    let b1 = sample_critical_beacon("First");
-    let b2 = sample_critical_beacon("Second");
+    let b1 = sample_critical_signal("First");
+    let b2 = sample_critical_signal("Second");
 
     view.update(vcx, |view, _| {
         assert_eq!(view.toast_generation(), 0);
-        assert!(view.toast_beacon().is_none());
+        assert!(view.toast_signal().is_none());
 
-        view.apply_ui_event(UiEvent::BeaconsUpdated {
-            beacons: vec![b1.clone()],
+        view.apply_ui_event(UiEvent::SignalsUpdated {
+            signals: vec![b1.clone()],
             rules: vec![],
             quiet_config: QuietHoursConfig::default(),
-            toast_beacon: Some(Box::new(b1.clone())),
+            toast_signal: Some(Box::new(b1.clone())),
         });
         assert_eq!(view.toast_generation(), 1);
-        assert_eq!(view.toast_beacon().map(|b| b.id), Some(b1.id));
+        assert_eq!(view.toast_signal().map(|b| b.id), Some(b1.id));
 
         view.dismiss_toast();
-        assert!(view.toast_beacon().is_none());
+        assert!(view.toast_signal().is_none());
         assert_eq!(view.toast_generation(), 2);
 
         // Dismissing when no toast is active is a no-op.
         view.dismiss_toast();
         assert_eq!(view.toast_generation(), 2);
 
-        view.apply_ui_event(UiEvent::BeaconsUpdated {
-            beacons: vec![b2.clone()],
+        view.apply_ui_event(UiEvent::SignalsUpdated {
+            signals: vec![b2.clone()],
             rules: vec![],
             quiet_config: QuietHoursConfig::default(),
-            toast_beacon: Some(Box::new(b2.clone())),
+            toast_signal: Some(Box::new(b2.clone())),
         });
         assert_eq!(view.toast_generation(), 3);
-        assert_eq!(view.toast_beacon().map(|b| b.id), Some(b2.id));
+        assert_eq!(view.toast_signal().map(|b| b.id), Some(b2.id));
 
-        view.set_inspector(Some(InspectorPane::Beacons));
-        assert!(view.toast_beacon().is_none());
+        view.set_inspector(Some(InspectorPane::Signals));
+        assert!(view.toast_signal().is_none());
         assert_eq!(view.toast_generation(), 4);
     });
 }
@@ -111,33 +111,33 @@ async fn stale_generation_does_not_dismiss_replacement_toast(cx: &mut TestAppCon
     let (view, vcx) =
         cx.add_window_view(|_, cx| ChatWorkspaceView::new(bridge, None, "Test".to_owned(), cx));
 
-    let b1 = sample_critical_beacon("Older");
-    let b2 = sample_critical_beacon("Newer");
+    let b1 = sample_critical_signal("Older");
+    let b2 = sample_critical_signal("Newer");
 
     view.update(vcx, |view, _| {
-        view.apply_ui_event(UiEvent::BeaconsUpdated {
-            beacons: vec![b1.clone()],
+        view.apply_ui_event(UiEvent::SignalsUpdated {
+            signals: vec![b1.clone()],
             rules: vec![],
             quiet_config: QuietHoursConfig::default(),
-            toast_beacon: Some(Box::new(b1)),
+            toast_signal: Some(Box::new(b1)),
         });
         let old_gen = view.toast_generation();
 
-        view.apply_ui_event(UiEvent::BeaconsUpdated {
-            beacons: vec![b2.clone()],
+        view.apply_ui_event(UiEvent::SignalsUpdated {
+            signals: vec![b2.clone()],
             rules: vec![],
             quiet_config: QuietHoursConfig::default(),
-            toast_beacon: Some(Box::new(b2.clone())),
+            toast_signal: Some(Box::new(b2.clone())),
         });
         let current_gen = view.toast_generation();
         assert_ne!(old_gen, current_gen);
 
         assert!(!view.dismiss_toast_if_generation(old_gen));
-        assert_eq!(view.toast_beacon().map(|b| b.id), Some(b2.id));
+        assert_eq!(view.toast_signal().map(|b| b.id), Some(b2.id));
         assert_eq!(view.toast_generation(), current_gen);
 
         assert!(view.dismiss_toast_if_generation(current_gen));
-        assert!(view.toast_beacon().is_none());
+        assert!(view.toast_signal().is_none());
         assert_eq!(view.toast_generation(), current_gen + 1);
         assert!(!view.dismiss_toast_if_generation(current_gen + 1));
     });
@@ -150,7 +150,7 @@ async fn apply_ui_event_in_cx_auto_dismisses_toast_after_timeout(cx: &mut TestAp
     let (view, vcx) =
         cx.add_window_view(|_, cx| ChatWorkspaceView::new(bridge, None, "Test".to_owned(), cx));
 
-    let b1 = sample_critical_beacon("AutoDismiss");
+    let b1 = sample_critical_signal("AutoDismiss");
     let quiet = QuietHoursConfig {
         toast_timeout_secs: 1,
         ..Default::default()
@@ -158,15 +158,15 @@ async fn apply_ui_event_in_cx_auto_dismisses_toast_after_timeout(cx: &mut TestAp
 
     let gen1 = view.update(vcx, |view, cx| {
         view.apply_ui_event_in_cx(
-            UiEvent::BeaconsUpdated {
-                beacons: vec![b1.clone()],
+            UiEvent::SignalsUpdated {
+                signals: vec![b1.clone()],
                 rules: vec![],
                 quiet_config: quiet,
-                toast_beacon: Some(Box::new(b1)),
+                toast_signal: Some(Box::new(b1)),
             },
             cx,
         );
-        assert!(view.toast_beacon().is_some());
+        assert!(view.toast_signal().is_some());
         view.toast_generation()
     });
 
@@ -174,7 +174,7 @@ async fn apply_ui_event_in_cx_auto_dismisses_toast_after_timeout(cx: &mut TestAp
     vcx.run_until_parked();
 
     view.read_with(vcx, |view, _| {
-        assert!(view.toast_beacon().is_none());
+        assert!(view.toast_signal().is_none());
         assert_eq!(view.toast_generation(), gen1 + 1);
     });
 }
@@ -186,19 +186,19 @@ async fn auto_dismiss_timer_preserves_newer_replacement_toast(cx: &mut TestAppCo
     let (view, vcx) =
         cx.add_window_view(|_, cx| ChatWorkspaceView::new(bridge, None, "Test".to_owned(), cx));
 
-    let b1 = sample_critical_beacon("FirstTimed");
-    let b2 = sample_critical_beacon("SecondTimed");
+    let b1 = sample_critical_signal("FirstTimed");
+    let b2 = sample_critical_signal("SecondTimed");
 
     view.update(vcx, |view, cx| {
         view.apply_ui_event_in_cx(
-            UiEvent::BeaconsUpdated {
-                beacons: vec![b1.clone()],
+            UiEvent::SignalsUpdated {
+                signals: vec![b1.clone()],
                 rules: vec![],
                 quiet_config: QuietHoursConfig {
                     toast_timeout_secs: 2,
                     ..Default::default()
                 },
-                toast_beacon: Some(Box::new(b1)),
+                toast_signal: Some(Box::new(b1)),
             },
             cx,
         );
@@ -209,14 +209,14 @@ async fn auto_dismiss_timer_preserves_newer_replacement_toast(cx: &mut TestAppCo
 
     view.update(vcx, |view, cx| {
         view.apply_ui_event_in_cx(
-            UiEvent::BeaconsUpdated {
-                beacons: vec![b2.clone()],
+            UiEvent::SignalsUpdated {
+                signals: vec![b2.clone()],
                 rules: vec![],
                 quiet_config: QuietHoursConfig {
                     toast_timeout_secs: 5,
                     ..Default::default()
                 },
-                toast_beacon: Some(Box::new(b2.clone())),
+                toast_signal: Some(Box::new(b2.clone())),
             },
             cx,
         );
@@ -227,7 +227,7 @@ async fn auto_dismiss_timer_preserves_newer_replacement_toast(cx: &mut TestAppCo
     vcx.run_until_parked();
 
     view.read_with(vcx, |view, _| {
-        assert_eq!(view.toast_beacon().map(|b| b.id), Some(b2.id));
+        assert_eq!(view.toast_signal().map(|b| b.id), Some(b2.id));
     });
 
     // Now advance past t=6s so the replacement toast timer fires.
@@ -235,6 +235,6 @@ async fn auto_dismiss_timer_preserves_newer_replacement_toast(cx: &mut TestAppCo
     vcx.run_until_parked();
 
     view.read_with(vcx, |view, _| {
-        assert!(view.toast_beacon().is_none());
+        assert!(view.toast_signal().is_none());
     });
 }

@@ -78,7 +78,7 @@ async fn repro_c02_assistant_legitimate_role_words_and_unclosed_think_not_trunca
         &ContextInputs {
             persona_system_prompt: "Helpful assistant.",
             emotion_prose: "",
-            operational_beacons: "",
+            operational_signals: "",
             operational_schedule: "",
             recalled_facts: &[],
             history: &history,
@@ -139,7 +139,7 @@ async fn repro_c11_huge_system_prompt_never_omits_latest_user_message() {
         &ContextInputs {
             persona_system_prompt: &huge_sys,
             emotion_prose: "Calm",
-            operational_beacons: "",
+            operational_signals: "",
             operational_schedule: "",
             recalled_facts: &[],
             history: &history,
@@ -211,7 +211,7 @@ async fn canonical_history_drops_orphaned_leading_assistant_and_non_completed_tu
         &ContextInputs {
             persona_system_prompt: "System.",
             emotion_prose: "",
-            operational_beacons: "",
+            operational_signals: "",
             operational_schedule: "",
             recalled_facts: &[],
             history: &history,

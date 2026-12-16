@@ -13,7 +13,7 @@ use crate::commands::{
     CommandContext, emit_conversation_reports, emit_conversation_tools, emit_err,
     emit_persona_state,
 };
-use crate::commands_beacons::emit_beacons_state;
+use crate::commands_signals::emit_signals_state;
 
 pub(crate) async fn handle_new_conversation(ctx: &CommandContext) {
     let snap = ctx.persona_mgr.active_snapshot();
@@ -182,7 +182,7 @@ pub(crate) async fn handle_switch_persona(persona_id: PersonaId, ctx: &CommandCo
             emit_conversation_reports(&ctx.verify_repo, cid, &ctx.event_tx).await;
             emit_conversation_tools(&ctx.tool_repo, cid, &ctx.event_tx).await;
             emit_persona_state(&ctx.persona_mgr, &ctx.memory, &ctx.event_tx).await;
-            emit_beacons_state(&ctx.beacons, &ctx.persona_mgr, &ctx.event_tx, None).await;
+            emit_signals_state(&ctx.signals, &ctx.persona_mgr, &ctx.event_tx, None).await;
         }
         Err(err) => emit_err(&ctx.event_tx, format!("persona switch failed: {err}")).await,
     }
@@ -215,7 +215,7 @@ pub(crate) async fn handle_delete_persona(persona_id: PersonaId, ctx: &CommandCo
             emit_conversation_reports(&ctx.verify_repo, cid, &ctx.event_tx).await;
             emit_conversation_tools(&ctx.tool_repo, cid, &ctx.event_tx).await;
             emit_persona_state(&ctx.persona_mgr, &ctx.memory, &ctx.event_tx).await;
-            emit_beacons_state(&ctx.beacons, &ctx.persona_mgr, &ctx.event_tx, None).await;
+            emit_signals_state(&ctx.signals, &ctx.persona_mgr, &ctx.event_tx, None).await;
         }
         Err(err) => emit_err(&ctx.event_tx, format!("delete persona blocked: {err}")).await,
     }

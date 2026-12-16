@@ -1,6 +1,6 @@
 //! Calendar events, RFC 5545 routines, tasks with DAG dependencies, reminders, and sync types.
 //!
-//! 1. Responsibility: Defines strongly typed schedule records shared across `storage`, `calendar`, `context`, `agents`, `beacons`, and `ui`.
+//! 1. Responsibility: Defines strongly typed schedule records shared across `storage`, `calendar`, `context`, `agents`, `signals`, and `ui`.
 //! 2. Why it exists: Keeps scheduling entities pure domain values free of SQLx/GPUI dependencies.
 //! 3. Architectural boundaries: Domain Core value objects.
 //! 4. Dependencies: `chrono`, `serde`, `crate::ids::{EventId,RoutineId,TaskId}`.

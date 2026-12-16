@@ -6,9 +6,9 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use companion::subscribers::update_max_context_from_models;
-use companion_beacons::BeaconService;
 use companion_core::{AppConfig, QuietHoursConfig, VoiceMetadata};
 use companion_engine::ModelInfo;
+use companion_signals::SignalService;
 use companion_storage::{ChatRepository, Database, PersonaRepository};
 
 fn make_model(id: &str, max_model_len: Option<u32>) -> ModelInfo {
@@ -125,11 +125,11 @@ async fn quiet_hours_toast_timeout_secs_persists_via_app_state() {
         let db = Database::open(&db_path, 5000).await.expect("open db");
         let chat_repo = ChatRepository::new(db.clone());
         let serialized =
-            BeaconService::serialize_quiet_config(&expected).expect("serialize quiet config");
+            SignalService::serialize_quiet_config(&expected).expect("serialize quiet config");
         let wrote = chat_repo
-            .set_app_state("beacons_quiet_config", &serialized)
+            .set_app_state("signals_quiet_config", &serialized)
             .await
-            .expect("persist beacons_quiet_config");
+            .expect("persist signals_quiet_config");
         assert!(wrote, "first write to app_state should execute");
         db.close().await;
     }
@@ -137,11 +137,11 @@ async fn quiet_hours_toast_timeout_secs_persists_via_app_state() {
     let reopened = Database::open(&db_path, 5000).await.expect("reopen db");
     let chat_repo = ChatRepository::new(reopened.clone());
     let raw = chat_repo
-        .get_app_state("beacons_quiet_config")
+        .get_app_state("signals_quiet_config")
         .await
-        .expect("read beacons_quiet_config")
-        .expect("beacons_quiet_config key should exist");
-    let restored = BeaconService::deserialize_quiet_config(&raw).expect("deserialize quiet config");
+        .expect("read signals_quiet_config")
+        .expect("signals_quiet_config key should exist");
+    let restored = SignalService::deserialize_quiet_config(&raw).expect("deserialize quiet config");
 
     assert_eq!(restored.toast_timeout_secs, 25);
     assert_eq!(restored, expected);

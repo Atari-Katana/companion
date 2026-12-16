@@ -15,7 +15,7 @@ Every JSON benchmark snapshot under `docs/benchmarks/` must record an array of e
 {
   "timestamp": "2026-12-14T00:00:00Z",
   "git_commit": "<short-sha>",
-  "subsystem": "storage | engine | ui | heartbeat | library | context | beacons",
+  "subsystem": "storage | engine | ui | heartbeat | library | context | signals",
   "benchmark_name": "sqlite_message_write_p50",
   "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
   "conditions": "WAL mode, synchronous=NORMAL, 1000 seeded rows",
@@ -31,4 +31,4 @@ Every JSON benchmark snapshot under `docs/benchmarks/` must record an array of e
 2. **Phase 2:** `ScopedSqliteVectorStore` cosine recall latency (1k / 10k facts), `atrium-emotion` tick & snapshot roundtrip.
 3. **Phase 3:** `~/library` metadata scan (1k files), persistence classifier throughput, prompt assembly token-budget latency.
 4. **Phase 4:** RFC 5545 `RRULE` expansion & DST transition evaluation latency.
-5. **Phase 6:** `crates/beacons` salience evaluation & deduplicated upsert latency (100 / 1k active beacons).
+5. **Phase 6:** `crates/signals` salience evaluation & deduplicated upsert latency (100 / 1k active signals).

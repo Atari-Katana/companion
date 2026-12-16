@@ -37,4 +37,4 @@
 7. **Scheduled Consolidation (`ConsolidationEngine` via Heartbeat):**
    - Runs every 5 minutes (300s subscriber) across personas with new activity, tracked via `ProgressService` when batch size exceeds threshold.
    - Executes `Decay`, `Promote`, `Dedup`, `Summarize`, `Reflect` per persona scope independently.
-   - Emits `DomainEvent::MemoryConsolidated { persona_id, merged_count, status }` for Attention Beacons.
+   - Emits `DomainEvent::MemoryConsolidated { persona_id, merged_count, status }` for Signals.

@@ -123,7 +123,7 @@ pub(crate) async fn handle_calendar_command(cmd: UiCommand, ctx: &CommandContext
         }
         UiCommand::RefreshCalendar => ctx.calendar.run_catchup_tick(Utc::now()).await.map(|_| ()),
         other => {
-            crate::commands_beacons::handle_beacon_command(other, ctx).await;
+            crate::commands_signals::handle_signal_command(other, ctx).await;
             return;
         }
     };

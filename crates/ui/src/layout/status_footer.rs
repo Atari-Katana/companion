@@ -1,16 +1,16 @@
-//! Bottom Telemetry Strip (`30px`) for Dreadnought health, GPU specs, Emotion, Beacons, and Heartbeat.
+//! Bottom Telemetry Strip (`30px`) for Dreadnought health, GPU specs, Emotion, Signals, and Heartbeat.
 //!
 //! 1. Responsibility: Presents continuous operational awareness in a single calm bottom bar.
 //! 2. Why it exists: Frees the top workspace stage from crowded diagnostic badges and button rows.
-//! 3. Architectural boundaries: Stateless GPUI bar delegating Beacon Rail clicks to parent view.
-//! 4. Dependencies: `gpui`, `companion-{core,heartbeat}`, `crate::{beacons,theme,typography}`.
+//! 3. Architectural boundaries: Stateless GPUI bar delegating Signal Rail clicks to parent view.
+//! 4. Dependencies: `gpui`, `companion-{core,heartbeat}`, `crate::{signals,theme,typography}`.
 //! 5. Relationships: Rendered at the bottom edge of `ChatWorkspaceView::render`.
 
-use companion_core::{Beacon, BeaconSeverity, BeaconState, EngineHealthState, FontRole};
+use companion_core::{EngineHealthState, FontRole, Signal, SignalSeverity, SignalState};
 use companion_heartbeat::HeartbeatDiagnostics;
 use gpui::{Context, Div, GpuSpecs, div, prelude::*, px};
 
-use crate::beacons::{BeaconRailProps, render_beacon_rail};
+use crate::signals::{SignalRailProps, render_signal_rail};
 use crate::theme::{ThemeColors, apply_font_role};
 use crate::typography::FontManager;
 
@@ -32,16 +32,16 @@ pub struct StatusFooterProps<'a> {
     pub emotion_summary: Option<&'a str>,
     /// Count of Engram facts stored for the active persona.
     pub fact_count: usize,
-    /// Active persona-visible Attention Beacons.
-    pub beacons: &'a [Beacon],
-    /// Whether the Beacons Inspector pane is open.
-    pub beacons_open: bool,
+    /// Active persona-visible Signals.
+    pub signals: &'a [Signal],
+    /// Whether the Signals Inspector pane is open.
+    pub signals_open: bool,
     /// Focus Mode / Quiet Hours flag.
     pub focus_mode: bool,
-    /// Reduced-motion flag suppressing Beacon pulse border.
+    /// Reduced-motion flag suppressing Signal pulse border.
     pub reduced_motion: bool,
-    /// Highlight pulse active for newly arrived `Actionable+` beacons.
-    pub beacon_pulse: bool,
+    /// Highlight pulse active for newly arrived `Actionable+` signals.
+    pub signal_pulse: bool,
     /// Latest Heartbeat scheduler diagnostics snapshot.
     pub heartbeat: &'a HeartbeatDiagnostics,
     /// Active typography manager.
@@ -54,7 +54,7 @@ pub struct StatusFooterProps<'a> {
 pub fn render_status_footer<V: 'static>(
     props: StatusFooterProps<'_>,
     cx: &mut Context<V>,
-    on_toggle_beacons: impl Fn(&mut V, &mut Context<V>) + 'static,
+    on_toggle_signals: impl Fn(&mut V, &mut Context<V>) + 'static,
 ) -> Div {
     let theme = props.theme;
     let fonts = props.fonts;
@@ -84,12 +84,12 @@ pub fn render_status_footer<V: 'static>(
         props.persona_name, emotion_part, props.fact_count
     );
 
-    let active_beacons: Vec<&Beacon> = props
-        .beacons
+    let active_signals: Vec<&Signal> = props
+        .signals
         .iter()
-        .filter(|b| b.state == BeaconState::Active)
+        .filter(|b| b.state == SignalState::Active)
         .collect();
-    let highest_sev: Option<BeaconSeverity> = active_beacons.iter().map(|b| b.severity).max();
+    let highest_sev: Option<SignalSeverity> = active_signals.iter().map(|b| b.severity).max();
 
     let hb_line = format!(
         "HB #{} · {} subs",
@@ -139,19 +139,19 @@ pub fn render_status_footer<V: 'static>(
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(render_beacon_rail(
-                    BeaconRailProps {
-                        active_count: active_beacons.len(),
+                .child(render_signal_rail(
+                    SignalRailProps {
+                        active_count: active_signals.len(),
                         highest_severity: highest_sev,
                         focus_mode: props.focus_mode,
-                        pulse_active: props.beacon_pulse,
+                        pulse_active: props.signal_pulse,
                         reduced_motion: props.reduced_motion,
-                        drawer_open: props.beacons_open,
+                        drawer_open: props.signals_open,
                         fonts,
                         theme,
                     },
                     cx,
-                    on_toggle_beacons,
+                    on_toggle_signals,
                 ))
                 .child(
                     apply_font_role(div(), fonts, FontRole::Monospace)

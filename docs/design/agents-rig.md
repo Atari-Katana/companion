@@ -39,11 +39,11 @@ Every tool implements `rig_core::tool::Tool` with typed `Args` (`Deserialize + J
 | Calendar | `calendar_list` / `calendar_create` / `calendar_update` / `calendar_delete` | CRUD over events + RRULE validation. |
 | Tasks | `task_list` / `task_create` / `task_complete` / `task_delete` | CRUD + bidirectional Event sync. |
 | Routines | `routine_list` / `routine_create` / `routine_toggle` | Manage recurring templates. |
-| Beacons | `beacons_list_active` | Lists active/snoozed beacons for `Global | ActivePersona`. |
-| Beacons | `beacons_acknowledge` | Transitions `Active -> Acknowledged` with audit note. |
-| Beacons | `beacons_snooze` | Transitions `Active -> Snoozed(until)` (bounded duration). |
-| Beacons | `beacons_resolve` | Transitions to `Resolved` with resolution note. |
-| Beacons | `beacons_create` | Creates `Custom` beacon; strictly rate-limited (e.g. max 3/min) and permission-checked. |
+| Signals | `signals_list_active` | Lists active/snoozed signals for `Global | ActivePersona`. |
+| Signals | `signals_acknowledge` | Transitions `Active -> Acknowledged` with audit note. |
+| Signals | `signals_snooze` | Transitions `Active -> Snoozed(until)` (bounded duration). |
+| Signals | `signals_resolve` | Transitions to `Resolved` with resolution note. |
+| Signals | `signals_create` | Creates `Custom` signal; strictly rate-limited (e.g. max 3/min) and permission-checked. |
 
 ## 4. Argument Sanitization & Error Transparency
 - Sensitive keys or oversized payloads are truncated/redacted before rendering in UI tool cards (`sanitized_args`), while full tool errors are surfaced visibly in red error badges on the chat card—never converted to `Ok` or fabricated outputs.

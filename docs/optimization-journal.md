@@ -55,15 +55,15 @@ Never optimize speculatively without profiling evidence.
 - **Decision:** Microsecond-scale secret redaction and tool schema synthesis ensure Rig dispatch hooks add zero perceptible latency alongside network/SQLite tool calls.
 
 ### Baseline Capture — Phase 6 (`2026-12-14`)
-- **Evidence:** `cargo bench -p dreadnought-beacons --bench beacons_bench -- --sample-size 20 --warm-up-time 1 --measurement-time 2`, stored in `docs/benchmarks/20261213-phase6.json`.
+- **Evidence:** `cargo bench -p dreadnought-signals --bench signals_bench -- --sample-size 20 --warm-up-time 1 --measurement-time 2`, stored in `docs/benchmarks/20261213-phase6.json`.
 - **Measurements:**
-  - `beacons_compute_salience`: `12.322 ns` (`[12.112 ns, 12.509 ns]`).
-- **Decision:** Pure arithmetic salience calculation runs in ~12 ns per beacon, making 5-second heartbeat evaluations negligible even with hundreds of tracked signals.
+  - `signals_compute_salience`: `12.322 ns` (`[12.112 ns, 12.509 ns]`).
+- **Decision:** Pure arithmetic salience calculation runs in ~12 ns per signal, making 5-second heartbeat evaluations negligible even with hundreds of tracked signals.
 
 ### Full Comparative Suite — Phase 7 Hardening Audit (`2026-12-14`)
 - **Evidence:** All 10 Criterion suites (`--bench <name> -- --sample-size 20 --warm-up-time 1 --measurement-time 2`), stored in `docs/benchmarks/20261213-phase7.json`.
 - **Comparative Results vs Baselines:**
-  - Zero regressions requiring code rollback: `context_assemble_40_turns` improved (`-5.78%`, `1.8568 us`), `beacons_compute_salience` improved (`-5.84%`, `11.603 ns`), `engram_scoped_vector_recall_1k` (`742.87 us`, `+2.64%`), `sqlite_wal_insert_message` (`82.154 us`, `+4.12%`), `calendar_format_upcoming_schedule` (`113.17 us`, `+2.84%`), `library_metadata_scan_50_files` (`2.1543 ms`, `+3.26%`), `context_classify_turn` (`172.53 ns`, `+10.19%` / `+16 ns` CPU noise).
+  - Zero regressions requiring code rollback: `context_assemble_40_turns` improved (`-5.78%`, `1.8568 us`), `signals_compute_salience` improved (`-5.84%`, `11.603 ns`), `engram_scoped_vector_recall_1k` (`742.87 us`, `+2.64%`), `sqlite_wal_insert_message` (`82.154 us`, `+4.12%`), `calendar_format_upcoming_schedule` (`113.17 us`, `+2.84%`), `library_metadata_scan_50_files` (`2.1543 ms`, `+3.26%`), `context_classify_turn` (`172.53 ns`, `+10.19%` / `+16 ns` CPU noise).
 - **Decision:** Keep all implementations unchanged; sub-millisecond in-memory/vector latency and bounded WAL operations easily meet interactive GPUI 60–120 FPS targets.
 
 ---

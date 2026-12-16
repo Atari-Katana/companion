@@ -63,7 +63,7 @@ fn test_config(tmp: &tempfile::TempDir, base_url: String) -> AppConfig {
 }
 
 #[test]
-fn repro_iss023_startup_unfired_due_reminder_creates_beacon() {
+fn repro_iss023_startup_unfired_due_reminder_creates_signal() {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -92,12 +92,12 @@ fn repro_iss023_startup_unfired_due_reminder_creates_beacon() {
     let (runtime, mut bridge) = AppRuntime::start(cfg).expect("start");
     let mut rx = bridge.event_rx.take().expect("rx");
 
-    let saw_reminder_beacon = rt.block_on(async {
+    let saw_reminder_signal = rt.block_on(async {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
         while tokio::time::Instant::now() < deadline {
-            if let Ok(Some(UiEvent::BeaconsUpdated { beacons, .. })) =
+            if let Ok(Some(UiEvent::SignalsUpdated { signals, .. })) =
                 tokio::time::timeout(Duration::from_millis(250), rx.recv()).await
-                && beacons
+                && signals
                     .iter()
                     .any(|b| b.title.contains("Startup Catchup Reminder"))
             {
@@ -106,7 +106,7 @@ fn repro_iss023_startup_unfired_due_reminder_creates_beacon() {
         }
         let pid = runtime.persona_manager().active_snapshot().persona.id;
         runtime
-            .beacons()
+            .signals()
             .list_for_persona(pid, true)
             .await
             .unwrap_or_default()
@@ -116,8 +116,8 @@ fn repro_iss023_startup_unfired_due_reminder_creates_beacon() {
     runtime.shutdown();
 
     assert!(
-        saw_reminder_beacon,
-        "due unfired reminder at startup must produce an Attention Beacon, not be dropped before listener subscribes"
+        saw_reminder_signal,
+        "due unfired reminder at startup must produce an Signal, not be dropped before listener subscribes"
     );
 }
 
@@ -169,7 +169,7 @@ fn repro_iss024_settings_persist_across_app_runtime_restart() {
                     match ev {
                         UiEvent::VerificationSettingChanged(true) => v_ok = true,
                         UiEvent::ToolsSettingChanged(true) => t_ok = true,
-                        UiEvent::BeaconsUpdated { quiet_config, .. }
+                        UiEvent::SignalsUpdated { quiet_config, .. }
                             if quiet_config.focus_mode && quiet_config.enabled =>
                         {
                             b_ok = true
@@ -202,7 +202,7 @@ fn repro_iss024_settings_persist_across_app_runtime_restart() {
                 match ev {
                     UiEvent::VerificationSettingChanged(v) => verify_val = Some(v),
                     UiEvent::ToolsSettingChanged(t) => tools_val = Some(t),
-                    UiEvent::BeaconsUpdated { quiet_config, .. } => quiet_val = Some(quiet_config),
+                    UiEvent::SignalsUpdated { quiet_config, .. } => quiet_val = Some(quiet_config),
                     _ => {}
                 }
             }
@@ -210,7 +210,7 @@ fn repro_iss024_settings_persist_across_app_runtime_restart() {
         (
             verify_val.unwrap_or(false),
             tools_val.unwrap_or(false),
-            quiet_val.unwrap_or_else(|| runtime2.beacons().quiet_config()),
+            quiet_val.unwrap_or_else(|| runtime2.signals().quiet_config()),
         )
     });
     runtime2.shutdown();

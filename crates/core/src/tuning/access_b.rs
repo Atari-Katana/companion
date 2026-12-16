@@ -44,15 +44,15 @@ pub(super) fn clamp_b(c: &mut TuningConfig) {
     clamp_u(&mut c.operations.library_scan_cadence_secs, 2, 120);
     clamp_u(&mut c.operations.library_max_file_mb, 1, 256);
     clamp_u(&mut c.operations.calendar_lookahead_hours, 1, 168);
-    clamp_u(&mut c.operations.beacons_context_token_budget, 64, 2048);
+    clamp_u(&mut c.operations.signals_context_token_budget, 64, 2048);
     clamp_f(
-        &mut c.operations.beacons_dismiss_penalty_weight,
+        &mut c.operations.signals_dismiss_penalty_weight,
         0.0,
         0.8,
         0.25,
     );
     clamp_f(
-        &mut c.operations.beacons_mood_influence_scale,
+        &mut c.operations.signals_mood_influence_scale,
         0.0,
         0.25,
         0.05,
@@ -115,9 +115,9 @@ pub(super) fn get_b(c: &TuningConfig, key: &str) -> Option<TunableValue> {
         "ops.library_scan_cadence_secs" => VUint(c.operations.library_scan_cadence_secs),
         "ops.library_max_file_mb" => VUint(c.operations.library_max_file_mb),
         "ops.calendar_lookahead_hours" => VUint(c.operations.calendar_lookahead_hours),
-        "ops.beacons_context_token_budget" => VUint(c.operations.beacons_context_token_budget),
-        "ops.beacons_dismiss_penalty_weight" => VFloat(c.operations.beacons_dismiss_penalty_weight),
-        "ops.beacons_mood_influence_scale" => VFloat(c.operations.beacons_mood_influence_scale),
+        "ops.signals_context_token_budget" => VUint(c.operations.signals_context_token_budget),
+        "ops.signals_dismiss_penalty_weight" => VFloat(c.operations.signals_dismiss_penalty_weight),
+        "ops.signals_mood_influence_scale" => VFloat(c.operations.signals_mood_influence_scale),
         "ops.tts_default_rate" => VFloat(c.operations.tts_default_rate),
         "ops.progress_visibility_threshold_ms" => {
             VUint(c.operations.progress_visibility_threshold_ms)
@@ -244,22 +244,22 @@ pub(super) fn set_b(
         "ops.calendar_lookahead_hours" => {
             set_u(&mut c.operations.calendar_lookahead_hours, v, key, 1, 168)
         }
-        "ops.beacons_context_token_budget" => set_u(
-            &mut c.operations.beacons_context_token_budget,
+        "ops.signals_context_token_budget" => set_u(
+            &mut c.operations.signals_context_token_budget,
             v,
             key,
             64,
             2048,
         ),
-        "ops.beacons_dismiss_penalty_weight" => set_f(
-            &mut c.operations.beacons_dismiss_penalty_weight,
+        "ops.signals_dismiss_penalty_weight" => set_f(
+            &mut c.operations.signals_dismiss_penalty_weight,
             v,
             key,
             0.0,
             0.8,
         ),
-        "ops.beacons_mood_influence_scale" => set_f(
-            &mut c.operations.beacons_mood_influence_scale,
+        "ops.signals_mood_influence_scale" => set_f(
+            &mut c.operations.signals_mood_influence_scale,
             v,
             key,
             0.0,

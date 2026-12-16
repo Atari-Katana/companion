@@ -35,7 +35,7 @@ pub struct VerifyTurnRequest {
     pub prompt_messages: Vec<ChatPromptMessage>,
     /// Recent conversation history used as supplementary evidence during Step 3.
     pub recent_history: Vec<MessageRecord>,
-    /// Optional operational schedule/beacon snippet for grounded app-state evidence.
+    /// Optional operational schedule/signal snippet for grounded app-state evidence.
     pub app_data_evidence: String,
 }
 

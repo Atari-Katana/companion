@@ -59,7 +59,7 @@ This document records significant architectural decisions, source discrepancies 
 ## ADR-008: Workspace Topology & Unidirectional Crate DAG
 
 - **Status:** Accepted
-- **Decision:** Adopt the 16-crate workspace (`app`, `ui`, `core`, `engine`, `storage`, `heartbeat`, `progress`, `memory`, `context`, `verify`, `emotion`, `persona`, `library`, `calendar`, `agents`, `beacons`) with strict layering `UI -> Services -> Domain -> Infrastructure` and `#![forbid(unsafe_code)]` + `#![deny(missing_docs)]` in every crate.
+- **Decision:** Adopt the 16-crate workspace (`app`, `ui`, `core`, `engine`, `storage`, `heartbeat`, `progress`, `memory`, `context`, `verify`, `emotion`, `persona`, `library`, `calendar`, `agents`, `signals`) with strict layering `UI -> Services -> Domain -> Infrastructure` and `#![forbid(unsafe_code)]` + `#![deny(missing_docs)]` in every crate.
 - **Consequences:** Clean compile boundaries, parallelizable testing, and zero circular dependencies.
 
 ## ADR-009: Embedding Source for `jamjet-engram` & Library Search

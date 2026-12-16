@@ -11,7 +11,6 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use companion_agents::{AgentDefinition, AgentExecutionService, AgentServices, sanitize_args_json};
-use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
 use companion_core::{
     ConversationId, EngineConfig, EventBus, LibraryFileRecord, LibraryFileStatus, MessageId,
@@ -22,6 +21,7 @@ use companion_engine::DreadnoughtClient;
 use companion_library::LibraryService;
 use companion_memory::EngramMemoryService;
 use companion_progress::ProgressService;
+use companion_signals::SignalService;
 use companion_storage::{
     ChatRepository, Database, LibraryRepository, PersonaRepository, ToolRepository,
 };
@@ -262,7 +262,7 @@ async fn setup_harness() -> TestHarness {
         bus.clone(),
     );
     let calendar = CalendarService::new(&db, bus.clone());
-    let beacons = BeaconService::new(&db, bus, QuietHoursConfig::default());
+    let signals = SignalService::new(&db, bus, QuietHoursConfig::default());
     let tool_repo = ToolRepository::new(db.clone());
     let lib_repo = LibraryRepository::new(db.clone());
 
@@ -271,7 +271,7 @@ async fn setup_harness() -> TestHarness {
         memory: memory.clone(),
         library,
         calendar: calendar.clone(),
-        beacons,
+        signals,
         tool_repo: tool_repo.clone(),
         updates_tx: None,
     };

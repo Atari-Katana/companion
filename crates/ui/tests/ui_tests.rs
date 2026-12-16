@@ -2,11 +2,11 @@
 
 use chrono::Utc;
 use companion_core::{
-    Beacon, BeaconId, BeaconKind, BeaconRule, BeaconScope, BeaconSeverity, BeaconState,
     CalendarEvent, ConversationId, ConversationRecord, DiscrepancySeverity, EventBus, EventId,
     EventStatus, LibraryFileId, LibraryFileRecord, LibraryFileStatus, MessageId, MessageRecord,
     MessageRole, MessageStatus, PersonaId, PersonaRecord, QuietHoursConfig, RoutineId,
-    RoutineRecord, RoutineTargetKind, SalienceScore, SourceRef, TaskId, TaskPriority, TaskRecord,
+    RoutineRecord, RoutineTargetKind, SalienceScore, Signal, SignalId, SignalKind, SignalRule,
+    SignalScope, SignalSeverity, SignalState, SourceRef, TaskId, TaskPriority, TaskRecord,
     TaskStatus, ToolExecutionId, ToolExecutionRecord, ToolExecutionStatus, TurnId,
     TypographyConfig, VerificationDiscrepancy, VerificationQa, VerificationReport, VerifyStage,
     VoiceMetadata,
@@ -14,8 +14,8 @@ use companion_core::{
 use companion_emotion::EmotionInspectorState;
 use companion_heartbeat::HeartbeatDiagnostics;
 use companion_progress::ProgressSnapshot;
-use companion_ui::beacons::BeaconFilterTab;
 use companion_ui::calendar::CalendarTab;
+use companion_ui::signals::SignalFilterTab;
 use companion_ui::{ChatWorkspaceView, UiBridge, UiEvent};
 use gpui::TestAppContext;
 use tokio::sync::{mpsc, watch};
@@ -443,23 +443,23 @@ async fn tool_execution_cards_track_live_lifecycle(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn attention_beacons_rail_drawer_tabs_toast_and_persona_filter_work(cx: &mut TestAppContext) {
+async fn signals_rail_drawer_tabs_toast_and_persona_filter_work(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (bridge, _cmd_rx, _event_tx, _progress_tx) = make_test_bridge();
     let (view, vcx) =
         cx.add_window_view(|_, cx| ChatWorkspaceView::new(bridge, None, "Test".to_owned(), cx));
 
     let now = Utc::now();
-    let b1 = Beacon {
-        id: BeaconId::new(),
-        scope: BeaconScope::Global,
-        kind: BeaconKind::EngineHealth {
+    let b1 = Signal {
+        id: SignalId::new(),
+        scope: SignalScope::Global,
+        kind: SignalKind::EngineHealth {
             status: "unreachable".to_owned(),
             latency_ms: None,
             error_summary: Some("connection refused".to_owned()),
         },
-        severity: BeaconSeverity::Critical,
-        state: BeaconState::Active,
+        severity: SignalSeverity::Critical,
+        state: SignalState::Active,
         salience: SalienceScore::new(0.96),
         dedup_key: "engine:health".to_owned(),
         title: "Engine Unreachable".to_owned(),
@@ -474,26 +474,26 @@ async fn attention_beacons_rail_drawer_tabs_toast_and_persona_filter_work(cx: &m
 
     let b1_id = b1.id;
     view.update(vcx, |view, cx| {
-        view.apply_ui_event(UiEvent::BeaconsUpdated {
-            beacons: vec![b1.clone()],
-            rules: vec![BeaconRule::default_for_kind("engine_health")],
+        view.apply_ui_event(UiEvent::SignalsUpdated {
+            signals: vec![b1.clone()],
+            rules: vec![SignalRule::default_for_kind("engine_health")],
             quiet_config: QuietHoursConfig {
                 focus_mode: true,
                 ..QuietHoursConfig::default()
             },
-            toast_beacon: Some(Box::new(b1)),
+            toast_signal: Some(Box::new(b1)),
         });
-        assert_eq!(view.toast_beacon().map(|b| b.id), Some(b1_id));
-        view.set_beacon_tab(BeaconFilterTab::ActionablePlus);
-        view.toggle_beacon_drawer();
+        assert_eq!(view.toast_signal().map(|b| b.id), Some(b1_id));
+        view.set_signal_tab(SignalFilterTab::ActionablePlus);
+        view.toggle_signal_drawer();
         cx.notify();
     });
 
     view.read_with(vcx, |view, _| {
-        assert_eq!(view.active_beacons().len(), 1);
-        assert_eq!(view.beacon_tab(), BeaconFilterTab::ActionablePlus);
-        assert!(view.show_beacons());
+        assert_eq!(view.active_signals().len(), 1);
+        assert_eq!(view.signal_tab(), SignalFilterTab::ActionablePlus);
+        assert!(view.show_signals());
         assert!(view.quiet_config().focus_mode);
-        assert!(view.toast_beacon().is_none());
+        assert!(view.toast_signal().is_none());
     });
 }

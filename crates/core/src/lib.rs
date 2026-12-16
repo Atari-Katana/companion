@@ -8,8 +8,6 @@
 //! 4. Dependencies: `uuid`, `chrono`, `serde`, `toml`, `thiserror`, `tokio::sync::broadcast`, `dirs`.
 //! 5. Relationships: Imported by every other crate in the `companion` workspace.
 
-pub mod beacon_rules;
-pub mod beacons;
 pub mod calendar;
 pub mod chat;
 pub mod config;
@@ -18,17 +16,19 @@ pub mod events;
 pub mod ids;
 pub mod library;
 pub mod persona;
+pub mod signal_rules;
+pub mod signals;
 pub mod tools;
 pub mod tuning;
 pub mod verify;
 
-pub use beacon_rules::{BeaconEvent, BeaconRule, QuietHoursConfig};
-pub use beacons::{
-    Beacon, BeaconKind, BeaconScope, BeaconSeverity, BeaconState, SalienceScore, SourceRef,
-};
 pub use calendar::{
     CalendarEvent, EventStatus, ReminderRecord, RoutineRecord, RoutineTargetKind, SyncOrigin,
     TaskPriority, TaskRecord, TaskStatus,
+};
+pub use signal_rules::{QuietHoursConfig, SignalEvent, SignalRule};
+pub use signals::{
+    SalienceScore, Signal, SignalKind, SignalScope, SignalSeverity, SignalState, SourceRef,
 };
 
 pub use chat::{ConversationRecord, EngineHealthState, MessageRecord, MessageRole, MessageStatus};
@@ -39,7 +39,7 @@ pub use config::{
 pub use error::CoreError;
 pub use events::{DomainEvent, EventBus};
 pub use ids::{
-    BeaconId, ConversationId, EventId, LibraryFileId, MessageId, OperationId, PersonaId, RoutineId,
+    ConversationId, EventId, LibraryFileId, MessageId, OperationId, PersonaId, RoutineId, SignalId,
     TaskId, ToolExecutionId, TurnId,
 };
 pub use library::{LibraryFileRecord, LibraryFileStatus};

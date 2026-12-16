@@ -142,7 +142,7 @@ fn accept_general_conversation_auto_renames_and_updates_ui() {
 }
 
 #[test]
-fn accept_event_bus_lagged_reconciles_missed_beacons() {
+fn accept_event_bus_lagged_reconciles_missed_signals() {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -184,9 +184,9 @@ fn accept_event_bus_lagged_reconciles_missed_beacons() {
 
         let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
         while tokio::time::Instant::now() < deadline {
-            if let Ok(Some(UiEvent::BeaconsUpdated { beacons, .. })) =
+            if let Ok(Some(UiEvent::SignalsUpdated { signals, .. })) =
                 tokio::time::timeout(Duration::from_millis(250), rx.recv()).await
-                && beacons
+                && signals
                     .iter()
                     .any(|b| b.title.contains("Lagged Recovery Task"))
             {
@@ -199,6 +199,6 @@ fn accept_event_bus_lagged_reconciles_missed_beacons() {
 
     assert!(
         reconciled,
-        "EventBus RecvError::Lagged must trigger evaluate_tick + BeaconsUpdated reconciliation"
+        "EventBus RecvError::Lagged must trigger evaluate_tick + SignalsUpdated reconciliation"
     );
 }

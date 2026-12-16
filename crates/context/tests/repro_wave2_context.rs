@@ -148,7 +148,7 @@ async fn repro_iss017_context_assembler_enforces_budget_and_skips_error_messages
         &ContextInputs {
             persona_system_prompt: &huge_system,
             emotion_prose: "Calm and steady.",
-            operational_beacons: "",
+            operational_signals: "",
             operational_schedule: "",
             recalled_facts: &[],
             history: &history,
@@ -248,7 +248,7 @@ async fn accept_iss017_small_budget_empty_system_and_oversized_latest_turn_trunc
         &ContextInputs {
             persona_system_prompt: "   ",
             emotion_prose: "",
-            operational_beacons: "",
+            operational_signals: "",
             operational_schedule: "",
             recalled_facts: &[],
             history: &[oversized_msg],
@@ -271,7 +271,7 @@ async fn accept_iss017_small_budget_empty_system_and_oversized_latest_turn_trunc
         &ContextInputs {
             persona_system_prompt: "System",
             emotion_prose: "",
-            operational_beacons: "",
+            operational_signals: "",
             operational_schedule: "",
             recalled_facts: &[],
             history: &[],

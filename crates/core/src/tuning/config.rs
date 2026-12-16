@@ -30,7 +30,7 @@ pub struct TuningConfig {
     pub pipeline: PipelineTuning,
     /// SQLite connection, cache, and persistence settings (8 points).
     pub storage: StorageTuning,
-    /// Library, calendar, beacons, TTS, and progress settings (10 points).
+    /// Library, calendar, signals, TTS, and progress settings (10 points).
     pub operations: OperationsTuning,
     /// Autotuner meta-control settings including 5-heartbeat cadence (8 points).
     pub autotune: AutotuneControlTuning,
@@ -318,7 +318,7 @@ pub struct VerifyTuning {
     pub step6_revise_max_tokens: u64,
     /// Sampling temperature for CoV verification steps.
     pub temperature: f64,
-    /// Reserved evidence slots for app schedule/beacons state.
+    /// Reserved evidence slots for app schedule/signals state.
     pub app_evidence_reserved_slots: u64,
     /// Number of prior turns considered as CoV evidence.
     pub recent_history_evidence_turns: u64,

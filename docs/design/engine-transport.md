@@ -45,7 +45,7 @@ Because Dreadnought (`prompt_bridge.rs:122`) sets `"enable_thinking": false` and
 
 - Each active streaming turn receives a child `CancellationToken`.
 - Cancelling drops the underlying `reqwest` SSE byte stream immediately and sends `StreamEvent::Cancelled`, allowing `crates/ui` and `crates/storage` to persist partial `content` + `reasoning_content` with `MessageStatus::Cancelled`.
-- Request timeouts differentiate `connect_timeout` (fast failure -> `EngineHealth` beacon) vs `stream_idle_timeout` (configurable, accommodating tool-buffered requests per `openai_chat.rs`).
+- Request timeouts differentiate `connect_timeout` (fast failure -> `EngineHealth` signal) vs `stream_idle_timeout` (configurable, accommodating tool-buffered requests per `openai_chat.rs`).
 - Auth headers: injects `Authorization: Bearer <key>` when `api_key` is non-empty, matching `auth_cors.rs`.
 
 ## 5. Contract Test Server (`tests/contract_server/`)

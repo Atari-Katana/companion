@@ -6,7 +6,7 @@
 //! 2. Why it exists: Prevents timer sprawl, tick backlogs, slow-subscriber stacking, and panic cascades.
 //! 3. Architectural boundaries: Background service scheduler; zero GPUI or UI-thread dependencies.
 //! 4. Dependencies: `tokio`, `tokio-util`, `async-trait`, `chrono`, `thiserror`, `tracing`, `companion-core`.
-//! 5. Relationships: Drives background tasks for `engine`, `storage`, and future `emotion`/`library`/`memory`/`calendar`/`beacons`.
+//! 5. Relationships: Drives background tasks for `engine`, `storage`, and future `emotion`/`library`/`memory`/`calendar`/`signals`.
 
 pub mod diagnostics;
 pub mod error;

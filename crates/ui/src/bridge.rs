@@ -7,11 +7,11 @@
 //! 5. Relationships: Created in `crates/app` runtime and consumed by `ChatWorkspaceView`.
 
 use companion_core::{
-    Beacon, BeaconId, BeaconRule, CalendarEvent, ConversationId, ConversationRecord,
-    EngineHealthState, EventId, EventStatus, LibraryFileId, LibraryFileRecord, MessageId,
-    MessageRecord, OperationId, PersonaId, PersonaRecord, QuietHoursConfig, RoutineId,
-    RoutineRecord, RoutineTargetKind, TaskId, TaskPriority, TaskRecord, TaskStatus,
-    ToolExecutionRecord, TurnId, TypographyConfig, VerificationReport, VerifyStage,
+    CalendarEvent, ConversationId, ConversationRecord, EngineHealthState, EventId, EventStatus,
+    LibraryFileId, LibraryFileRecord, MessageId, MessageRecord, OperationId, PersonaId,
+    PersonaRecord, QuietHoursConfig, RoutineId, RoutineRecord, RoutineTargetKind, Signal, SignalId,
+    SignalRule, TaskId, TaskPriority, TaskRecord, TaskStatus, ToolExecutionRecord, TurnId,
+    TypographyConfig, VerificationReport, VerifyStage,
 };
 use companion_emotion::EmotionInspectorState;
 use companion_heartbeat::HeartbeatDiagnostics;
@@ -183,38 +183,38 @@ pub enum UiCommand {
     ReloadTypography,
     /// Enable or disable Rig agent tool calls for subsequent turns.
     SetToolsEnabled(bool),
-    /// Acknowledge an active Attention Beacon.
-    AcknowledgeBeacon {
-        /// Target beacon ID.
-        beacon_id: BeaconId,
+    /// Acknowledge an active Signal.
+    AcknowledgeSignal {
+        /// Target signal ID.
+        signal_id: SignalId,
     },
-    /// Snooze an active Attention Beacon until an RFC 3339 timestamp.
-    SnoozeBeacon {
-        /// Target beacon ID.
-        beacon_id: BeaconId,
+    /// Snooze an active Signal until an RFC 3339 timestamp.
+    SnoozeSignal {
+        /// Target signal ID.
+        signal_id: SignalId,
         /// Target wake timestamp (RFC 3339).
         until_rfc3339: String,
     },
-    /// Resolve an open Attention Beacon.
-    ResolveBeacon {
-        /// Target beacon ID.
-        beacon_id: BeaconId,
+    /// Resolve an open Signal.
+    ResolveSignal {
+        /// Target signal ID.
+        signal_id: SignalId,
         /// Optional resolution note.
         note: Option<String>,
     },
-    /// Dismiss an open Attention Beacon.
-    DismissBeacon {
-        /// Target beacon ID.
-        beacon_id: BeaconId,
+    /// Dismiss an open Signal.
+    DismissSignal {
+        /// Target signal ID.
+        signal_id: SignalId,
     },
     /// Toggle manual Focus Mode suppression.
     SetFocusMode(bool),
-    /// Persist an updated per-kind Attention Beacon rule.
-    UpdateBeaconRule(BeaconRule),
+    /// Persist an updated per-kind Signal rule.
+    UpdateSignalRule(SignalRule),
     /// Persist updated Quiet Hours / Reduced Motion / Focus settings.
     UpdateQuietHours(QuietHoursConfig),
-    /// Request immediate Attention Beacons refresh for the active persona.
-    RefreshBeacons,
+    /// Request immediate Signals refresh for the active persona.
+    RefreshSignals,
     /// Synthesize and speak `text` aloud using the active persona's voice configuration.
     SpeakText {
         /// Text content to synthesize.
@@ -402,16 +402,16 @@ pub enum UiEvent {
     ToolsSettingChanged(bool),
     /// Live or hydrated tool invocation execution card updated.
     ToolExecutionUpdated(ToolExecutionRecord),
-    /// Scoped Attention Beacons, per-kind rules, Quiet Hours config, and optional toast updated.
-    BeaconsUpdated {
-        /// Beacons visible to the currently active persona (`Global | Persona(active)`).
-        beacons: Vec<Beacon>,
-        /// Effective per-kind rules across all 10 beacon kinds.
-        rules: Vec<BeaconRule>,
+    /// Scoped Signals, per-kind rules, Quiet Hours config, and optional toast updated.
+    SignalsUpdated {
+        /// Signals visible to the currently active persona (`Global | Persona(active)`).
+        signals: Vec<Signal>,
+        /// Effective per-kind rules across all 10 signal kinds.
+        rules: Vec<SignalRule>,
         /// Active Quiet Hours / Focus Mode / Reduced Motion settings.
         quiet_config: QuietHoursConfig,
         /// Newly arrived non-suppressed Urgent/Critical toast candidate, if any.
-        toast_beacon: Option<Box<Beacon>>,
+        toast_signal: Option<Box<Signal>>,
     },
 }
 

@@ -12,7 +12,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use companion_autotune::CompanionAutotuner;
-use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
 use companion_context::{CalibratedTokenCounter, PersistenceClassifier};
 use companion_core::tuning::install_tuning;
@@ -23,6 +22,7 @@ use companion_library::LibraryService;
 use companion_memory::EngramMemoryService;
 use companion_persona::PersonaManager;
 use companion_progress::ProgressService;
+use companion_signals::SignalService;
 use companion_storage::{ChatRepository, Database, ToolRepository, VerifyRepository};
 use companion_ui::{UiBridge, UiCommand, UiEvent};
 use companion_verify::VerificationPipeline;
@@ -31,7 +31,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::commands::{CommandContext, handle_ui_command};
-use crate::commands_beacons::spawn_beacon_event_listener;
+use crate::commands_signals::spawn_signal_event_listener;
 use crate::runtime_init::{register_heartbeat_subscribers, spawn_startup_hydrations_and_probe};
 use crate::settings_store::{load_autotune_profile, load_restored_settings};
 use crate::turn_coordinator::ConversationCoordinator;
@@ -52,7 +52,7 @@ pub struct AppRuntime {
     memory: EngramMemoryService,
     library: LibraryService,
     calendar: CalendarService,
-    beacons: BeaconService,
+    signals: SignalService,
     persona_mgr: Arc<PersonaManager>,
     autotuner: Arc<CompanionAutotuner>,
     db: Option<Database>,
@@ -100,7 +100,7 @@ impl AppRuntime {
             persona_mgr,
             library,
             calendar,
-            beacons,
+            signals,
             restored,
         ) = tokio_rt.block_on(async {
             let db = Database::open(
@@ -133,10 +133,10 @@ impl AppRuntime {
             if let Some(profile) = load_autotune_profile(&repo).await {
                 install_tuning(profile);
             }
-            let beacons = BeaconService::new(&db, event_bus.clone(), restored.quiet.clone());
-            spawn_beacon_event_listener(
+            let signals = SignalService::new(&db, event_bus.clone(), restored.quiet.clone());
+            spawn_signal_event_listener(
                 event_bus.clone(),
-                beacons.clone(),
+                signals.clone(),
                 Arc::clone(&persona_mgr),
                 event_tx.clone(),
                 shutdown.clone(),
@@ -145,8 +145,8 @@ impl AppRuntime {
             if let Err(err) = calendar.run_catchup_tick(chrono::Utc::now()).await {
                 tracing::warn!(%err, "Initial calendar catch-up tick failed");
             }
-            if let Err(err) = beacons.reconcile_startup(chrono::Utc::now()).await {
-                tracing::warn!(%err, "Initial Attention Beacons reconciliation failed");
+            if let Err(err) = signals.reconcile_startup(chrono::Utc::now()).await {
+                tracing::warn!(%err, "Initial Signals reconciliation failed");
             }
 
             Ok::<_, String>((
@@ -158,7 +158,7 @@ impl AppRuntime {
                 persona_mgr,
                 library,
                 calendar,
-                beacons,
+                signals,
                 restored,
             ))
         })?;
@@ -198,7 +198,7 @@ impl AppRuntime {
             &memory,
             &library,
             &calendar,
-            &beacons,
+            &signals,
         );
 
         let heartbeat_handle = tokio_rt.enter().tap(|| {
@@ -223,7 +223,7 @@ impl AppRuntime {
             &memory,
             &library,
             &calendar,
-            &beacons,
+            &signals,
             &verify_repo,
             &tool_repo,
             &client,
@@ -250,7 +250,7 @@ impl AppRuntime {
                 memory: memory.clone(),
                 library: library.clone(),
                 calendar: calendar.clone(),
-                beacons: beacons.clone(),
+                signals: signals.clone(),
                 classifier: PersistenceClassifier,
                 verify_pipeline,
                 verify_enabled,
@@ -303,7 +303,7 @@ impl AppRuntime {
                 memory,
                 library,
                 calendar,
-                beacons,
+                signals,
                 persona_mgr,
                 autotuner,
                 db: Some(db),
@@ -367,10 +367,10 @@ impl AppRuntime {
         &self.calendar
     }
 
-    /// Returns a reference to [`BeaconService`].
+    /// Returns a reference to [`SignalService`].
     #[must_use]
-    pub const fn beacons(&self) -> &BeaconService {
-        &self.beacons
+    pub const fn signals(&self) -> &SignalService {
+        &self.signals
     }
 
     /// Returns a reference to [`VerifyRepository`].

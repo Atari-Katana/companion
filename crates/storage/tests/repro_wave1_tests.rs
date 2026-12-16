@@ -2,14 +2,14 @@
 
 use chrono::{Duration as ChronoDuration, Utc};
 use companion_core::{
-    Beacon, BeaconKind, BeaconScope, BeaconSeverity, BeaconState, CalendarEvent, EventId,
-    EventStatus, LibraryFileId, LibraryFileRecord, LibraryFileStatus, MessageId, MessageRecord,
-    MessageRole, MessageStatus, ReminderRecord, RoutineId, RoutineRecord, RoutineTargetKind,
-    SalienceScore, SourceRef, TaskId, TaskPriority, TaskRecord, TaskStatus, VoiceMetadata,
+    CalendarEvent, EventId, EventStatus, LibraryFileId, LibraryFileRecord, LibraryFileStatus,
+    MessageId, MessageRecord, MessageRole, MessageStatus, ReminderRecord, RoutineId, RoutineRecord,
+    RoutineTargetKind, SalienceScore, Signal, SignalKind, SignalScope, SignalSeverity, SignalState,
+    SourceRef, TaskId, TaskPriority, TaskRecord, TaskStatus, VoiceMetadata,
 };
 use companion_storage::{
-    BeaconRepository, CalendarRepository, ChatRepository, Database, LibraryRepository,
-    PersonaRepository, VerifyRepository,
+    CalendarRepository, ChatRepository, Database, LibraryRepository, PersonaRepository,
+    SignalRepository, VerifyRepository,
 };
 
 fn make_task(id: TaskId, title: &str, parent: Option<TaskId>, deps: Vec<TaskId>) -> TaskRecord {
@@ -359,7 +359,7 @@ async fn accept_iss001_003_005_009_repository_edge_cases() {
         .is_err()
     );
 
-    // ISS-005: 2-persona concurrent delete_persona race + cursor/beacon cleanup
+    // ISS-005: 2-persona concurrent delete_persona race + cursor/signal cleanup
     let personas = PersonaRepository::new(db.clone());
     let p_b = personas
         .create_persona(
@@ -378,19 +378,19 @@ async fn accept_iss001_003_005_009_repository_edge_cases() {
     )
     .await
     .unwrap();
-    let beacons = BeaconRepository::new(db.clone());
-    beacons
-        .insert_beacon_tx(
-            &Beacon {
-                id: companion_core::BeaconId::new(),
-                scope: BeaconScope::Persona(p_b.id),
-                kind: BeaconKind::EmotionShift {
+    let signals = SignalRepository::new(db.clone());
+    signals
+        .insert_signal_tx(
+            &Signal {
+                id: companion_core::SignalId::new(),
+                scope: SignalScope::Persona(p_b.id),
+                kind: SignalKind::EmotionShift {
                     persona_id: p_b.id,
                     dominant_emotion: "Joy".into(),
                     delta_magnitude: 0.2,
                 },
-                severity: BeaconSeverity::Advisory,
-                state: BeaconState::Active,
+                severity: SignalSeverity::Advisory,
+                state: SignalState::Active,
                 salience: SalienceScore::new(0.5),
                 dedup_key: format!("persona:{}:test", p_b.id),
                 title: "T".into(),
@@ -421,7 +421,7 @@ async fn accept_iss001_003_005_009_repository_edge_cases() {
                 .is_none()
         );
         assert!(
-            beacons
+            signals
                 .list_for_scope(Some(p_b.id), true)
                 .await
                 .unwrap()

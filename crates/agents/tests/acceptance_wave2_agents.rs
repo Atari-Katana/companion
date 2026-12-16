@@ -7,11 +7,6 @@ use std::time::Duration;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
-use companion_agents::tools::beacons::{
-    BeaconsAckArgs, BeaconsAcknowledgeTool, BeaconsCreateArgs, BeaconsCreateTool,
-    BeaconsListActiveTool, BeaconsListArgs, BeaconsResolveArgs, BeaconsResolveTool,
-    BeaconsSnoozeArgs, BeaconsSnoozeTool,
-};
 use companion_agents::tools::calendar::{CalendarCreateEventArgs, CalendarCreateEventTool};
 use companion_agents::tools::library::{
     LibraryIngestArgs, LibraryIngestDeferredTool, LibraryListArgs, LibraryListTool,
@@ -19,21 +14,26 @@ use companion_agents::tools::library::{
 use companion_agents::tools::memory::{
     MemoryRecallArgs, MemoryRecallTool, MemoryStoreArgs, MemoryStoreTool,
 };
+use companion_agents::tools::signals::{
+    SignalsAckArgs, SignalsAcknowledgeTool, SignalsCreateArgs, SignalsCreateTool,
+    SignalsListActiveTool, SignalsListArgs, SignalsResolveArgs, SignalsResolveTool,
+    SignalsSnoozeArgs, SignalsSnoozeTool,
+};
 use companion_agents::tools::tasks::{
     TaskCreateArgs, TaskCreateTool, TaskListArgs, TaskListTool, TaskSetStatusArgs,
     TaskSetStatusTool,
 };
 use companion_agents::{AgentError, build_dreadnought_model, sanitize_args_json};
-use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
 use companion_core::{
-    BeaconScope, BeaconSeverity, EngineConfig, EventBus, LibraryFileId, LibraryFileRecord,
-    LibraryFileStatus, PersonaId, QuietHoursConfig, VoiceMetadata,
+    EngineConfig, EventBus, LibraryFileId, LibraryFileRecord, LibraryFileStatus, PersonaId,
+    QuietHoursConfig, SignalScope, SignalSeverity, VoiceMetadata,
 };
 use companion_engine::DreadnoughtClient;
 use companion_library::LibraryService;
 use companion_memory::EngramMemoryService;
 use companion_progress::ProgressService;
+use companion_signals::SignalService;
 use companion_storage::{Database, LibraryRepository, PersonaRepository};
 use rig_core::tool::{Tool, ToolContext};
 use serde_json::{Value, json};
@@ -49,7 +49,7 @@ struct ToolHarness {
     library: LibraryService,
     lib_repo: LibraryRepository,
     calendar: CalendarService,
-    beacons: BeaconService,
+    signals: SignalService,
 }
 
 async fn setup_tools() -> ToolHarness {
@@ -92,7 +92,7 @@ async fn setup_tools() -> ToolHarness {
     let library = LibraryService::new(lib_dir, &db, memory.clone(), progress, bus.clone());
     let lib_repo = LibraryRepository::new(db.clone());
     let calendar = CalendarService::new(&db, bus.clone());
-    let beacons = BeaconService::new(&db, bus, QuietHoursConfig::default());
+    let signals = SignalService::new(&db, bus, QuietHoursConfig::default());
     ToolHarness {
         _tmp: tmp,
         persona_a,
@@ -101,7 +101,7 @@ async fn setup_tools() -> ToolHarness {
         library,
         lib_repo,
         calendar,
-        beacons,
+        signals,
     }
 }
 
@@ -320,26 +320,26 @@ async fn accept_iss013_strict_trimmed_case_insensitive_validation_and_actionable
         .expect_err("missing file");
     assert_ne!(missing_lib.model_feedback(), Some("the tool failed"));
 
-    // beacons_list_active + cross-persona ack/snooze/resolve + beacons_create toast_sink
+    // signals_list_active + cross-persona ack/snooze/resolve + signals_create toast_sink
     let private_b = h
-        .beacons
+        .signals
         .create_custom(
-            BeaconScope::Persona(h.persona_b),
+            SignalScope::Persona(h.persona_b),
             "B".into(),
             "B".into(),
-            BeaconSeverity::Advisory,
+            SignalSeverity::Advisory,
             None,
             "test",
         )
         .await
         .expect("b")
-        .beacon
-        .expect("beacon");
-    let bl = BeaconsListActiveTool::new(h.persona_a, h.beacons.clone());
+        .signal
+        .expect("signal");
+    let bl = SignalsListActiveTool::new(h.persona_a, h.signals.clone());
     assert!(
         bl.call(
             &mut cx,
-            BeaconsListArgs {
+            SignalsListArgs {
                 scope: Some("  PERSONA ".into()),
                 min_severity: Some(" ADVISORY ".into()),
                 limit: 10,
@@ -351,7 +351,7 @@ async fn accept_iss013_strict_trimmed_case_insensitive_validation_and_actionable
     assert!(
         bl.call(
             &mut cx,
-            BeaconsListArgs {
+            SignalsListArgs {
                 scope: Some("other".into()),
                 min_severity: None,
                 limit: 10,
@@ -361,15 +361,15 @@ async fn accept_iss013_strict_trimmed_case_insensitive_validation_and_actionable
         .is_err()
     );
 
-    let ack_a = BeaconsAcknowledgeTool::with_persona(h.persona_a, h.beacons.clone());
-    let snz_a = BeaconsSnoozeTool::with_persona(h.persona_a, h.beacons.clone());
-    let res_a = BeaconsResolveTool::with_persona(h.persona_a, h.beacons.clone());
+    let ack_a = SignalsAcknowledgeTool::with_persona(h.persona_a, h.signals.clone());
+    let snz_a = SignalsSnoozeTool::with_persona(h.persona_a, h.signals.clone());
+    let res_a = SignalsResolveTool::with_persona(h.persona_a, h.signals.clone());
     assert!(
         ack_a
             .call(
                 &mut cx,
-                BeaconsAckArgs {
-                    beacon_id: private_b.id.to_string(),
+                SignalsAckArgs {
+                    signal_id: private_b.id.to_string(),
                     note: None
                 }
             )
@@ -380,8 +380,8 @@ async fn accept_iss013_strict_trimmed_case_insensitive_validation_and_actionable
         snz_a
             .call(
                 &mut cx,
-                BeaconsSnoozeArgs {
-                    beacon_id: private_b.id.to_string(),
+                SignalsSnoozeArgs {
+                    signal_id: private_b.id.to_string(),
                     duration_minutes: 5
                 }
             )
@@ -392,8 +392,8 @@ async fn accept_iss013_strict_trimmed_case_insensitive_validation_and_actionable
         res_a
             .call(
                 &mut cx,
-                BeaconsResolveArgs {
-                    beacon_id: companion_core::BeaconId::new().to_string(),
+                SignalsResolveArgs {
+                    signal_id: companion_core::SignalId::new().to_string(),
                     resolution_note: None,
                 },
             )
@@ -402,11 +402,11 @@ async fn accept_iss013_strict_trimmed_case_insensitive_validation_and_actionable
     );
 
     let sink = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let bc = BeaconsCreateTool::with_toast_sink(h.persona_a, h.beacons.clone(), Arc::clone(&sink));
+    let bc = SignalsCreateTool::with_toast_sink(h.persona_a, h.signals.clone(), Arc::clone(&sink));
     let bc_out = bc
         .call(
             &mut cx,
-            BeaconsCreateArgs {
+            SignalsCreateArgs {
                 title: "  Urgent Alert  ".into(),
                 summary: "  Check now ".into(),
                 severity: Some("  CRITICAL ".into()),
@@ -414,7 +414,7 @@ async fn accept_iss013_strict_trimmed_case_insensitive_validation_and_actionable
             },
         )
         .await
-        .expect("beacons_create");
+        .expect("signals_create");
     assert!(bc_out.created);
     assert_eq!(sink.lock().unwrap().len(), 1);
 }

@@ -129,7 +129,7 @@ async fn with_max_context_tokens_clamps_and_scales_completion_reserve() {
         &ContextInputs {
             persona_system_prompt: &big_system,
             emotion_prose: "",
-            operational_beacons: "",
+            operational_signals: "",
             operational_schedule: "",
             recalled_facts: &[],
             history: &[],
@@ -175,7 +175,7 @@ async fn assemble_with_estimator_packs_fewer_turns_under_stricter_estimator() {
     let inputs = ContextInputs {
         persona_system_prompt: "You are a concise assistant.",
         emotion_prose: "Calm.",
-        operational_beacons: "",
+        operational_signals: "",
         operational_schedule: "",
         recalled_facts: &[],
         history: &history,

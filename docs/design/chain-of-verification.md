@@ -26,7 +26,7 @@
 7. **Step 7 — Emit Verified Final Response & Provenance:**
    - Persist `VerificationReport` to `message_verifications` in SQLite.
    - Stream/emit the verified final answer into the chat UI + attach the `VerificationReport` to the collapsible GPUI Verification Panel.
-   - If `discrepancies.len() > 0`, publish `DomainEvent::VerificationCompleted { message_id, discrepancy_count }` so Attention Beacons can optionally signal reviewable discrepancies.
+   - If `discrepancies.len() > 0`, publish `DomainEvent::VerificationCompleted { message_id, discrepancy_count }` so Signals can optionally signal reviewable discrepancies.
 
 ## 4. UI Progress & Provenance Model
 ```rust

@@ -6,7 +6,7 @@
 //! 2. Why it exists: Provides DST-safe recurrence scheduling and loop-free event/task sync.
 //! 3. Architectural boundaries: Service crate; coordinates domain calendar rules and SQLite persistence.
 //! 4. Dependencies: `rrule`, `chrono`, `chrono-tz`, `companion-{core,storage}`, `thiserror`, `uuid`.
-//! 5. Relationships: Consumed by `crates/app`, `crates/context`, `crates/agents`, `crates/beacons`, and `crates/ui`.
+//! 5. Relationships: Consumed by `crates/app`, `crates/context`, `crates/agents`, `crates/signals`, and `crates/ui`.
 
 mod catchup;
 pub mod error;

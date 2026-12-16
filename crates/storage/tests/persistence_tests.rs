@@ -3,10 +3,10 @@
 use chrono::Utc;
 use companion_core::{
     LibraryFileId, LibraryFileRecord, LibraryFileStatus, MessageId, MessageRecord, MessageRole,
-    MessageStatus, VoiceMetadata,
+    MessageStatus, SignalId, SignalKind, SignalRule, SignalSeverity, SourceRef, VoiceMetadata,
 };
 use companion_storage::{
-    ChatRepository, Database, LibraryRepository, PersonaRepository, StorageError,
+    ChatRepository, Database, LibraryRepository, PersonaRepository, SignalRepository, StorageError,
 };
 
 #[tokio::test]
@@ -272,4 +272,143 @@ async fn library_mark_ingested_refuses_declined_and_delete_by_rel_path_works() {
             .expect("get after delete")
             .is_none()
     );
+}
+
+#[tokio::test]
+async fn migration_007_preserves_legacy_beacon_rows_as_signals() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("legacy_beacons.db");
+    let sig_id = SignalId::new();
+    let now = Utc::now().to_rfc3339();
+
+    {
+        let opts = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&db_path)
+            .create_if_missing(true);
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(opts)
+            .await
+            .expect("raw connect");
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS schema_migrations (
+                version INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                applied_at TEXT NOT NULL
+            );",
+        )
+        .execute(&pool)
+        .await
+        .expect("create schema_migrations");
+
+        let pre_migs: &[(i64, &str, &str)] = &[
+            (
+                1,
+                "001_foundation",
+                include_str!("../migrations/001_foundation.sql"),
+            ),
+            (
+                2,
+                "002_phase2_personas_and_vectors",
+                include_str!("../migrations/002_phase2_personas_and_vectors.sql"),
+            ),
+            (
+                3,
+                "003_phase3_library_and_verify",
+                include_str!("../migrations/003_phase3_library_and_verify.sql"),
+            ),
+            (
+                4,
+                "004_phase4_calendar",
+                include_str!("../migrations/004_phase4_calendar.sql"),
+            ),
+            (
+                5,
+                "005_phase6_beacons",
+                include_str!("../migrations/005_phase6_beacons.sql"),
+            ),
+            (
+                6,
+                "006_beacon_scope_isolation",
+                include_str!("../migrations/006_beacon_scope_isolation.sql"),
+            ),
+        ];
+        for &(ver, name, sql) in pre_migs {
+            sqlx::raw_sql(sql).execute(&pool).await.expect(name);
+            sqlx::query(
+                "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?1, ?2, ?3);",
+            )
+            .bind(ver)
+            .bind(name)
+            .bind(&now)
+            .execute(&pool)
+            .await
+            .expect("record pre-migration");
+        }
+
+        let kind_json = serde_json::to_string(&SignalKind::Custom {
+            category: "legacy".to_owned(),
+            metadata_json: serde_json::Value::Null,
+        })
+        .unwrap();
+        let state_json = r#"{"state":"active"}"#;
+        let src_json = serde_json::to_string(&SourceRef::None).unwrap();
+        sqlx::query(
+            "INSERT INTO attention_beacons (
+                id, scope_key, kind_key, kind_json, severity, state_kind, state_json, salience,
+                dedup_key, title, summary, source_ref_json, created_at, updated_at, expires_at,
+                escalation_count, inject_into_context
+            ) VALUES (?1, 'global', 'custom', ?2, 2, 'active', ?3, 0.75, 'legacy-dedup',
+                      'Legacy row', 'Preserved across migration 007', ?4, ?5, ?5, NULL, 0, 1);",
+        )
+        .bind(sig_id.to_string())
+        .bind(kind_json)
+        .bind(state_json)
+        .bind(src_json)
+        .bind(&now)
+        .execute(&pool)
+        .await
+        .expect("insert legacy beacon");
+
+        sqlx::query(
+            "INSERT INTO beacon_events (event_id, beacon_id, from_state, to_state, actor, reason, timestamp)
+             VALUES (?1, ?2, 'created', 'active', 'test', 'legacy seed', ?3);",
+        )
+        .bind(uuid::Uuid::now_v7().to_string())
+        .bind(sig_id.to_string())
+        .bind(&now)
+        .execute(&pool)
+        .await
+        .expect("insert legacy beacon_event");
+
+        sqlx::query(
+            "INSERT INTO beacon_rules (kind_key, enabled, min_severity, cooldown_secs, quiet_hours_bypass, inject_into_context)
+             VALUES ('custom', 1, 1, 120, 0, 1);",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert legacy beacon_rule");
+        pool.close().await;
+    }
+
+    let db = Database::open(&db_path, 5000)
+        .await
+        .expect("upgrade via migration 007");
+    let repo = SignalRepository::new(db.clone());
+    let loaded = repo
+        .get_signal(sig_id)
+        .await
+        .expect("get_signal")
+        .expect("row survived");
+    assert_eq!(loaded.title, "Legacy row");
+    assert_eq!(loaded.severity, SignalSeverity::Actionable);
+    let events = repo.list_events(sig_id).await.expect("events");
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].signal_id, sig_id);
+    let rule: SignalRule = repo
+        .load_or_default_rule("custom")
+        .await
+        .expect("load_or_default_rule");
+    assert_eq!(rule.cooldown_secs, 120);
+    db.close().await;
 }

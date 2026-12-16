@@ -1,21 +1,17 @@
 //! Single-slot right-hand `390px` Inspector Studio rendering the active [`InspectorPane`].
 //!
-//! 1. Responsibility: Renders Threads, Beacons/Settings, Schedule, Library, Personas, or Diagnostics.
+//! 1. Responsibility: Renders Threads, Signals/Settings, Schedule, Library, Personas, or Diagnostics.
 //! 2. Why it exists: Replaces multi-panel vertical stacking with a calm single-slot studio drawer.
 //! 3. Architectural boundaries: Submodule over `ChatWorkspaceView` inside `crates/ui/src/layout`.
-//! 4. Dependencies: `chrono`, `gpui`, `companion-{core,heartbeat}`, `crate::{beacons,calendar,chat,diagnostics,library_panel,persona_panel,primitives,theme}`.
+//! 4. Dependencies: `chrono`, `gpui`, `companion-{core,heartbeat}`, `crate::{signals,calendar,chat,diagnostics,library_panel,persona_panel,primitives,theme}`.
 //! 5. Relationships: Conditionally mounted on the right edge of `ChatWorkspaceView::render`.
 
 use chrono::Utc;
-use companion_core::{Beacon, FontRole, RoutineTargetKind, SourceRef, TaskPriority};
+use companion_core::{FontRole, RoutineTargetKind, Signal, SourceRef, TaskPriority};
 use companion_heartbeat::HeartbeatDiagnostics;
 use gpui::{Context, Div, FontWeight, KeyDownEvent, Window, div, prelude::*, px};
 
 use super::threads_pane::render_threads_pane;
-use crate::beacons::{
-    BeaconDrawerCallbacks, BeaconDrawerProps, BeaconSettingsCallbacks, BeaconSettingsProps,
-    render_beacon_drawer, render_beacon_settings,
-};
 use crate::bridge::UiCommand;
 use crate::calendar::editors::{
     build_create_event_cmd, build_create_routine_cmd, build_create_task_cmd,
@@ -32,6 +28,10 @@ use crate::persona_panel::{
     PersonaInputField, PersonaPanelCallbacks, PersonaPanelProps, render_persona_panel,
 };
 use crate::primitives::{ButtonTone, ui_button};
+use crate::signals::{
+    SignalDrawerCallbacks, SignalDrawerProps, SignalSettingsCallbacks, SignalSettingsProps,
+    render_signal_drawer, render_signal_settings,
+};
 use crate::text_edit::TextKeyOutcome;
 use crate::theme::{ThemeColors, apply_font_role};
 
@@ -86,7 +86,7 @@ impl ChatWorkspaceView {
 
         let body_content = match pane {
             InspectorPane::Threads => render_threads_pane(self, theme, window, cx),
-            InspectorPane::Beacons => self.render_beacons_inspector(theme, cx),
+            InspectorPane::Signals => self.render_signals_inspector(theme, cx),
             InspectorPane::Schedule => self.render_schedule_inspector(theme, window, cx),
             InspectorPane::Library => render_library_panel(
                 &self.library_files,
@@ -191,39 +191,39 @@ impl ChatWorkspaceView {
         )
     }
 
-    fn render_beacons_inspector(&self, theme: &ThemeColors, cx: &mut Context<Self>) -> Div {
+    fn render_signals_inspector(&self, theme: &ThemeColors, cx: &mut Context<Self>) -> Div {
         let mut container = div().flex().flex_col().gap_3();
-        container = container.child(render_beacon_drawer(
-            BeaconDrawerProps {
-                tab: self.beacon_tab,
-                beacons: &self.beacons,
-                show_settings: self.show_beacon_settings,
+        container = container.child(render_signal_drawer(
+            SignalDrawerProps {
+                tab: self.signal_tab,
+                signals: &self.signals,
+                show_settings: self.show_signal_settings,
                 focus_mode: self.quiet_config.focus_mode,
                 is_streaming: self.is_streaming(),
                 fonts: &self.fonts,
                 theme,
             },
-            BeaconDrawerCallbacks {
-                on_select_tab: |this: &mut Self, tab| this.beacon_tab = tab,
-                on_inspect: Self::inspect_beacon_source,
-                on_ask_persona: Self::ask_persona_about_beacon,
-                on_acknowledge: |this: &mut Self, beacon_id| {
-                    this.send_cmd(UiCommand::AcknowledgeBeacon { beacon_id });
+            SignalDrawerCallbacks {
+                on_select_tab: |this: &mut Self, tab| this.signal_tab = tab,
+                on_inspect: Self::inspect_signal_source,
+                on_ask_persona: Self::ask_persona_about_signal,
+                on_acknowledge: |this: &mut Self, signal_id| {
+                    this.send_cmd(UiCommand::AcknowledgeSignal { signal_id });
                 },
-                on_snooze_until: |this: &mut Self, beacon_id, until: chrono::DateTime<Utc>| {
-                    this.send_cmd(UiCommand::SnoozeBeacon {
-                        beacon_id,
+                on_snooze_until: |this: &mut Self, signal_id, until: chrono::DateTime<Utc>| {
+                    this.send_cmd(UiCommand::SnoozeSignal {
+                        signal_id,
                         until_rfc3339: until.to_rfc3339(),
                     });
                 },
-                on_resolve: |this: &mut Self, beacon_id| {
-                    this.send_cmd(UiCommand::ResolveBeacon {
-                        beacon_id,
+                on_resolve: |this: &mut Self, signal_id| {
+                    this.send_cmd(UiCommand::ResolveSignal {
+                        signal_id,
                         note: Some("resolved in UI".to_owned()),
                     });
                 },
-                on_dismiss: |this: &mut Self, beacon_id| {
-                    this.send_cmd(UiCommand::DismissBeacon { beacon_id });
+                on_dismiss: |this: &mut Self, signal_id| {
+                    this.send_cmd(UiCommand::DismissSignal { signal_id });
                 },
                 on_toggle_focus: |this: &mut Self| {
                     let next = !this.quiet_config.focus_mode;
@@ -231,29 +231,29 @@ impl ChatWorkspaceView {
                     this.send_cmd(UiCommand::SetFocusMode(next));
                 },
                 on_toggle_settings: |this: &mut Self| {
-                    this.show_beacon_settings = !this.show_beacon_settings;
+                    this.show_signal_settings = !this.show_signal_settings;
                 },
-                on_refresh: |this: &mut Self| this.send_cmd(UiCommand::RefreshBeacons),
+                on_refresh: |this: &mut Self| this.send_cmd(UiCommand::RefreshSignals),
             },
             cx,
         ));
 
-        if self.show_beacon_settings {
-            container = container.child(render_beacon_settings(
-                BeaconSettingsProps {
+        if self.show_signal_settings {
+            container = container.child(render_signal_settings(
+                SignalSettingsProps {
                     quiet_cfg: &self.quiet_config,
-                    rules: &self.beacon_rules,
-                    beacons: &self.beacons,
+                    rules: &self.signal_rules,
+                    signals: &self.signals,
                     fonts: &self.fonts,
                     theme,
                 },
-                BeaconSettingsCallbacks {
+                SignalSettingsCallbacks {
                     on_update_quiet: |this: &mut Self, cfg: companion_core::QuietHoursConfig| {
                         this.quiet_config = cfg.clone();
                         this.send_cmd(UiCommand::UpdateQuietHours(cfg));
                     },
-                    on_update_rule: |this: &mut Self, rule: companion_core::BeaconRule| {
-                        this.send_cmd(UiCommand::UpdateBeaconRule(rule));
+                    on_update_rule: |this: &mut Self, rule: companion_core::SignalRule| {
+                        this.send_cmd(UiCommand::UpdateSignalRule(rule));
                     },
                 },
                 cx,
@@ -318,7 +318,7 @@ impl ChatWorkspaceView {
         )
     }
 
-    fn inspect_beacon_source(&mut self, src: SourceRef) {
+    fn inspect_signal_source(&mut self, src: SourceRef) {
         match src {
             SourceRef::CalendarEvent(_) => {
                 self.set_inspector(Some(InspectorPane::Schedule));
@@ -344,12 +344,12 @@ impl ChatWorkspaceView {
         }
     }
 
-    fn ask_persona_about_beacon(&mut self, b: &Beacon) {
-        let prompt = format!("[Beacon: {}] {}", b.title, b.summary);
+    fn ask_persona_about_signal(&mut self, b: &Signal) {
+        let prompt = format!("[Signal: {}] {}", b.title, b.summary);
         if self.is_streaming() {
             self.composer.set_text(prompt);
             self.action_banner_error =
-                Some("Stream in progress; beacon prompt staged in composer.".to_owned());
+                Some("Stream in progress; signal prompt staged in composer.".to_owned());
         } else if let Some(cid) = self.active_conversation {
             self.send_cmd(UiCommand::SendMessage {
                 conversation_id: cid,

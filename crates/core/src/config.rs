@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::beacon_rules::QuietHoursConfig;
 use crate::error::CoreError;
+use crate::signal_rules::QuietHoursConfig;
 
 /// Top-level application configuration persisted as TOML.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -29,8 +29,9 @@ pub struct AppConfig {
     pub verify: VerifyConfig,
     /// Personal knowledge library root directory (defaults to `~/library`).
     pub library_dir: PathBuf,
-    /// Attention Beacons quiet hours, focus mode, reduced motion, and context thresholds.
-    pub beacons: QuietHoursConfig,
+    /// Signals quiet hours, focus mode, reduced motion, and context thresholds.
+    #[serde(alias = "beacons")]
+    pub signals: QuietHoursConfig,
 }
 
 /// Connection settings for Dreadnought (`infernix-serve` or `infernix-launcher`).
@@ -258,7 +259,7 @@ impl Default for AppConfig {
             progress: ProgressConfig::default(),
             verify: VerifyConfig::default(),
             library_dir: default_library_dir(),
-            beacons: QuietHoursConfig::default(),
+            signals: QuietHoursConfig::default(),
         }
     }
 }

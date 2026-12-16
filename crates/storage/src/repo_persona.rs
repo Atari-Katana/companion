@@ -194,7 +194,7 @@ impl PersonaRepository {
             .bind(format!("persona_cursor_{id}"))
             .execute(&mut *tx)
             .await?;
-        sqlx::query("DELETE FROM attention_beacons WHERE scope_key = ?1;")
+        sqlx::query("DELETE FROM signals WHERE scope_key = ?1;")
             .bind(format!("persona:{id}"))
             .execute(&mut *tx)
             .await?;

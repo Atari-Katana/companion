@@ -55,6 +55,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "006_beacon_scope_isolation",
         sql: include_str!("../migrations/006_beacon_scope_isolation.sql"),
     },
+    Migration {
+        version: 7,
+        name: "007_rename_beacons_to_signals",
+        sql: include_str!("../migrations/007_rename_beacons_to_signals.sql"),
+    },
 ];
 
 /// Managed SQLite WAL database pool.

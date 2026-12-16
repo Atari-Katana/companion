@@ -8,7 +8,6 @@
 //! 4. Dependencies: `gpui`, `pulldown-cmark`, `ttf-parser`, `tokio::sync`, `companion-{core,heartbeat,progress}`.
 //! 5. Relationships: Launched by `crates/app` and tested via `#[gpui::test]` in `tests/ui_tests.rs`.
 
-pub mod beacons;
 pub mod bridge;
 pub mod calendar;
 pub mod chat;
@@ -19,6 +18,7 @@ pub mod markdown;
 pub mod persona_panel;
 pub mod primitives;
 pub mod progress_window;
+pub mod signals;
 pub mod text_edit;
 pub mod text_input;
 pub mod theme;

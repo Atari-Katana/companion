@@ -3,15 +3,15 @@
 //! 1. Responsibility: Manages conversation state, theme mode, single-slot inspector, and 4-region layout.
 //! 2. Why it exists: Serves as the root interactive GPUI view of Companion.
 //! 3. Architectural boundaries: GPUI view layer; sends `UiCommand` and receives `UiEvent`/`watch` snapshots.
-//! 4. Dependencies: `gpui`, `tokio`, `companion-{core,heartbeat,progress}`, `crate::{beacons,bridge,chat,layout,library_panel,text_input,theme,typography}`.
+//! 4. Dependencies: `gpui`, `tokio`, `companion-{core,heartbeat,progress}`, `crate::{signals,bridge,chat,layout,library_panel,text_input,theme,typography}`.
 //! 5. Relationships: Created by `crates/app/src/gui.rs` and tested in `crates/ui/tests/`.
 
 use std::collections::{HashMap, HashSet};
 
 use companion_core::{
-    Beacon, BeaconRule, BeaconState, CalendarEvent, ConversationId, ConversationRecord,
-    EngineHealthState, LibraryFileRecord, MessageId, MessageRecord, MessageStatus, PersonaId,
-    PersonaRecord, QuietHoursConfig, RoutineRecord, TaskPriority, TaskRecord, ToolExecutionRecord,
+    CalendarEvent, ConversationId, ConversationRecord, EngineHealthState, LibraryFileRecord,
+    MessageId, MessageRecord, MessageStatus, PersonaId, PersonaRecord, QuietHoursConfig,
+    RoutineRecord, Signal, SignalRule, SignalState, TaskPriority, TaskRecord, ToolExecutionRecord,
     VerificationReport, VerifyStage,
 };
 use companion_emotion::EmotionInspectorState;
@@ -20,7 +20,6 @@ use companion_progress::ProgressSnapshot;
 use gpui::{Context, FocusHandle, Focusable, GpuSpecs, ScrollHandle, Window, div, prelude::*};
 use tokio::sync::{mpsc, watch};
 
-use crate::beacons::BeaconFilterTab;
 use crate::bridge::{UiBridge, UiCommand, UiEvent};
 use crate::calendar::CalendarTab;
 use crate::chat::composer::ChatComposer;
@@ -29,6 +28,7 @@ use crate::layout::{
     ActivityRailCallbacks, ActivityRailProps, InspectorPane, StatusFooterProps,
     render_activity_rail, render_status_footer,
 };
+use crate::signals::SignalFilterTab;
 use crate::text_input::UiTextInput;
 use crate::theme::{ThemeColors, ThemeMode};
 use crate::typography::FontManager;
@@ -83,13 +83,13 @@ pub struct ChatWorkspaceView {
     pub(crate) engine_banner_error: Option<String>,
     pub(crate) action_banner_error: Option<String>,
     pub(crate) active_inspector: Option<InspectorPane>,
-    pub(crate) show_beacon_settings: bool,
-    pub(crate) beacon_pulse: bool,
-    pub(crate) beacon_tab: BeaconFilterTab,
-    pub(crate) beacons: Vec<Beacon>,
-    pub(crate) beacon_rules: Vec<BeaconRule>,
+    pub(crate) show_signal_settings: bool,
+    pub(crate) signal_pulse: bool,
+    pub(crate) signal_tab: SignalFilterTab,
+    pub(crate) signals: Vec<Signal>,
+    pub(crate) signal_rules: Vec<SignalRule>,
     pub(crate) quiet_config: QuietHoursConfig,
-    pub(crate) toast_beacon: Option<Beacon>,
+    pub(crate) toast_signal: Option<Signal>,
     pub(crate) toast_generation: u64,
     pub(crate) gpu_specs: Option<GpuSpecs>,
     pub(crate) platform_label: String,
@@ -225,13 +225,13 @@ impl ChatWorkspaceView {
             engine_banner_error: None,
             action_banner_error: None,
             active_inspector: None,
-            show_beacon_settings: false,
-            beacon_pulse: false,
-            beacon_tab: BeaconFilterTab::All,
-            beacons: Vec::new(),
-            beacon_rules: Vec::new(),
+            show_signal_settings: false,
+            signal_pulse: false,
+            signal_tab: SignalFilterTab::All,
+            signals: Vec::new(),
+            signal_rules: Vec::new(),
             quiet_config: QuietHoursConfig::default(),
-            toast_beacon: None,
+            toast_signal: None,
             toast_generation: 0,
             gpu_specs,
             platform_label,
@@ -288,7 +288,7 @@ impl ChatWorkspaceView {
             other => {
                 let prev_gen = self.toast_generation;
                 self.apply_ui_event(other);
-                if self.toast_beacon.is_some() && self.toast_generation != prev_gen {
+                if self.toast_signal.is_some() && self.toast_generation != prev_gen {
                     let generation = self.toast_generation;
                     let secs = self.quiet_config.toast_timeout_secs.clamp(1, 60);
                     cx.spawn(async move |this, cx| {
@@ -396,12 +396,12 @@ impl Render for ChatWorkspaceView {
                 active_inspector: self.active_inspector,
                 focus_mode: self.quiet_config.focus_mode,
                 thread_count: self.conversations.len(),
-                active_beacon_count: self
-                    .beacons
+                active_signal_count: self
+                    .signals
                     .iter()
-                    .filter(|b| b.state == BeaconState::Active)
+                    .filter(|b| b.state == SignalState::Active)
                     .count(),
-                beacon_pulse: self.beacon_pulse && !self.quiet_config.reduced_motion,
+                signal_pulse: self.signal_pulse && !self.quiet_config.reduced_motion,
                 schedule_count: self.calendar_events.len() + self.calendar_tasks.len(),
                 pending_library_count: new_lib_files.len(),
                 fonts: &self.fonts,
@@ -455,18 +455,18 @@ impl Render for ChatWorkspaceView {
                 persona_name: &self.persona_name,
                 emotion_summary: emotion_summary.as_deref(),
                 fact_count: self.fact_count,
-                beacons: &self.beacons,
-                beacons_open: self.active_inspector == Some(InspectorPane::Beacons),
+                signals: &self.signals,
+                signals_open: self.active_inspector == Some(InspectorPane::Signals),
                 focus_mode: self.quiet_config.focus_mode,
                 reduced_motion: self.quiet_config.reduced_motion,
-                beacon_pulse: self.beacon_pulse,
+                signal_pulse: self.signal_pulse,
                 heartbeat: &hb_snap,
                 fonts: &self.fonts,
                 theme: &theme,
             },
             cx,
             |this, cx| {
-                this.toggle_beacon_drawer();
+                this.toggle_signal_drawer();
                 cx.notify();
             },
         );
@@ -480,7 +480,7 @@ impl Render for ChatWorkspaceView {
             .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
                 let ks = &ev.keystroke;
                 if ks.modifiers.control && ks.modifiers.shift && ks.key.eq_ignore_ascii_case("b") {
-                    this.toggle_beacon_drawer();
+                    this.toggle_signal_drawer();
                     cx.notify();
                 } else if ks.key == "escape" && this.active_inspector.is_some() {
                     this.set_inspector(None);

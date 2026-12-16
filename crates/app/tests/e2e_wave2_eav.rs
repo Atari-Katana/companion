@@ -1,4 +1,4 @@
-//! E2E Wave 2A acceptance tests for combined `tools_enabled && verify_enabled` and `beacons_create` toast propagation.
+//! E2E Wave 2A acceptance tests for combined `tools_enabled && verify_enabled` and `signals_create` toast propagation.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -50,10 +50,10 @@ async fn spawn_eav_server(state: EavMockState) -> SocketAddr {
                                         "role": "assistant",
                                         "content": "",
                                         "tool_calls": [{
-                                            "id": "call_beacon",
+                                            "id": "call_signal",
                                             "type": "function",
                                             "function": {
-                                                "name": "beacons_create",
+                                                "name": "signals_create",
                                                 "arguments": "{\"title\":\"Reactor Alert\",\"summary\":\"Check core temp\",\"severity\":\"critical\",\"expires_in_minutes\":30}"
                                             }
                                         }]
@@ -85,16 +85,16 @@ async fn spawn_eav_server(state: EavMockState) -> SocketAddr {
                         .unwrap_or("");
 
                     let reply = if sys.contains("Extract up to") {
-                        json!({"questions": ["What alert beacon was created?"]}).to_string()
+                        json!({"questions": ["What alert signal was created?"]}).to_string()
                     } else if sys.contains("Answer the verification question using ONLY") {
                         st.step3_prompts.lock().unwrap().push(usr.to_owned());
-                        if usr.contains("EXECUTED TOOL EVIDENCE") && usr.contains("beacons_create") {
+                        if usr.contains("EXECUTED TOOL EVIDENCE") && usr.contains("signals_create") {
                             st.step3_saw_tool_evidence.store(true, Ordering::Release);
                         }
                         if usr.contains("TOOL_DRAFT_SECRET") {
                             st.step3_leaked_draft.store(true, Ordering::Release);
                         }
-                        "Tool evidence shows critical beacon Reactor Alert was created."
+                        "Tool evidence shows critical signal Reactor Alert was created."
                             .to_owned()
                     } else if sys.contains("Compare the Draft") {
                         json!({
@@ -107,7 +107,7 @@ async fn spawn_eav_server(state: EavMockState) -> SocketAddr {
                         })
                         .to_string()
                     } else if sys.contains("Revise the draft") {
-                        "Verified: Critical beacon Reactor Alert created.".to_owned()
+                        "Verified: Critical signal Reactor Alert created.".to_owned()
                     } else {
                         json!({"facts": []}).to_string()
                     };
@@ -129,7 +129,7 @@ async fn spawn_eav_server(state: EavMockState) -> SocketAddr {
 }
 
 #[test]
-fn e2e_tools_and_verify_enabled_isolates_draft_and_surfaces_beacon_toast() {
+fn e2e_tools_and_verify_enabled_isolates_draft_and_surfaces_signal_toast() {
     let helper_rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -198,7 +198,7 @@ fn e2e_tools_and_verify_enabled_isolates_draft_and_surfaces_beacon_toast() {
         cmd_tx
             .send(UiCommand::SendMessage {
                 conversation_id: cid,
-                text: "Create a critical Reactor Alert beacon and confirm.".to_owned(),
+                text: "Create a critical Reactor Alert signal and confirm.".to_owned(),
             })
             .await
             .expect("send msg");
@@ -216,13 +216,13 @@ fn e2e_tools_and_verify_enabled_isolates_draft_and_surfaces_beacon_toast() {
             {
                 match ev {
                     UiEvent::ToolExecutionUpdated(rec)
-                        if rec.tool_name == "beacons_create"
+                        if rec.tool_name == "signals_create"
                             && rec.status == ToolExecutionStatus::Completed =>
                     {
                         tool_completed = true;
                     }
-                    UiEvent::BeaconsUpdated {
-                        toast_beacon: Some(b),
+                    UiEvent::SignalsUpdated {
+                        toast_signal: Some(b),
                         ..
                     } if b.title == "Reactor Alert" => {
                         saw_toast = true;
@@ -245,13 +245,13 @@ fn e2e_tools_and_verify_enabled_isolates_draft_and_surfaces_beacon_toast() {
             }
         }
 
-        assert!(tool_completed, "expected beacons_create tool completion");
-        assert!(saw_toast, "expected beacons_create urgent toast");
+        assert!(tool_completed, "expected signals_create tool completion");
+        assert!(saw_toast, "expected signals_create urgent toast");
         assert!(saw_report, "expected VerificationReportReady");
         assert!(saw_finished, "expected StreamFinished");
         assert_eq!(
             final_delta,
-            "Verified: Critical beacon Reactor Alert created."
+            "Verified: Critical signal Reactor Alert created."
         );
     });
 

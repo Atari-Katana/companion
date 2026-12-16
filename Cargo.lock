@@ -1244,7 +1244,6 @@ dependencies = [
  "chrono",
  "companion-agents",
  "companion-autotune",
- "companion-beacons",
  "companion-calendar",
  "companion-context",
  "companion-core",
@@ -1255,6 +1254,7 @@ dependencies = [
  "companion-memory",
  "companion-persona",
  "companion-progress",
+ "companion-signals",
  "companion-storage",
  "companion-ui",
  "companion-verify",
@@ -1277,13 +1277,13 @@ dependencies = [
  "axum",
  "bytes",
  "chrono",
- "companion-beacons",
  "companion-calendar",
  "companion-core",
  "companion-engine",
  "companion-library",
  "companion-memory",
  "companion-progress",
+ "companion-signals",
  "companion-storage",
  "criterion",
  "futures",
@@ -1316,25 +1316,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
-]
-
-[[package]]
-name = "companion-beacons"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "chrono-tz",
- "companion-core",
- "companion-storage",
- "criterion",
- "rrule",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uuid",
 ]
 
 [[package]]
@@ -1497,6 +1478,25 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "companion-signals"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "companion-core",
+ "companion-storage",
+ "criterion",
+ "rrule",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

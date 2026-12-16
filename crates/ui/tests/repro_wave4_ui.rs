@@ -8,10 +8,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use chrono::Utc;
 use companion_core::{
-    Beacon, BeaconId, BeaconKind, BeaconRule, BeaconScope, BeaconSeverity, BeaconState,
     ConversationId, ConversationRecord, EngineHealthState, MessageId, MessageRecord, MessageRole,
-    MessageStatus, PersonaId, PersonaRecord, QuietHoursConfig, SalienceScore, SourceRef,
-    TypographyConfig, VerificationQa, VerificationReport, VerifyStage, VoiceMetadata,
+    MessageStatus, PersonaId, PersonaRecord, QuietHoursConfig, SalienceScore, Signal, SignalId,
+    SignalKind, SignalRule, SignalScope, SignalSeverity, SignalState, SourceRef, TypographyConfig,
+    VerificationQa, VerificationReport, VerifyStage, VoiceMetadata,
 };
 use companion_emotion::EmotionInspectorState;
 use companion_heartbeat::HeartbeatDiagnostics;
@@ -72,18 +72,18 @@ fn sample_emotion(persona_id: PersonaId, label: &str) -> EmotionInspectorState {
     }
 }
 
-fn sample_beacon(id: BeaconId) -> Beacon {
+fn sample_signal(id: SignalId) -> Signal {
     let now = Utc::now();
-    Beacon {
+    Signal {
         id,
-        scope: BeaconScope::Global,
-        kind: BeaconKind::EngineHealth {
+        scope: SignalScope::Global,
+        kind: SignalKind::EngineHealth {
             status: "unreachable".to_owned(),
             latency_ms: None,
             error_summary: Some("timeout".to_owned()),
         },
-        severity: BeaconSeverity::Critical,
-        state: BeaconState::Active,
+        severity: SignalSeverity::Critical,
+        state: SignalState::Active,
         salience: SalienceScore::new(0.95),
         dedup_key: "engine:health".to_owned(),
         title: "Engine Unreachable".to_owned(),
@@ -367,29 +367,29 @@ async fn repro_iss029_hydrated_clears_per_thread_verify_and_reasoning(cx: &mut T
 }
 
 #[gpui::test]
-async fn repro_iss029_opening_beacons_clears_toast_beacon(cx: &mut TestAppContext) {
+async fn repro_iss029_opening_signals_clears_toast_signal(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (bridge, _cmd_rx) = make_test_bridge();
     let (view, vcx) =
         cx.add_window_view(|_, cx| ChatWorkspaceView::new(bridge, None, "Test".to_owned(), cx));
-    let b1 = sample_beacon(BeaconId::new());
+    let b1 = sample_signal(SignalId::new());
 
     view.update(vcx, |view, cx| {
-        view.apply_ui_event(UiEvent::BeaconsUpdated {
-            beacons: vec![b1.clone()],
-            rules: vec![BeaconRule::default_for_kind("engine_health")],
+        view.apply_ui_event(UiEvent::SignalsUpdated {
+            signals: vec![b1.clone()],
+            rules: vec![SignalRule::default_for_kind("engine_health")],
             quiet_config: QuietHoursConfig::default(),
-            toast_beacon: Some(Box::new(b1)),
+            toast_signal: Some(Box::new(b1)),
         });
-        assert!(view.toast_beacon().is_some());
-        view.set_inspector(Some(InspectorPane::Beacons));
+        assert!(view.toast_signal().is_some());
+        view.set_inspector(Some(InspectorPane::Signals));
         cx.notify();
     });
 
     view.read_with(vcx, |view, _| {
         assert!(
-            view.toast_beacon().is_none(),
-            "ISS-029: opening InspectorPane::Beacons must clear transient toast_beacon"
+            view.toast_signal().is_none(),
+            "ISS-029: opening InspectorPane::Signals must clear transient toast_signal"
         );
     });
 }

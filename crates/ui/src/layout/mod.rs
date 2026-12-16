@@ -3,7 +3,7 @@
 //! 1. Responsibility: Defines `InspectorPane` and renders the rail, studio inspector, and footer.
 //! 2. Why it exists: Enforces a calm editorial workbench without stacked top panels or side crowding.
 //! 3. Architectural boundaries: Layout shell within `crates/ui`; delegates sub-panel contents cleanly.
-//! 4. Dependencies: `gpui`, `chrono`, `companion-{core,emotion,heartbeat}`, `crate::{beacons,calendar,chat,diagnostics,library_panel,persona_panel,primitives,theme,typography}`.
+//! 4. Dependencies: `gpui`, `chrono`, `companion-{core,emotion,heartbeat}`, `crate::{signals,calendar,chat,diagnostics,library_panel,persona_panel,primitives,theme,typography}`.
 //! 5. Relationships: Mounted by `ChatWorkspaceView::render` in `crates/ui/src/chat/view.rs`.
 
 pub mod activity_rail;
@@ -19,8 +19,8 @@ pub use status_footer::{StatusFooterProps, render_status_footer};
 pub enum InspectorPane {
     /// Conversation thread switcher and creation drawer.
     Threads,
-    /// Attention Beacons queue and Rules/Quiet-Hours settings.
-    Beacons,
+    /// Signals queue and Rules/Quiet-Hours settings.
+    Signals,
     /// Calendar Day/Week/Agenda, Tasks, and Routines workbench.
     Schedule,
     /// `~/library` personal knowledge files and ingestion queue.
@@ -35,7 +35,7 @@ impl InspectorPane {
     /// Ordered sequence of navigation panes rendered along the vertical Activity Rail.
     pub const ALL: [Self; 6] = [
         Self::Threads,
-        Self::Beacons,
+        Self::Signals,
         Self::Schedule,
         Self::Library,
         Self::Personas,
@@ -47,7 +47,7 @@ impl InspectorPane {
     pub const fn title(self) -> &'static str {
         match self {
             Self::Threads => "Threads",
-            Self::Beacons => "Attention Beacons",
+            Self::Signals => "Signals",
             Self::Schedule => "Calendar & Tasks",
             Self::Library => "Personal Library",
             Self::Personas => "Personas & Emotion",
@@ -60,7 +60,7 @@ impl InspectorPane {
     pub const fn code(self) -> &'static str {
         match self {
             Self::Threads => "TH",
-            Self::Beacons => "BC",
+            Self::Signals => "SG",
             Self::Schedule => "SC",
             Self::Library => "LB",
             Self::Personas => "PS",
@@ -73,7 +73,7 @@ impl InspectorPane {
     pub const fn short_label(self) -> &'static str {
         match self {
             Self::Threads => "Threads",
-            Self::Beacons => "Beacons",
+            Self::Signals => "Signals",
             Self::Schedule => "Plan",
             Self::Library => "Library",
             Self::Personas => "Persona",

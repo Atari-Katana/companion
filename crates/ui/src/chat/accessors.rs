@@ -3,21 +3,21 @@
 //! 1. Responsibility: Exposes view state getters and panel toggles used by sub-views and GPUI tests.
 //! 2. Why it exists: Keeps `crates/ui/src/chat/state.rs` well below the 500-line ceiling.
 //! 3. Architectural boundaries: Submodule of `chat::view`; pure in-memory accessors.
-//! 4. Dependencies: `companion-{core,emotion}`, `crate::{beacons,calendar,chat,layout,theme,typography}`.
+//! 4. Dependencies: `companion-{core,emotion}`, `crate::{signals,calendar,chat,layout,theme,typography}`.
 //! 5. Relationships: Methods defined here live on `super::view::ChatWorkspaceView`.
 
 use companion_core::{
-    Beacon, BeaconState, CalendarEvent, ConversationId, ConversationRecord, LibraryFileRecord,
-    LibraryFileStatus, MessageId, MessageRecord, PersonaRecord, QuietHoursConfig, RoutineRecord,
+    CalendarEvent, ConversationId, ConversationRecord, LibraryFileRecord, LibraryFileStatus,
+    MessageId, MessageRecord, PersonaRecord, QuietHoursConfig, RoutineRecord, Signal, SignalState,
     TaskRecord, ToolExecutionRecord, VerificationReport, VerifyStage,
 };
 use companion_emotion::EmotionInspectorState;
 
-use crate::beacons::BeaconFilterTab;
 use crate::calendar::CalendarTab;
 use crate::chat::composer::ChatComposer;
 use crate::chat::view::ChatWorkspaceView;
 use crate::layout::InspectorPane;
+use crate::signals::SignalFilterTab;
 use crate::theme::ThemeMode;
 use crate::typography::FontManager;
 
@@ -152,41 +152,41 @@ impl ChatWorkspaceView {
         &mut self.composer
     }
 
-    /// Returns all currently scoped Attention Beacons sorted by salience.
+    /// Returns all currently scoped Signals sorted by salience.
     #[must_use]
-    pub fn beacons(&self) -> &[Beacon] {
-        &self.beacons
+    pub fn signals(&self) -> &[Signal] {
+        &self.signals
     }
 
-    /// Returns active scoped Attention Beacons.
+    /// Returns active scoped Signals.
     #[must_use]
-    pub fn active_beacons(&self) -> Vec<&Beacon> {
-        self.beacons
+    pub fn active_signals(&self) -> Vec<&Signal> {
+        self.signals
             .iter()
-            .filter(|b| b.state == BeaconState::Active)
+            .filter(|b| b.state == SignalState::Active)
             .collect()
     }
 
-    /// Returns the current Beacon Drawer filter tab.
+    /// Returns the current Signal Drawer filter tab.
     #[must_use]
-    pub const fn beacon_tab(&self) -> BeaconFilterTab {
-        self.beacon_tab
+    pub const fn signal_tab(&self) -> SignalFilterTab {
+        self.signal_tab
     }
 
-    /// Selects a Beacon Drawer filter tab.
-    pub fn set_beacon_tab(&mut self, tab: BeaconFilterTab) {
-        self.beacon_tab = tab;
+    /// Selects a Signal Drawer filter tab.
+    pub fn set_signal_tab(&mut self, tab: SignalFilterTab) {
+        self.signal_tab = tab;
     }
 
-    /// Returns true if the Attention Beacons Inspector pane is currently open.
+    /// Returns true if the Signals Inspector pane is currently open.
     #[must_use]
-    pub fn show_beacons(&self) -> bool {
-        self.active_inspector == Some(InspectorPane::Beacons)
+    pub fn show_signals(&self) -> bool {
+        self.active_inspector == Some(InspectorPane::Signals)
     }
 
-    /// Toggles the Attention Beacon Drawer visibility.
-    pub fn toggle_beacon_drawer(&mut self) {
-        self.toggle_inspector(InspectorPane::Beacons);
+    /// Toggles the Signal Drawer visibility.
+    pub fn toggle_signal_drawer(&mut self) {
+        self.toggle_inspector(InspectorPane::Signals);
     }
 
     /// Returns the currently active single-slot right-hand [`InspectorPane`], if any.
@@ -198,9 +198,9 @@ impl ChatWorkspaceView {
     /// Explicitly opens or closes the single-slot Inspector Studio.
     pub fn set_inspector(&mut self, pane: Option<InspectorPane>) {
         self.active_inspector = pane;
-        if pane == Some(InspectorPane::Beacons) {
-            self.beacon_pulse = false;
-            if self.toast_beacon.take().is_some() {
+        if pane == Some(InspectorPane::Signals) {
+            self.signal_pulse = false;
+            if self.toast_signal.take().is_some() {
                 self.toast_generation = self.toast_generation.wrapping_add(1);
             }
         }
@@ -228,22 +228,22 @@ impl ChatWorkspaceView {
         self.theme_mode
     }
 
-    /// Returns the active transient toast beacon, if any.
+    /// Returns the active transient toast signal, if any.
     #[must_use]
-    pub const fn toast_beacon(&self) -> Option<&Beacon> {
-        self.toast_beacon.as_ref()
+    pub const fn toast_signal(&self) -> Option<&Signal> {
+        self.toast_signal.as_ref()
     }
 
-    /// Returns the monotonic generation counter for the current transient toast beacon.
+    /// Returns the monotonic generation counter for the current transient toast signal.
     #[must_use]
     pub const fn toast_generation(&self) -> u64 {
         self.toast_generation
     }
 
-    /// Dismisses the active toast beacon only if `generation` matches the current generation.
+    /// Dismisses the active toast signal only if `generation` matches the current generation.
     pub fn dismiss_toast_if_generation(&mut self, generation: u64) -> bool {
-        if self.toast_generation == generation && self.toast_beacon.is_some() {
-            self.toast_beacon = None;
+        if self.toast_generation == generation && self.toast_signal.is_some() {
+            self.toast_signal = None;
             self.toast_generation = self.toast_generation.wrapping_add(1);
             true
         } else {
@@ -251,9 +251,9 @@ impl ChatWorkspaceView {
         }
     }
 
-    /// Manually dismisses the active toast beacon and advances its generation counter.
+    /// Manually dismisses the active toast signal and advances its generation counter.
     pub fn dismiss_toast(&mut self) {
-        if self.toast_beacon.take().is_some() {
+        if self.toast_signal.take().is_some() {
             self.toast_generation = self.toast_generation.wrapping_add(1);
         }
     }
@@ -282,10 +282,10 @@ impl ChatWorkspaceView {
         self.engine_model.as_deref()
     }
 
-    /// Returns whether the Beacon pulse highlight is active.
+    /// Returns whether the Signal pulse highlight is active.
     #[must_use]
-    pub const fn beacon_pulse(&self) -> bool {
-        self.beacon_pulse
+    pub const fn signal_pulse(&self) -> bool {
+        self.signal_pulse
     }
 
     /// Returns hydrated conversations for the active persona.

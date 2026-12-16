@@ -4,7 +4,7 @@
 //! 2. Why it exists: Keeps `service.rs` cleanly decomposed below the 500-line ceiling.
 //! 3. Architectural boundaries: Service helper methods implemented on `super::service::CalendarService`.
 //! 4. Dependencies: `chrono`, `companion-core`, `crate::{error,recurrence,service}`.
-//! 5. Relationships: Invoked by `CalendarProcessorSubscriber`, `turn_runner.rs`, and Phase 6 beacons.
+//! 5. Relationships: Invoked by `CalendarProcessorSubscriber`, `turn_runner.rs`, and Phase 6 signals.
 
 use chrono::{DateTime, TimeDelta, Utc};
 use companion_core::{

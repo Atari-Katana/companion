@@ -150,11 +150,11 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         )
         .await
         .unwrap_or_default();
-    let beacons_block = ctx
-        .beacons
+    let signals_block = ctx
+        .signals
         .format_context_block(
             persona_id,
-            tuning.operations.beacons_context_token_budget as usize,
+            tuning.operations.signals_context_token_budget as usize,
         )
         .await
         .unwrap_or_default();
@@ -172,7 +172,7 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
             &ContextInputs {
                 persona_system_prompt: &snap.persona.system_prompt,
                 emotion_prose: &emotion_view.prompt_prose,
-                operational_beacons: &beacons_block,
+                operational_signals: &signals_block,
                 operational_schedule: &schedule_block,
                 recalled_facts: &recalled_facts,
                 history: &history,
@@ -266,7 +266,7 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
 
     let canonical_prior = build_prior_history_messages(&assembled.messages);
     let post_req = if verify_on {
-        let app_data_evidence = [beacons_block.trim(), schedule_block.trim()]
+        let app_data_evidence = [signals_block.trim(), schedule_block.trim()]
             .into_iter()
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
@@ -275,7 +275,7 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
             tool_repo: ctx.tool_repo.clone(),
             library: ctx.library.clone(),
             calendar: ctx.calendar.clone(),
-            beacons: ctx.beacons.clone(),
+            signals: ctx.signals.clone(),
             system_preamble: extract_system_preamble(&assembled.messages),
             prior_history: canonical_prior,
         });
@@ -300,7 +300,7 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
             memory: ctx.memory.clone(),
             library: ctx.library.clone(),
             calendar: ctx.calendar.clone(),
-            beacons: ctx.beacons.clone(),
+            signals: ctx.signals.clone(),
             persona_mgr: Arc::clone(&ctx.persona_mgr),
             system_preamble: extract_system_preamble(&assembled.messages),
             prior_history: canonical_prior,

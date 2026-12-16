@@ -3,7 +3,7 @@
 //! 1. Responsibility: Runs `VerificationPipeline` (plus optional Rig tools), forwards stage progress, and saves reports cleanly.
 //! 2. Why it exists: Keeps `turn_runner.rs` well under 500 lines and isolates CoV + tool-draft execution cleanly.
 //! 3. Architectural boundaries: Background Tokio turn helper.
-//! 4. Dependencies: `tokio`, `companion-{agents,beacons,calendar,core,engine,library,memory,storage,ui,verify}`.
+//! 4. Dependencies: `tokio`, `companion-{agents,signals,calendar,core,engine,library,memory,storage,ui,verify}`.
 //! 5. Relationships: Invoked by `crates/app/src/turn_runner.rs` when `verify_enabled` is true.
 
 use std::sync::Arc;
@@ -12,21 +12,21 @@ use std::time::Duration;
 use companion_agents::{
     AgentDefinition, AgentError, AgentExecutionService, AgentServices, to_rig_history_from_prompt,
 };
-use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
 use companion_core::{MessageRecord, ToolExecutionRecord, ToolExecutionStatus};
 use companion_engine::{ChatPromptMessage, DreadnoughtClient};
 use companion_library::LibraryService;
 use companion_memory::EngramMemoryService;
 use companion_persona::PersonaManager;
+use companion_signals::SignalService;
 use companion_storage::{ToolRepository, VerifyRepository};
 use companion_ui::UiEvent;
 use companion_verify::{VerificationPipeline, VerifyError, VerifyTurnRequest};
 use tokio::sync::mpsc;
 
 use crate::commands::emit_library_files;
-use crate::commands_beacons::emit_beacons_for_persona;
 use crate::commands_calendar::emit_calendar_state;
+use crate::commands_signals::emit_signals_for_persona;
 use crate::turn_lifecycle::{
     PostTurnRequest, TurnFinalizer, TurnOutcome, TurnTerminalStatus, send_cancellable_ui,
 };
@@ -36,7 +36,7 @@ pub(crate) struct VerifiedAgentContext {
     pub tool_repo: ToolRepository,
     pub library: LibraryService,
     pub calendar: CalendarService,
-    pub beacons: BeaconService,
+    pub signals: SignalService,
     pub system_preamble: String,
     pub prior_history: Vec<ChatPromptMessage>,
 }
@@ -99,7 +99,7 @@ pub(crate) async fn run_verified_turn(mut args: VerifyTurnArgs) -> Option<PostTu
             memory: args.memory.clone(),
             library: ag.library.clone(),
             calendar: ag.calendar.clone(),
-            beacons: ag.beacons.clone(),
+            signals: ag.signals.clone(),
             tool_repo: ag.tool_repo,
             updates_tx: Some(tool_tx),
         };
@@ -130,8 +130,8 @@ pub(crate) async fn run_verified_turn(mut args: VerifyTurnArgs) -> Option<PostTu
                 if !res.tool_executions.is_empty() || saw_completed_tool {
                     emit_calendar_state(&ag.calendar, &event_tx).await;
                     emit_library_files(&ag.library, &event_tx).await;
-                    let toast = res.toast_beacons.into_iter().next();
-                    emit_beacons_for_persona(&ag.beacons, persona_id, &event_tx, toast).await;
+                    let toast = res.toast_signals.into_iter().next();
+                    emit_signals_for_persona(&ag.signals, persona_id, &event_tx, toast).await;
                     if let Ok(facts) = args.memory.list_persona_facts(persona_id).await {
                         let _ = event_tx
                             .send(UiEvent::MemoryFactsUpdated {
@@ -168,7 +168,7 @@ pub(crate) async fn run_verified_turn(mut args: VerifyTurnArgs) -> Option<PostTu
                 {
                     emit_calendar_state(&ag.calendar, &event_tx).await;
                     emit_library_files(&ag.library, &event_tx).await;
-                    emit_beacons_for_persona(&ag.beacons, persona_id, &event_tx, None).await;
+                    emit_signals_for_persona(&ag.signals, persona_id, &event_tx, None).await;
                 }
                 let status = if matches!(err, AgentError::Cancelled)
                     || cancel.is_cancelled()

@@ -2,7 +2,7 @@
 
 ## 1. Responsibilities & Boundaries
 - Classifies incoming user turns and completed assistant turns into a 7-category persistence taxonomy.
-- Assembles the final token-budgeted prompt sent to Dreadnought, combining: Persona System Prompt, Natural-Language Emotion State, `[ACTIVE ATTENTION BEACONS]`, Upcoming Calendar/Tasks, Recalled Engram Memories, Library Context, and Rolling Conversation Window.
+- Assembles the final token-budgeted prompt sent to Dreadnought, combining: Persona System Prompt, Natural-Language Emotion State, `[ACTIVE SIGNALS]`, Upcoming Calendar/Tasks, Recalled Engram Memories, Library Context, and Rolling Conversation Window.
 - Pure Rust domain/service logic; classifier tier 1 is 100% deterministic and unit-testable without any LLM.
 
 ## 2. Seven-Category Persistence Taxonomy
@@ -14,7 +14,7 @@
 | 3 | `RelationshipHistory` | Interpersonal dynamics, tone preferences, shared callbacks, trust cues | `jamjet-engram` (`Relationship` + `Fact` category `"relationship"`) + `atrium-emotion` affect cue | Persona-scoped permanent |
 | 4 | `TemporaryContext` | Current session topic clarifications, working examples, transient constraints | Rolling conversational window (`messages` SQLite history) | Bounded by session window token budget |
 | 5 | `ActiveTaskContext` | Immediate multi-step coding/research problem, open tool goals | Rolling window + `MemoryTier::Working` (short TTL) | Cleared/superseded when task completes |
-| 6 | `AlwaysInjectedOperational` | Active persona instructions, live Attention Beacons, imminent deadlines, safety rules | Recomputed fresh per turn in `[OPERATIONAL CONTEXT]` system block | Never duplicated into Engram facts |
+| 6 | `AlwaysInjectedOperational` | Active persona instructions, live Signals, imminent deadlines, safety rules | Recomputed fresh per turn in `[OPERATIONAL CONTEXT]` system block | Never duplicated into Engram facts |
 | 7 | `Ephemeral` | Greetings, filler ("ok", "thanks", "lol"), transient typos, cancelled stubs | Not persisted to Engram (chat log only if turn committed) | Do not extract or embed |
 
 ## 3. Two-Tier Classification Architecture
@@ -26,7 +26,7 @@
      - Temporal/event markers ("yesterday", "today we decided", "last week", "finished") -> `EpisodicMemory`.
      - Relational cues ("remember how we", "thank you for", "you always", tone feedback) -> `RelationshipHistory`.
      - Active work markers ("right now", "this error", "fix this", "step 2", open tool calls) -> `ActiveTaskContext`.
-     - Operational markers (system alerts, active beacons, calendar injections) -> `AlwaysInjectedOperational`.
+     - Operational markers (system alerts, active signals, calendar injections) -> `AlwaysInjectedOperational`.
      - Default fallback for normal conversational turns -> `TemporaryContext`.
    - Emits `ClassificationDecision { category, confidence: f32, uncertain: bool, rationale: &'static str }`.
    - When `confidence < 0.65`, sets `uncertain = true` and logs structured classification telemetry (`tracing::debug!`).
@@ -37,6 +37,6 @@
 
 Given `max_context_tokens` (from `/v1/models` `max_model_len`, reserving `max_completion_tokens` headroom):
 1. **Priority 1 (Always Included, Capped):** Persona System Prompt + `[AFFECTIVE STATE]` (natural language from `crates/emotion`).
-2. **Priority 2 (Always Operational, Capped at e.g. 10% budget):** `[ACTIVE ATTENTION BEACONS]` (top-N active `Global` + active `PersonaId` beacons with `inject_into_context == true` and `salience >= threshold`) + `[UPCOMING SCHEDULE]` (relevant calendar/tasks within horizon).
+2. **Priority 2 (Always Operational, Capped at e.g. 10% budget):** `[ACTIVE SIGNALS]` (top-N active `Global` + active `PersonaId` signals with `inject_into_context == true` and `salience >= threshold`) + `[UPCOMING SCHEDULE]` (relevant calendar/tasks within horizon).
 3. **Priority 3 (Budgeted ~25% remaining):** Recalled Engram Memories & Library Chunks (`crates/memory`).
 4. **Priority 4 (Remaining budget):** Rolling recent conversation turns (newest-first packing so latest context is never truncated).

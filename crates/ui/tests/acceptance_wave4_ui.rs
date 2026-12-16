@@ -4,10 +4,10 @@ use std::collections::HashSet;
 
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use companion_core::{
-    Beacon, BeaconId, BeaconKind, BeaconRule, BeaconScope, BeaconSeverity, BeaconState,
     ConversationId, ConversationRecord, EngineHealthState, FontRole, MessageId, MessageRecord,
     MessageRole, MessageStatus, OperationId, PersonaId, PersonaRecord, QuietHoursConfig,
-    SalienceScore, SourceRef, TypographyConfig, VerificationQa, VerificationReport, VerifyStage,
+    SalienceScore, Signal, SignalId, SignalKind, SignalRule, SignalScope, SignalSeverity,
+    SignalState, SourceRef, TypographyConfig, VerificationQa, VerificationReport, VerifyStage,
     VoiceMetadata,
 };
 use companion_emotion::EmotionInspectorState;
@@ -83,7 +83,7 @@ fn sample_emotion(persona_id: PersonaId, label: &str) -> EmotionInspectorState {
 }
 
 #[gpui::test]
-async fn iss026_ctrl_shift_b_toggles_beacons_without_inserting_char_and_ctrl_enter_ignored(
+async fn iss026_ctrl_shift_b_toggles_signals_without_inserting_char_and_ctrl_enter_ignored(
     cx: &mut TestAppContext,
 ) {
     cx.executor().allow_parking();
@@ -115,12 +115,12 @@ async fn iss026_ctrl_shift_b_toggles_beacons_without_inserting_char_and_ctrl_ent
 
     vcx.simulate_keystrokes("ctrl-shift-b");
     view.read_with(vcx, |view, _| {
-        assert_eq!(view.active_inspector(), Some(InspectorPane::Beacons));
+        assert_eq!(view.active_inspector(), Some(InspectorPane::Signals));
     });
     let text_after_shortcut = view.update(vcx, |view, _| view.composer_mut().text().to_owned());
     assert_eq!(
         text_after_shortcut, "hello",
-        "Ctrl+Shift+B must toggle Beacons without inserting 'B'"
+        "Ctrl+Shift+B must toggle Signals without inserting 'B'"
     );
 
     vcx.simulate_keystrokes("ctrl-enter alt-enter");
@@ -207,7 +207,7 @@ fn iss028_schedule_when_bounds_and_local_day_timezone_conversion() {
 }
 
 #[gpui::test]
-async fn iss029_state_isolation_conversations_updated_streaming_and_beacons(
+async fn iss029_state_isolation_conversations_updated_streaming_and_signals(
     cx: &mut TestAppContext,
 ) {
     cx.executor().allow_parking();
@@ -352,17 +352,17 @@ async fn iss029_state_isolation_conversations_updated_streaming_and_beacons(
                 created_at: Utc::now(),
             }),
         });
-        view.set_inspector(Some(InspectorPane::Beacons));
-        let b = Beacon {
-            id: BeaconId::new(),
-            scope: BeaconScope::Global,
-            kind: BeaconKind::EngineHealth {
+        view.set_inspector(Some(InspectorPane::Signals));
+        let b = Signal {
+            id: SignalId::new(),
+            scope: SignalScope::Global,
+            kind: SignalKind::EngineHealth {
                 status: "unavailable".to_owned(),
                 latency_ms: None,
                 error_summary: None,
             },
-            severity: BeaconSeverity::Critical,
-            state: BeaconState::Active,
+            severity: SignalSeverity::Critical,
+            state: SignalState::Active,
             salience: SalienceScore::new(0.9),
             dedup_key: "engine:health".to_owned(),
             title: "Down".to_owned(),
@@ -374,19 +374,19 @@ async fn iss029_state_isolation_conversations_updated_streaming_and_beacons(
             escalation_count: 0,
             inject_into_context: true,
         };
-        view.apply_ui_event(UiEvent::BeaconsUpdated {
-            beacons: vec![b.clone()],
-            rules: vec![BeaconRule::default_for_kind("engine_health")],
+        view.apply_ui_event(UiEvent::SignalsUpdated {
+            signals: vec![b.clone()],
+            rules: vec![SignalRule::default_for_kind("engine_health")],
             quiet_config: QuietHoursConfig::default(),
-            toast_beacon: Some(Box::new(b)),
+            toast_signal: Some(Box::new(b)),
         });
         cx.notify();
     });
 
     view.read_with(vcx, |view, _| {
         assert!(view.verification_stage(msg_a).is_none());
-        assert!(!view.beacon_pulse());
-        assert!(view.toast_beacon().is_none());
+        assert!(!view.signal_pulse());
+        assert!(view.toast_signal().is_none());
     });
 }
 

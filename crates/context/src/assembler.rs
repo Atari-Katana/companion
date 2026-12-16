@@ -1,6 +1,6 @@
 //! Priority-based, token-budgeted conversational prompt assembler.
 //!
-//! 1. Responsibility: Combines system prompt, emotion, operational beacons/schedule, Engram memory, and rolling turns.
+//! 1. Responsibility: Combines system prompt, emotion, operational signals/schedule, Engram memory, and rolling turns.
 //! 2. Why it exists: Enforces model context limits cleanly while preserving latest turns and critical alerts.
 //! 3. Architectural boundaries: Pure deterministic prompt builder; zero I/O or database queries.
 //! 4. Dependencies: `companion-{core,engine,memory}`, `jamjet-engram`.
@@ -46,8 +46,8 @@ pub struct ContextInputs<'a> {
     pub persona_system_prompt: &'a str,
     /// Natural-language affective prose from `crates/emotion`.
     pub emotion_prose: &'a str,
-    /// Formatted `[ACTIVE ATTENTION BEACONS]` block (empty if none active).
-    pub operational_beacons: &'a str,
+    /// Formatted `[ACTIVE SIGNALS]` block (empty if none active).
+    pub operational_signals: &'a str,
     /// Formatted `[UPCOMING SCHEDULE]` block (empty if none upcoming).
     pub operational_schedule: &'a str,
     /// Recalled Engram memories + ingested Library chunks.
@@ -170,12 +170,12 @@ impl ContextAssembler {
             }
         }
 
-        // Priority 2: Always-injected operational context (beacons + schedule), capped cleanly.
+        // Priority 2: Always-injected operational context (signals + schedule), capped cleanly.
         let remaining_after_p1 = sys_text_budget.saturating_sub(est.estimate(&sys_content));
         let op_budget = ((total_budget * self.config.operational_pct) / 100)
             .min(remaining_after_p1.saturating_sub(2));
         let mut op_block = String::new();
-        for piece in [inputs.operational_beacons, inputs.operational_schedule] {
+        for piece in [inputs.operational_signals, inputs.operational_schedule] {
             let t = neutralize_control_tokens(piece.trim());
             let t = t.as_ref();
             if t.is_empty() {
@@ -369,7 +369,7 @@ mod tests {
             &ContextInputs {
                 persona_system_prompt: "You are helpful.",
                 emotion_prose: "You feel calm.",
-                operational_beacons: "[ACTIVE ATTENTION BEACONS]\n- Deadline soon",
+                operational_signals: "[ACTIVE SIGNALS]\n- Deadline soon",
                 operational_schedule: "",
                 recalled_facts: &[],
                 history: &history,
@@ -379,11 +379,7 @@ mod tests {
 
         assert_eq!(assembled.retained_history_turns, 1);
         assert_eq!(assembled.messages[1].content, "LATEST_TURN_MUST_STAY");
-        assert!(
-            assembled.messages[0]
-                .content
-                .contains("ACTIVE ATTENTION BEACONS")
-        );
+        assert!(assembled.messages[0].content.contains("ACTIVE SIGNALS"));
     }
 
     #[test]
@@ -436,7 +432,7 @@ mod tests {
             &ContextInputs {
                 persona_system_prompt: "Helpful.",
                 emotion_prose: "",
-                operational_beacons: "",
+                operational_signals: "",
                 operational_schedule: "",
                 recalled_facts: &[],
                 history: &history,

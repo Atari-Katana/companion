@@ -92,17 +92,17 @@ async fn workbench_uses_victorian_parchment_and_single_slot_inspector(cx: &mut T
 
         view.toggle_inspector(InspectorPane::Threads);
         assert_eq!(view.active_inspector(), Some(InspectorPane::Threads));
-        assert!(!view.show_beacons());
+        assert!(!view.show_signals());
 
-        // Switching to Beacons replaces Threads in the single right-hand slot.
-        view.toggle_inspector(InspectorPane::Beacons);
-        assert_eq!(view.active_inspector(), Some(InspectorPane::Beacons));
-        assert!(view.show_beacons());
+        // Switching to Signals replaces Threads in the single right-hand slot.
+        view.toggle_inspector(InspectorPane::Signals);
+        assert_eq!(view.active_inspector(), Some(InspectorPane::Signals));
+        assert!(view.show_signals());
 
         // Re-toggling the active pane closes the inspector cleanly.
-        view.toggle_inspector(InspectorPane::Beacons);
+        view.toggle_inspector(InspectorPane::Signals);
         assert_eq!(view.active_inspector(), None);
-        assert!(!view.show_beacons());
+        assert!(!view.show_signals());
         cx.notify();
     });
 }

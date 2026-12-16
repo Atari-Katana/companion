@@ -4,20 +4,21 @@
 //! 2. Why it exists: Keeps `runtime.rs` and `turn_runner.rs` well below the 500-line ceiling.
 //! 3. Architectural boundaries: Application runtime helpers backed by `ChatRepository`.
 //! 4. Dependencies: `serde_json`, `tracing`, `companion-{core,storage,ui}`.
-//! 5. Relationships: Called by `runtime.rs`, `commands.rs`, `commands_beacons.rs`, and `turn_runner.rs`.
+//! 5. Relationships: Called by `runtime.rs`, `commands.rs`, `commands_signals.rs`, and `turn_runner.rs`.
 
 use std::path::Path;
 
-use companion_beacons::BeaconService;
 use companion_core::tuning::{CURRENT_PROFILE_VERSION, TuningConfig};
 use companion_core::{AppConfig, ConversationId, PersonaId, QuietHoursConfig, TypographyConfig};
+use companion_signals::SignalService;
 use companion_storage::ChatRepository;
 use companion_ui::UiEvent;
 use companion_ui::typography::loader::scan_and_validate_fonts;
 
 use crate::commands::CommandContext;
 
-const KEY_QUIET_CONFIG: &str = "beacons_quiet_config";
+const KEY_QUIET_CONFIG: &str = "signals_quiet_config";
+const LEGACY_KEY_QUIET_CONFIG: &str = "beacons_quiet_config";
 const KEY_VERIFY_ENABLED: &str = "verify_enabled";
 const KEY_TOOLS_ENABLED: &str = "tools_enabled";
 const KEY_AUTOTUNE_PROFILE: &str = "autotune_profile";
@@ -64,11 +65,17 @@ pub(crate) async fn load_restored_settings(
     defaults: &AppConfig,
 ) -> RestoredSettings {
     let _ = repo.reconcile_stale_streaming_messages().await;
-    let quiet = match repo.get_app_state(KEY_QUIET_CONFIG).await {
-        Ok(Some(raw)) => BeaconService::deserialize_quiet_config(&raw)
-            .unwrap_or_else(|_| defaults.beacons.clone()),
-        _ => defaults.beacons.clone(),
+    let raw_quiet = match repo.get_app_state(KEY_QUIET_CONFIG).await {
+        Ok(Some(raw)) => Some(raw),
+        _ => repo
+            .get_app_state(LEGACY_KEY_QUIET_CONFIG)
+            .await
+            .ok()
+            .flatten(),
     };
+    let quiet = raw_quiet
+        .and_then(|raw| SignalService::deserialize_quiet_config(&raw).ok())
+        .unwrap_or_else(|| defaults.signals.clone());
     let verify_enabled = match repo.get_app_state(KEY_VERIFY_ENABLED).await {
         Ok(Some(raw)) => parse_bool_setting(&raw).unwrap_or(defaults.verify.enabled_by_default),
         _ => defaults.verify.enabled_by_default,
@@ -86,10 +93,10 @@ pub(crate) async fn load_restored_settings(
 
 /// Persists `QuietHoursConfig` to `app_state`.
 pub(crate) async fn persist_quiet_config(repo: &ChatRepository, cfg: &QuietHoursConfig) {
-    match BeaconService::serialize_quiet_config(cfg) {
+    match SignalService::serialize_quiet_config(cfg) {
         Ok(json) => {
             if let Err(err) = repo.set_app_state(KEY_QUIET_CONFIG, &json).await {
-                tracing::warn!(%err, "Failed to persist beacons_quiet_config");
+                tracing::warn!(%err, "Failed to persist signals_quiet_config");
             }
         }
         Err(err) => tracing::warn!(%err, "Failed to serialize QuietHoursConfig"),

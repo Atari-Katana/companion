@@ -8,16 +8,16 @@
 
 ### Core Types
 - **IDs (`ids.rs`):** Newtypes wrapping `uuid::Uuid` (`Serialize`, `Deserialize`, `Display`, `Hash`, `Eq`):
-  - `PersonaId`, `ConversationId`, `MessageId`, `OperationId`, `TaskId`, `EventId`, `RoutineId`, `BeaconId` (UUIDv7), `LibraryFileId`, `ToolExecutionId`.
+  - `PersonaId`, `ConversationId`, `MessageId`, `OperationId`, `TaskId`, `EventId`, `RoutineId`, `SignalId` (UUIDv7), `LibraryFileId`, `ToolExecutionId`.
 - **Config (`config.rs`):** Root `AppConfig` serialized to `~/.config/dreadnought-chat/config.toml`:
   - `EngineConfig`: `base_url` (default `http://127.0.0.1:1234`, overridden by `DREADNOUGHT_URL`), `api_key: Option<String>`, `model_id: Option<String>`, `request_timeout_secs`, `connect_timeout_secs`.
   - `TypographyConfig`: 5 independent `FontRoleConfig` entries (`ui`, `chat_body`, `headings`, `monospace`, `code_blocks`), each specifying `family`, `size_px`, `weight`, `line_height`, `fallbacks: Vec<String>`, plus `fonts_dir: PathBuf`.
   - `ProgressConfig`: `visibility_threshold_ms` (default `500`).
   - `VerifyConfig`: `enabled_by_default`, `max_questions`, `max_tokens_per_step`.
-  - `BeaconsConfig`: `quiet_hours_start`, `quiet_hours_end`, `focus_mode`, `reduced_motion`, `toast_timeout_secs`, `context_injection_limit`, `context_min_salience`.
+  - `SignalsConfig`: `quiet_hours_start`, `quiet_hours_end`, `focus_mode`, `reduced_motion`, `toast_timeout_secs`, `context_injection_limit`, `context_min_salience`.
   - `StorageConfig`: `database_path`, `busy_timeout_ms`.
 - **Event Bus (`events.rs`):** `tokio::sync::broadcast::Sender<DomainEvent>` wrapped in `EventBus`:
-  - `DomainEvent` variants: `EngineHealthChanged`, `PersonaSwitched`, `EmotionUpdated`, `LibraryFilesDetected`, `VerificationCompleted`, `MemoryConsolidated`, `CalendarDue`, `TaskStateChanged`, `AgentActionRequired`, `BeaconChanged`.
+  - `DomainEvent` variants: `EngineHealthChanged`, `PersonaSwitched`, `EmotionUpdated`, `LibraryFilesDetected`, `VerificationCompleted`, `MemoryConsolidated`, `CalendarDue`, `TaskStateChanged`, `AgentActionRequired`, `SignalChanged`.
 
 ---
 
@@ -54,8 +54,8 @@
    - `task_dependencies (task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, depends_on_task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, PRIMARY KEY (task_id, depends_on_task_id))`
    - `routines (id TEXT PRIMARY KEY, title TEXT NOT NULL, rrule TEXT NOT NULL, timezone TEXT NOT NULL, target_kind TEXT NOT NULL, template_json TEXT NOT NULL, last_materialized_until TEXT, enabled INTEGER NOT NULL DEFAULT 1)`
    - `reminders (id TEXT PRIMARY KEY, source_kind TEXT NOT NULL, source_id TEXT NOT NULL, fire_at TEXT NOT NULL, fired_at TEXT, dismissed_at TEXT)`
-4. **`004_beacons.sql`**:
-   - `attention_beacons`, `beacon_events`, `beacon_rules` (detailed in `docs/design/attention-beacons.md`).
+4. **`004_signals.sql`**:
+   - `signals`, `signal_events`, `signal_rules` (detailed in `docs/design/signals.md`).
 5. **`005_engram_vectors.sql`**:
    - `engram_vectors (fact_id TEXT PRIMARY KEY, scope_key TEXT NOT NULL, org_id TEXT NOT NULL, user_id TEXT, embedding_blob BLOB NOT NULL, norm REAL NOT NULL, metadata_json TEXT NOT NULL, updated_at TEXT NOT NULL)` with `INDEX idx_engram_vectors_scope ON engram_vectors(scope_key)`.
 

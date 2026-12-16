@@ -7,8 +7,8 @@
 - Initializes `tracing-subscriber` (structured logs + optional JSON log file).
 - Loads `AppConfig` from TOML + `DREADNOUGHT_URL` override; ensures `~/library` and `fonts/` directories exist.
 - Spawns dedicated multi-threaded Tokio runtime (`tokio::runtime::Builder::new_multi_thread().enable_all()`).
-- Opens SQLite pool (`crates/storage`), runs `PRAGMA integrity_check` + migrations, reconciles `attention_beacons`, restores active persona + emotion snapshot + last active conversation.
-- Initializes `HeartbeatService`, `ProgressService`, `EngramMemoryService`, `LibraryService`, `CalendarService`, `BeaconEngine`, and `RigAgentService`.
+- Opens SQLite pool (`crates/storage`), runs `PRAGMA integrity_check` + migrations, reconciles `signals`, restores active persona + emotion snapshot + last active conversation.
+- Initializes `HeartbeatService`, `ProgressService`, `EngramMemoryService`, `LibraryService`, `CalendarService`, `SignalEngine`, and `RigAgentService`.
 - Starts GPUI via `gpui_platform::application().run(...)`, opens the primary window, logs `window.gpu_specs()` + `cx.platform_info()`, and drives graceful shutdown on window close / SIGINT.
 
 ---
@@ -16,15 +16,15 @@
 ## 2. `crates/ui` — GPUI Views, Typography & Interactions
 
 ### Layout Topology
-- **Top Chrome / Header Bar:** Active persona badge (avatar + name + current mood pill), model/engine health status dot, `Focus Mode` toggle, and **Beacon Rail** (active count badge, highest severity indicator, reduced-motion pulse on new `Actionable+` beacons).
+- **Top Chrome / Header Bar:** Active persona badge (avatar + name + current mood pill), model/engine health status dot, `Focus Mode` toggle, and **Signal Rail** (active count badge, highest severity indicator, reduced-motion pulse on new `Actionable+` signals).
 - **Left Navigation Rail:** Switchable workspace panels:
   1. **Chat** (conversation list + streaming thread + composer + CoV toggle + Persona selector)
   2. **Personas** (CRUD, portrait picker, system prompt editor, voice metadata editor, live Emotion & State Inspector)
   3. **Library** (`~/library` status table, New File action cards: `Ingest Now` / `Defer` / `Decline`, re-scan button)
   4. **Calendar & Tasks** (Day / Week / Agenda views, Task list with subtasks/dependencies, Routine editor, Reminder settings)
-  5. **Diagnostics & Settings** (Typography 5-role editor + `fonts/` reload warnings, Heartbeat live subscriber table, Beacon Rules & Quiet Hours settings, Salience Inspector)
-- **Right Slide-Over Beacon Drawer (`Ctrl+Shift+B`):** Salience-ranked active/snoozed beacon cards (`Inspect / Jump`, `Ask Persona`, `Acknowledge`, `Snooze`, `Resolve`, `Dismiss`).
-- **Floating Toast Surface:** Non-blocking top-right toast reserved strictly for `Urgent` / `Critical` beacons when not suppressed by Quiet Hours / Focus Mode.
+  5. **Diagnostics & Settings** (Typography 5-role editor + `fonts/` reload warnings, Heartbeat live subscriber table, Signal Rules & Quiet Hours settings, Salience Inspector)
+- **Right Slide-Over Signal Drawer (`Ctrl+Shift+B`):** Salience-ranked active/snoozed signal cards (`Inspect / Jump`, `Ask Persona`, `Acknowledge`, `Snooze`, `Resolve`, `Dismiss`).
+- **Floating Toast Surface:** Non-blocking top-right toast reserved strictly for `Urgent` / `Critical` signals when not suppressed by Quiet Hours / Focus Mode.
 - **Threshold-Triggered Progress Window:** Secondary GPUI window opened automatically when any `ProgressService` operation exceeds `visibility_threshold_ms` (default 500ms); auto-closes on completion or error (surfacing exact error in main window).
 
 ### Chat Stream Rendering

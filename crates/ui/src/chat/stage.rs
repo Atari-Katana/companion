@@ -10,7 +10,6 @@ use companion_core::{FontRole, LibraryFileRecord, OperationId};
 use companion_progress::OperationFailure;
 use gpui::{Context, Div, FontWeight, SharedString, Window, div, prelude::*, px};
 
-use crate::beacons::render_beacon_toast;
 use crate::bridge::UiCommand;
 use crate::chat::composer::{ComposerAction, ComposerProps};
 use crate::chat::message_view::{MessageCardProps, MessageVerifyContext, render_message_card};
@@ -18,6 +17,7 @@ use crate::chat::view::ChatWorkspaceView;
 use crate::layout::InspectorPane;
 use crate::library_panel::render_new_files_banner;
 use crate::primitives::{ButtonTone, section_eyebrow, ui_button};
+use crate::signals::render_signal_toast;
 use crate::theme::{ThemeColors, apply_font_role};
 use crate::typography::FontManager;
 
@@ -144,14 +144,14 @@ pub fn render_empty_stage(persona_name: &str, fonts: &FontManager, theme: &Theme
                     apply_font_role(div(), fonts, FontRole::ChatBody)
                         .text_color(theme.text_muted)
                         .child(
-                            "Local-first reasoning, Engram memory, Rig tools, Chain of Verification, and Attention Beacons stay cleanly separated without clutter.",
+                            "Local-first reasoning, Engram memory, Rig tools, Chain of Verification, and Signals stay cleanly separated without clutter.",
                         ),
                 )
                 .child(
                     apply_font_role(div(), fonts, FontRole::Monospace)
                         .text_xs()
                         .text_color(theme.text_muted)
-                        .child("Shortcuts: Enter Send · Shift+Enter Newline · Ctrl+Shift+B Beacons · Esc Close Drawer"),
+                        .child("Shortcuts: Enter Send · Shift+Enter Newline · Ctrl+Shift+B Signals · Esc Close Drawer"),
                 ),
         )
 }
@@ -308,17 +308,17 @@ impl ChatWorkspaceView {
             ));
         }
 
-        if let Some(ref toast) = self.toast_beacon
-            && self.active_inspector != Some(InspectorPane::Beacons)
+        if let Some(ref toast) = self.toast_signal
+            && self.active_inspector != Some(InspectorPane::Signals)
         {
-            center_col = center_col.child(render_beacon_toast(
+            center_col = center_col.child(render_signal_toast(
                 toast,
                 self.quiet_config.toast_timeout_secs,
                 &self.fonts,
                 theme,
                 cx,
                 |this: &mut Self| {
-                    this.set_inspector(Some(InspectorPane::Beacons));
+                    this.set_inspector(Some(InspectorPane::Signals));
                 },
                 |this: &mut Self, _| {
                     this.dismiss_toast();

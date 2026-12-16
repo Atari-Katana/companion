@@ -11,17 +11,17 @@ use chrono::Utc;
 use companion_agents::{
     AgentDefinition, AgentError, AgentExecutionService, AgentServices, to_rig_history,
 };
-use companion_beacons::BeaconService;
 use companion_calendar::CalendarService;
 use companion_core::{
-    BeaconScope, BeaconSeverity, BeaconState, ConversationId, EngineConfig, EventBus,
-    LibraryFileId, LibraryFileRecord, LibraryFileStatus, MessageId, MessageRecord, MessageRole,
-    MessageStatus, PersonaId, QuietHoursConfig, ToolExecutionStatus, VoiceMetadata,
+    ConversationId, EngineConfig, EventBus, LibraryFileId, LibraryFileRecord, LibraryFileStatus,
+    MessageId, MessageRecord, MessageRole, MessageStatus, PersonaId, QuietHoursConfig, SignalScope,
+    SignalSeverity, SignalState, ToolExecutionStatus, VoiceMetadata,
 };
 use companion_engine::DreadnoughtClient;
 use companion_library::LibraryService;
 use companion_memory::EngramMemoryService;
 use companion_progress::ProgressService;
+use companion_signals::SignalService;
 use companion_storage::{
     ChatRepository, Database, LibraryRepository, PersonaRepository, ToolRepository,
 };
@@ -138,7 +138,7 @@ struct Harness {
     persona_b: PersonaId,
     conv_id: ConversationId,
     message_id: MessageId,
-    beacons: BeaconService,
+    signals: SignalService,
     lib_repo: LibraryRepository,
     tool_repo: ToolRepository,
     services: AgentServices,
@@ -205,7 +205,7 @@ async fn setup_harness(
     let progress = ProgressService::new(500, bus.clone());
     let library = LibraryService::new(lib_dir, &db, memory.clone(), progress, bus.clone());
     let calendar = CalendarService::new(&db, bus.clone());
-    let beacons = BeaconService::new(&db, bus, QuietHoursConfig::default());
+    let signals = SignalService::new(&db, bus, QuietHoursConfig::default());
     let tool_repo = ToolRepository::new(db.clone());
     let lib_repo = LibraryRepository::new(db);
 
@@ -214,7 +214,7 @@ async fn setup_harness(
         memory,
         library,
         calendar,
-        beacons: beacons.clone(),
+        signals: signals.clone(),
         tool_repo: tool_repo.clone(),
         updates_tx,
     };
@@ -224,7 +224,7 @@ async fn setup_harness(
         persona_b,
         conv_id: conv.id,
         message_id: msg.id,
-        beacons,
+        signals,
         lib_repo,
         tool_repo,
         services,
@@ -283,30 +283,30 @@ async fn repro_iss011_unconfigured_api_key_omits_fabricated_bearer_auth() {
 }
 
 #[tokio::test]
-async fn repro_iss013_beacons_resolve_rejects_cross_persona_beacon() {
+async fn repro_iss013_signals_resolve_rejects_cross_persona_signal() {
     let h = setup_harness(None).await;
     let private_b = h
-        .beacons
+        .signals
         .create_custom(
-            BeaconScope::Persona(h.persona_b),
+            SignalScope::Persona(h.persona_b),
             "Persona B Private".to_owned(),
-            "Private beacon".to_owned(),
-            BeaconSeverity::Advisory,
+            "Private signal".to_owned(),
+            SignalSeverity::Advisory,
             None,
             "test",
         )
         .await
         .expect("create_custom")
-        .beacon
-        .expect("beacon");
+        .signal
+        .expect("signal");
 
     let args = json!({
-        "beacon_id": private_b.id.to_string(),
+        "signal_id": private_b.id.to_string(),
         "resolution_note": "cross-persona attempt"
     })
     .to_string();
-    let (base_url, _st) = spawn_repro_server("beacons_resolve", args).await;
-    let res = run_prompt(&mk_client(base_url), &h, "Resolve that beacon")
+    let (base_url, _st) = spawn_repro_server("signals_resolve", args).await;
+    let res = run_prompt(&mk_client(base_url), &h, "Resolve that signal")
         .await
         .expect("turn");
 
@@ -314,14 +314,14 @@ async fn repro_iss013_beacons_resolve_rejects_cross_persona_beacon() {
     assert_ne!(
         res.tool_executions[0].status,
         ToolExecutionStatus::Completed,
-        "Persona A must not resolve Persona B's private beacon"
+        "Persona A must not resolve Persona B's private signal"
     );
     let still_active = h
-        .beacons
+        .signals
         .list_for_persona(h.persona_b, true)
         .await
         .expect("list B");
-    assert_eq!(still_active[0].state, BeaconState::Active);
+    assert_eq!(still_active[0].state, SignalState::Active);
 }
 
 #[tokio::test]

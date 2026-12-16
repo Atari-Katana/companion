@@ -21,10 +21,10 @@ pub struct ActivityRailProps<'a> {
     pub focus_mode: bool,
     /// Count of persisted conversation threads for the active persona.
     pub thread_count: usize,
-    /// Count of open active Attention Beacons in scope.
-    pub active_beacon_count: usize,
-    /// Whether an `Actionable+` beacon recently arrived and `reduced_motion` is off.
-    pub beacon_pulse: bool,
+    /// Count of open active Signals in scope.
+    pub active_signal_count: usize,
+    /// Whether an `Actionable+` signal recently arrived and `reduced_motion` is off.
+    pub signal_pulse: bool,
     /// Count of upcoming tasks + events surfaced in the Plan badge.
     pub schedule_count: usize,
     /// Count of newly detected library files awaiting action.
@@ -76,8 +76,8 @@ pub fn render_activity_rail<V: 'static>(
         let active = props.active_inspector == Some(pane);
         let badge = match pane {
             InspectorPane::Threads if props.thread_count > 0 => Some(props.thread_count),
-            InspectorPane::Beacons if props.active_beacon_count > 0 => {
-                Some(props.active_beacon_count)
+            InspectorPane::Signals if props.active_signal_count > 0 => {
+                Some(props.active_signal_count)
             }
             InspectorPane::Schedule if props.schedule_count > 0 => Some(props.schedule_count),
             InspectorPane::Library if props.pending_library_count > 0 => {
@@ -85,7 +85,7 @@ pub fn render_activity_rail<V: 'static>(
             }
             _ => None,
         };
-        let highlight_pulse = pane == InspectorPane::Beacons && props.beacon_pulse && !active;
+        let highlight_pulse = pane == InspectorPane::Signals && props.signal_pulse && !active;
         let on_pane = cb.on_toggle_pane.clone();
         nav_stack = nav_stack.child(render_rail_tile(
             pane,

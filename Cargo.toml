@@ -15,7 +15,7 @@ members = [
     "crates/verify",
     "crates/calendar",
     "crates/agents",
-    "crates/beacons",
+    "crates/signals",
     "crates/ui",
     "crates/app",
 ]
@@ -41,7 +41,7 @@ companion-context = { path = "crates/context" }
 companion-verify = { path = "crates/verify" }
 companion-calendar = { path = "crates/calendar" }
 companion-agents = { path = "crates/agents" }
-companion-beacons = { path = "crates/beacons" }
+companion-signals = { path = "crates/signals" }
 companion-ui = { path = "crates/ui" }
 
 gpui = "=0.2.2"

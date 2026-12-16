@@ -59,7 +59,7 @@ fn bench_context(c: &mut Criterion) {
                 &ContextInputs {
                     persona_system_prompt: "You are a precise systems companion.",
                     emotion_prose: "You feel calm and focused.",
-                    operational_beacons: "[ACTIVE ATTENTION BEACONS]\n- Engine healthy",
+                    operational_signals: "[ACTIVE SIGNALS]\n- Engine healthy",
                     operational_schedule: "",
                     recalled_facts: &[],
                     history: &history,

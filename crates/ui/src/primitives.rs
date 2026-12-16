@@ -4,7 +4,7 @@
 //! 2. Why it exists: Eliminates inconsistent ad-hoc button colors across chat, rail, and inspectors.
 //! 3. Architectural boundaries: Stateless GPUI element builders depending only on `gpui` and `theme`.
 //! 4. Dependencies: `gpui`, `crate::theme::ThemeColors`.
-//! 5. Relationships: Shared across `layout/`, `chat/`, `beacons/`, `calendar/`, and inspector panels.
+//! 5. Relationships: Shared across `layout/`, `chat/`, `signals/`, `calendar/`, and inspector panels.
 
 use gpui::{
     Div, ElementId, FontWeight, Hsla, InteractiveElement, ParentElement, SharedString, Stateful,

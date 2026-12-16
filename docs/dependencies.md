@@ -35,12 +35,12 @@ All pre-1.0 and core dependencies use exact version pinning (`=x.y.z`) in `[work
 | Crate | Pin | License | Features | Justification |
 |---|---|---|---|---|
 | `serde` | `=1.0.228` | MIT / Apache-2.0 | `derive`, `rc` | Domain, config, and SQLite JSON serialization. |
-| `serde_json` | `=1.0.149` | MIT / Apache-2.0 | `preserve_order`, `raw_value` | SSE parsing, tool arguments, beacon metadata (matches `gpui`/`rig-core`). |
-| `toml` | `=0.8.23` | MIT / Apache-2.0 | default | Configuration persistence (typography, engine, beacons, quiet hours). |
+| `serde_json` | `=1.0.149` | MIT / Apache-2.0 | `preserve_order`, `raw_value` | SSE parsing, tool arguments, signal metadata (matches `gpui`/`rig-core`). |
+| `toml` | `=0.8.23` | MIT / Apache-2.0 | default | Configuration persistence (typography, engine, signals, quiet hours). |
 | `thiserror` | `=2.0.21` | MIT / Apache-2.0 | default | Typed library error enums across all crates. |
 | `tracing` | `=0.1.44` | MIT | default | Structured spans and diagnostic events. |
 | `tracing-subscriber` | `=0.3.23` | MIT | `env-filter`, `fmt`, `json` | Log formatting, filtering, and startup diagnostics. |
-| `uuid` | `=1.29.3` | MIT / Apache-2.0 | `v4`, `v7`, `serde` | Time-ordered UUIDv7 (`BeaconId`, messages, tools) and UUIDv4 (`PersonaId`, `FactId`). |
+| `uuid` | `=1.29.3` | MIT / Apache-2.0 | `v4`, `v7`, `serde` | Time-ordered UUIDv7 (`SignalId`, messages, tools) and UUIDv4 (`PersonaId`, `FactId`). |
 
 ## 5. Domain Utilities (Calendar, Library, Markdown, Fonts)
 

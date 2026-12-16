@@ -2,8 +2,8 @@
   {
     "timestamp": "2026-12-14T05:21:32Z",
     "git_commit": "uncommitted-phase6",
-    "subsystem": "beacons",
-    "benchmark_name": "beacons_compute_salience",
+    "subsystem": "signals",
+    "benchmark_name": "signals_compute_salience",
     "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
     "conditions": "SalienceScore calculation (CalendarUpcoming deadline urgency + affinity dampening + persona PAD modulation), 20 samples / 168M iterations",
     "measurement": { "value": 12.322, "unit": "ns" },

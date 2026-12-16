@@ -10,9 +10,9 @@
 
 mod agent_runner;
 mod commands;
-mod commands_beacons;
 mod commands_calendar;
 mod commands_conv;
+mod commands_signals;
 mod emotion_appraisal;
 pub mod gui;
 pub mod runtime;
