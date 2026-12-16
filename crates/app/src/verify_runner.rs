@@ -17,6 +17,7 @@ use companion_calendar::CalendarService;
 use companion_context::ClassificationDecision;
 use companion_core::{
     ConversationId, MessageId, MessageRecord, MessageStatus, PersonaId, ToolExecutionRecord,
+    TurnId,
 };
 use companion_engine::{ChatPromptMessage, DreadnoughtClient};
 use companion_library::LibraryService;
@@ -56,6 +57,7 @@ pub(crate) struct VerifyTurnArgs {
     pub persona_id: PersonaId,
     pub conversation_id: ConversationId,
     pub message_id: MessageId,
+    pub turn_id: TurnId,
     pub model_id: Option<String>,
     pub prompt_messages: Vec<ChatPromptMessage>,
     pub recent_history: Vec<MessageRecord>,
@@ -140,6 +142,7 @@ pub(crate) async fn run_verified_turn(args: VerifyTurnArgs) {
                     &args.event_tx,
                     args.message_id,
                     args.conversation_id,
+                    args.turn_id,
                 )
                 .await;
                 cleanup_stream(&args.active_streams, args.conversation_id, args.message_id);
@@ -151,6 +154,7 @@ pub(crate) async fn run_verified_turn(args: VerifyTurnArgs) {
                     &args.event_tx,
                     args.message_id,
                     args.conversation_id,
+                    args.turn_id,
                     err.to_string(),
                 )
                 .await;
@@ -164,12 +168,16 @@ pub(crate) async fn run_verified_turn(args: VerifyTurnArgs) {
 
     let (stage_tx, mut stage_rx) = mpsc::channel(16);
     let tx_stage = args.event_tx.clone();
+    let cid = args.conversation_id;
     let msg_id = args.message_id;
+    let turn_id = args.turn_id;
     let stage_fwd = tokio::spawn(async move {
         while let Some(stage) = stage_rx.recv().await {
             let _ = tx_stage
                 .send(UiEvent::VerificationProgress {
+                    conversation_id: cid,
                     message_id: msg_id,
+                    turn_id,
                     stage,
                 })
                 .await;
@@ -217,21 +225,29 @@ pub(crate) async fn run_verified_turn(args: VerifyTurnArgs) {
             let _ = args
                 .event_tx
                 .send(UiEvent::StreamContentDelta {
+                    conversation_id: args.conversation_id,
                     message_id: args.message_id,
+                    turn_id: args.turn_id,
                     delta: outcome.final_content.clone(),
                 })
                 .await;
             let _ = args
                 .event_tx
                 .send(UiEvent::VerificationReportReady {
+                    conversation_id: args.conversation_id,
                     message_id: args.message_id,
+                    turn_id: Some(args.turn_id),
                     report: Box::new(outcome.report),
                 })
                 .await;
             let _ = args
                 .event_tx
                 .send(UiEvent::StreamFinished {
+                    conversation_id: args.conversation_id,
                     message_id: args.message_id,
+                    turn_id: args.turn_id,
+                    final_content: outcome.final_content.clone(),
+                    final_reasoning: None,
                     token_count: None,
                 })
                 .await;
@@ -254,6 +270,7 @@ pub(crate) async fn run_verified_turn(args: VerifyTurnArgs) {
                 &args.event_tx,
                 args.message_id,
                 args.conversation_id,
+                args.turn_id,
             )
             .await;
         }
@@ -263,6 +280,7 @@ pub(crate) async fn run_verified_turn(args: VerifyTurnArgs) {
                 &args.event_tx,
                 args.message_id,
                 args.conversation_id,
+                args.turn_id,
                 err.to_string(),
             )
             .await;
@@ -297,6 +315,7 @@ async fn finish_cancelled(
     event_tx: &mpsc::Sender<UiEvent>,
     message_id: MessageId,
     conversation_id: ConversationId,
+    turn_id: TurnId,
 ) {
     let _ = repo
         .update_message_completion(
@@ -308,7 +327,15 @@ async fn finish_cancelled(
             None,
         )
         .await;
-    let _ = event_tx.send(UiEvent::StreamCancelled { message_id }).await;
+    let _ = event_tx
+        .send(UiEvent::StreamCancelled {
+            conversation_id,
+            message_id,
+            turn_id,
+            final_content: String::new(),
+            final_reasoning: None,
+        })
+        .await;
 }
 
 async fn finish_error(
@@ -316,6 +343,7 @@ async fn finish_error(
     event_tx: &mpsc::Sender<UiEvent>,
     message_id: MessageId,
     conversation_id: ConversationId,
+    turn_id: TurnId,
     error: String,
 ) {
     let _ = repo
@@ -330,7 +358,11 @@ async fn finish_error(
         .await;
     let _ = event_tx
         .send(UiEvent::StreamError {
+            conversation_id: Some(conversation_id),
             message_id: Some(message_id),
+            turn_id: Some(turn_id),
+            final_content: Some(error.clone()),
+            final_reasoning: None,
             error,
         })
         .await;

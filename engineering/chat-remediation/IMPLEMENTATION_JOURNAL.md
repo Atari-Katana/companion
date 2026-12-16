@@ -38,3 +38,10 @@
   - Added monotonic `affect_epoch: u64` on `ActiveSession`, incrementing strictly on persona transitions and conversational affect updates (NEVER on 1Hz `tick_active_emotion`).
   - Added `active_affect_epoch`, `apply_user_affect_for_persona`, and `apply_external_appraisal_for_persona` while preserving delegating compatibility wrappers.
 - **Verified (`crates/persona/tests/emotion_epoch_tests.rs`):** All 8 `companion-persona` tests (7 `atomic_switch_tests` + `c04_epoch_rejects_stale_appraisal_after_switch_or_newer_turn_but_allows_ticks`), clippy, and `cargo doc` passed with `-D warnings`.
+
+## Entry 005 — Step 5: `TurnId`, Scoped `UiEvent`s & Commutative `ChatStreamState` (`C-05`, `C-13`, `C-14` UI side)
+- **Implemented:**
+  - Added UUIDv7 `TurnId` in `crates/core/src/ids.rs` & re-exported in `crates/core/src/lib.rs`.
+  - Extended `UiEvent` (`crates/ui/src/bridge.rs`) with `TurnStarted` and `conversation_id`/`turn_id`/authoritative `final_content`/`final_reasoning` payloads, plus `persona_id` on `ConversationsUpdated`.
+  - Created `crates/ui/src/chat/stream_state.rs` (440 lines) and `crates/ui/src/chat/accessors.rs` (308 lines), making `Hydrated` + terminal events commutative via `recently_terminal`, buffering background stream deltas/tools/verify stages across thread switches, deduplicating `MessageAdded`, clearing `verify_stages` on all terminal events, isolating background `StreamError` banners, and preventing `ConversationsUpdated` from flipping `active_conversation`.
+- **Verified (`crates/ui/tests/chat_stream_ownership_tests.rs`):** `companion-core` (11/11), `companion-ui` (36/36 including `c05_switch_threads_mid_stream...` & `c05_stale_hydrated_after_finished...`), and workspace `cargo check --all-targets` passed with zero warnings.

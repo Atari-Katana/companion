@@ -24,6 +24,7 @@ use crate::beacons::BeaconFilterTab;
 use crate::bridge::{UiBridge, UiCommand, UiEvent};
 use crate::calendar::CalendarTab;
 use crate::chat::composer::ChatComposer;
+use crate::chat::stream_state::ChatStreamState;
 use crate::layout::{
     ActivityRailCallbacks, ActivityRailProps, InspectorPane, StatusFooterProps,
     render_activity_rail, render_status_footer,
@@ -48,6 +49,7 @@ pub struct ChatWorkspaceView {
     pub(crate) conversations: Vec<ConversationRecord>,
     pub(crate) active_conversation: Option<ConversationId>,
     pub(crate) messages: Vec<MessageRecord>,
+    pub(crate) stream_state: ChatStreamState,
     pub(crate) expanded_reasoning: HashSet<MessageId>,
     pub(crate) expanded_verifications: HashSet<MessageId>,
     pub(crate) copied_code_id: Option<String>,
@@ -157,6 +159,7 @@ impl ChatWorkspaceView {
             conversations: Vec::new(),
             active_conversation: None,
             messages: Vec::new(),
+            stream_state: ChatStreamState::default(),
             expanded_reasoning: HashSet::new(),
             expanded_verifications: HashSet::new(),
             copied_code_id: None,

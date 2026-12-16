@@ -196,7 +196,9 @@ fn phase3_library_decline_ingest_and_cov_revision_survive_restart() {
                 {
                     match ev {
                         UiEvent::StreamContentDelta { delta, .. } => streamed.push_str(&delta),
-                        UiEvent::VerificationReportReady { message_id, report } => {
+                        UiEvent::VerificationReportReady {
+                            message_id, report, ..
+                        } => {
                             assert!(report.was_revised);
                             assert_eq!(report.discrepancies.len(), 1);
                             saw_report = true;
@@ -237,8 +239,9 @@ fn phase3_library_decline_ingest_and_cov_revision_survive_restart() {
                             saw_declined = true;
                         }
                     }
-                    UiEvent::VerificationReportReady { message_id, report }
-                        if message_id == verified_msg_id && report.was_revised =>
+                    UiEvent::VerificationReportReady {
+                        message_id, report, ..
+                    } if message_id == verified_msg_id && report.was_revised =>
                     {
                         saw_report = true;
                     }

@@ -143,7 +143,11 @@ fn parse_utc(raw: &str) -> Result<DateTime<Utc>, String> {
 async fn emit_cal_err(event_tx: &mpsc::Sender<UiEvent>, error: String) {
     let _ = event_tx
         .send(UiEvent::StreamError {
+            conversation_id: None,
             message_id: None,
+            turn_id: None,
+            final_content: None,
+            final_reasoning: None,
             error,
         })
         .await;

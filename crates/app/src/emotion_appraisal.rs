@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use companion_core::tuning::{TuningConfig, current_tuning, global_telemetry};
-use companion_core::{ConversationId, MessageId, MessageRecord, MessageStatus};
+use companion_core::{ConversationId, MessageId, MessageRecord, MessageStatus, TurnId};
 use companion_emotion::{build_appraisal_messages, parse_appraisal_json};
 use companion_engine::{
     ChatPromptMessage, ChatRequest, DreadnoughtClient, EngineError, default_chat_stop_sequences,
@@ -190,6 +190,7 @@ pub(crate) async fn handle_stream_open_err(
     event_tx: &mpsc::Sender<UiEvent>,
     message_id: MessageId,
     conversation_id: ConversationId,
+    turn_id: TurnId,
     err: EngineError,
 ) {
     let status = if matches!(err, EngineError::Cancelled) {
@@ -201,10 +202,20 @@ pub(crate) async fn handle_stream_open_err(
         .update_message_completion(message_id, conversation_id, "", None, status, None)
         .await;
     let ev = if status == MessageStatus::Cancelled {
-        UiEvent::StreamCancelled { message_id }
+        UiEvent::StreamCancelled {
+            conversation_id,
+            message_id,
+            turn_id,
+            final_content: String::new(),
+            final_reasoning: None,
+        }
     } else {
         UiEvent::StreamError {
+            conversation_id: Some(conversation_id),
             message_id: Some(message_id),
+            turn_id: Some(turn_id),
+            final_content: Some(String::new()),
+            final_reasoning: None,
             error: err.to_string(),
         }
     };
@@ -219,7 +230,9 @@ pub(crate) async fn recover_or_fail_empty_content(
     reasoning: &str,
     cancel: &CancellationToken,
     event_tx: &mpsc::Sender<UiEvent>,
+    conversation_id: ConversationId,
     message_id: MessageId,
+    turn_id: TurnId,
     content: &mut String,
     tok_count: &mut Option<u32>,
     final_status: &mut MessageStatus,
@@ -232,7 +245,9 @@ pub(crate) async fn recover_or_fail_empty_content(
         *tok_count = Some(tok_count.unwrap_or(0).saturating_add(extra));
         let _ = event_tx
             .send(UiEvent::StreamContentDelta {
+                conversation_id,
                 message_id,
+                turn_id,
                 delta: rec,
             })
             .await;
@@ -272,12 +287,18 @@ pub(crate) fn build_streaming_chat_request(
 /// Emits a `UiEvent::StreamError` without blocking.
 pub(crate) async fn emit_stream_err(
     tx: &mpsc::Sender<UiEvent>,
+    cid: Option<ConversationId>,
     id: Option<MessageId>,
+    turn_id: Option<TurnId>,
     error: String,
 ) {
     let _ = tx
         .send(UiEvent::StreamError {
+            conversation_id: cid,
             message_id: id,
+            turn_id,
+            final_content: None,
+            final_reasoning: None,
             error,
         })
         .await;

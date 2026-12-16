@@ -16,7 +16,7 @@ use companion_context::{
 };
 use companion_core::tuning::{current_tuning, global_telemetry};
 use companion_core::{
-    ConversationId, MessageId, MessageRecord, MessageRole, MessageStatus, PersonaId,
+    ConversationId, MessageId, MessageRecord, MessageRole, MessageStatus, PersonaId, TurnId,
 };
 use companion_engine::{ChatRequest, DreadnoughtClient, StreamEvent};
 use companion_memory::EngramMemoryService;
@@ -79,6 +79,8 @@ pub(crate) async fn dispatch_send_message(
     if let Err(err) = ctx.repo.insert_message(&user_msg).await {
         emit_stream_err(
             &ctx.event_tx,
+            Some(conversation_id),
+            None,
             None,
             format!("failed to persist message: {err}"),
         )
@@ -168,6 +170,8 @@ pub(crate) async fn dispatch_send_message(
     if let Err(err) = ctx.repo.insert_message(&asst_msg).await {
         emit_stream_err(
             &ctx.event_tx,
+            Some(conversation_id),
+            None,
             None,
             format!("failed to initialize assistant message: {err}"),
         )
@@ -175,6 +179,15 @@ pub(crate) async fn dispatch_send_message(
         return;
     }
     let _ = ctx.event_tx.send(UiEvent::MessageAdded(asst_msg)).await;
+    let turn_id = TurnId::new();
+    let _ = ctx
+        .event_tx
+        .send(UiEvent::TurnStarted {
+            conversation_id,
+            message_id: asst_id,
+            turn_id,
+        })
+        .await;
 
     let cancel = CancellationToken::new();
     if let Ok(mut map) = ctx.active_streams.lock() {
@@ -215,6 +228,7 @@ pub(crate) async fn dispatch_send_message(
             persona_id,
             conversation_id,
             message_id: asst_id,
+            turn_id,
             model_id: ctx.model_pref.clone(),
             prompt_messages: assembled.messages,
             recent_history: history,
@@ -246,6 +260,7 @@ pub(crate) async fn dispatch_send_message(
             persona_id,
             conversation_id,
             message_id: asst_id,
+            turn_id,
             system_preamble: extract_system_preamble(&assembled.messages),
             prior_history: prior_turns(&history),
             user_text: text,
@@ -279,6 +294,7 @@ pub(crate) async fn dispatch_send_message(
         persona_id,
         conversation_id,
         message_id: asst_id,
+        turn_id,
         user_text: text,
         initial_class,
         model_pref: ctx.model_pref.clone(),
@@ -304,6 +320,7 @@ struct TurnRunArgs {
     persona_id: PersonaId,
     conversation_id: ConversationId,
     message_id: MessageId,
+    turn_id: TurnId,
     user_text: String,
     initial_class: companion_context::ClassificationDecision,
     model_pref: Option<String>,
@@ -327,6 +344,7 @@ async fn run_streaming_turn(args: TurnRunArgs) {
                 &args.event_tx,
                 args.message_id,
                 args.conversation_id,
+                args.turn_id,
                 err,
             )
             .await;
@@ -355,7 +373,9 @@ async fn run_streaming_turn(args: TurnRunArgs) {
                 let _ = args
                     .event_tx
                     .send(UiEvent::StreamContentDelta {
+                        conversation_id: args.conversation_id,
                         message_id: args.message_id,
+                        turn_id: args.turn_id,
                         delta: clean,
                     })
                     .await;
@@ -366,7 +386,9 @@ async fn run_streaming_turn(args: TurnRunArgs) {
                 let _ = args
                     .event_tx
                     .send(UiEvent::StreamReasoningDelta {
+                        conversation_id: args.conversation_id,
                         message_id: args.message_id,
+                        turn_id: args.turn_id,
                         delta,
                     })
                     .await;
@@ -406,7 +428,9 @@ async fn run_streaming_turn(args: TurnRunArgs) {
             &reasoning,
             &cancel,
             &args.event_tx,
+            args.conversation_id,
             args.message_id,
+            args.turn_id,
             &mut content,
             &mut tok_count,
             &mut final_status,
@@ -441,7 +465,11 @@ async fn run_streaming_turn(args: TurnRunArgs) {
             let _ = args
                 .event_tx
                 .send(UiEvent::StreamFinished {
+                    conversation_id: args.conversation_id,
                     message_id: args.message_id,
+                    turn_id: args.turn_id,
+                    final_content: content.clone(),
+                    final_reasoning: r_opt.map(str::to_owned),
                     token_count: tok_count,
                 })
                 .await;
@@ -462,14 +490,20 @@ async fn run_streaming_turn(args: TurnRunArgs) {
             let _ = args
                 .event_tx
                 .send(UiEvent::StreamCancelled {
+                    conversation_id: args.conversation_id,
                     message_id: args.message_id,
+                    turn_id: args.turn_id,
+                    final_content: content,
+                    final_reasoning: r_opt.map(str::to_owned),
                 })
                 .await;
         }
         MessageStatus::Error | MessageStatus::Streaming => {
             emit_stream_err(
                 &args.event_tx,
+                Some(args.conversation_id),
                 Some(args.message_id),
+                Some(args.turn_id),
                 error_msg.unwrap_or_else(|| "stream terminated unexpectedly".to_owned()),
             )
             .await;

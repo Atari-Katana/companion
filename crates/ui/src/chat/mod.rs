@@ -6,10 +6,12 @@
 //! 4. Dependencies: `gpui`, `companion-core`, `crate::{bridge,layout,markdown,primitives,theme,typography}`.
 //! 5. Relationships: Mounted as root view of the primary GPUI window in `crates/app`.
 
+mod accessors;
 pub mod composer;
 pub mod message_view;
 pub mod stage;
 mod state;
+mod stream_state;
 pub mod view;
 
 pub use view::ChatWorkspaceView;

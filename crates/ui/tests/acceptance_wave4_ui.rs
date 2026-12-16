@@ -219,6 +219,7 @@ async fn iss029_state_isolation_conversations_updated_streaming_and_beacons(
     let pid_b = PersonaId::new();
     let cid_a = ConversationId::new();
     let msg_a = MessageId::new();
+    let turn_a = companion_core::TurnId::new();
 
     view.update(vcx, |view, cx| {
         view.apply_ui_event(UiEvent::PersonasUpdated {
@@ -253,39 +254,48 @@ async fn iss029_state_isolation_conversations_updated_streaming_and_beacons(
             token_count: None,
             created_at: Utc::now(),
         }));
-        view.apply_ui_event(UiEvent::StreamContentDelta {
+        view.apply_ui_event(UiEvent::TurnStarted {
+            conversation_id: cid_a,
             message_id: msg_a,
+            turn_id: turn_a,
+        });
+        view.apply_ui_event(UiEvent::StreamContentDelta {
+            conversation_id: cid_a,
+            message_id: msg_a,
+            turn_id: turn_a,
             delta: "live tokens".to_owned(),
         });
         view.apply_ui_event(UiEvent::VerificationProgress {
+            conversation_id: cid_a,
             message_id: msg_a,
+            turn_id: turn_a,
             stage: VerifyStage::CrossChecking,
         });
         view.apply_ui_event(UiEvent::StreamError {
+            conversation_id: None,
             message_id: None,
+            turn_id: None,
+            final_content: None,
+            final_reasoning: None,
             error: "action err".to_owned(),
         });
         // Metadata-only ConversationsUpdated must preserve streaming tokens, verify_stages, and action_banner_error.
+        let renamed = ConversationRecord {
+            id: cid_a,
+            persona_id: pid_a,
+            title: "Renamed".to_owned(),
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
         view.apply_ui_event(UiEvent::ConversationsUpdated {
-            conversations: vec![ConversationRecord {
-                id: cid_a,
-                persona_id: pid_a,
-                title: "Renamed".to_owned(),
-                created_at: Utc::now(),
-                updated_at: Utc::now(),
-            }],
+            persona_id: pid_a,
+            conversations: vec![renamed.clone()],
             active_conversation: cid_a,
         });
         // Hydrated on same_conv must also preserve streaming content.
         view.apply_ui_event(UiEvent::Hydrated {
             persona_name: "Alpha".to_owned(),
-            conversations: vec![ConversationRecord {
-                id: cid_a,
-                persona_id: pid_a,
-                title: "Renamed".to_owned(),
-                created_at: Utc::now(),
-                updated_at: Utc::now(),
-            }],
+            conversations: vec![renamed],
             active_conversation: cid_a,
             messages: vec![MessageRecord {
                 id: msg_a,
@@ -326,7 +336,9 @@ async fn iss029_state_isolation_conversations_updated_streaming_and_beacons(
 
     view.update(vcx, |view, cx| {
         view.apply_ui_event(UiEvent::VerificationReportReady {
+            conversation_id: cid_a,
             message_id: msg_a,
+            turn_id: Some(turn_a),
             report: Box::new(VerificationReport {
                 message_id: msg_a,
                 qa_items: vec![VerificationQa {

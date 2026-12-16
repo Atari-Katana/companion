@@ -199,7 +199,11 @@ async fn repro_iss029_engine_healthy_does_not_wipe_unrelated_banner_error(cx: &m
     // Sanity check: banner is clickable when StreamError is set.
     view.update(vcx, |view, cx| {
         view.apply_ui_event(UiEvent::StreamError {
+            conversation_id: None,
             message_id: None,
+            turn_id: None,
+            final_content: None,
+            final_reasoning: None,
             error: "library ingest failed".to_owned(),
         });
         cx.notify();
@@ -214,7 +218,11 @@ async fn repro_iss029_engine_healthy_does_not_wipe_unrelated_banner_error(cx: &m
     // Now set StreamError again and emit EngineStatus::Healthy; action banner must survive.
     view.update(vcx, |view, cx| {
         view.apply_ui_event(UiEvent::StreamError {
+            conversation_id: None,
             message_id: None,
+            turn_id: None,
+            final_content: None,
+            final_reasoning: None,
             error: "library ingest failed".to_owned(),
         });
         view.apply_ui_event(UiEvent::EngineStatus {
@@ -303,11 +311,15 @@ async fn repro_iss029_hydrated_clears_per_thread_verify_and_reasoning(cx: &mut T
             }],
         });
         view.apply_ui_event(UiEvent::VerificationProgress {
+            conversation_id: cid_a,
             message_id: msg_a,
+            turn_id: companion_core::TurnId::new(),
             stage: VerifyStage::CrossChecking,
         });
         view.apply_ui_event(UiEvent::VerificationReportReady {
+            conversation_id: cid_a,
             message_id: msg_a,
+            turn_id: None,
             report: Box::new(VerificationReport {
                 message_id: msg_a,
                 qa_items: vec![VerificationQa {

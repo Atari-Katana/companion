@@ -7,8 +7,9 @@ use companion_core::{
     EventStatus, LibraryFileId, LibraryFileRecord, LibraryFileStatus, MessageId, MessageRecord,
     MessageRole, MessageStatus, PersonaId, PersonaRecord, QuietHoursConfig, RoutineId,
     RoutineRecord, RoutineTargetKind, SalienceScore, SourceRef, TaskId, TaskPriority, TaskRecord,
-    TaskStatus, ToolExecutionId, ToolExecutionRecord, ToolExecutionStatus, TypographyConfig,
-    VerificationDiscrepancy, VerificationQa, VerificationReport, VerifyStage, VoiceMetadata,
+    TaskStatus, ToolExecutionId, ToolExecutionRecord, ToolExecutionStatus, TurnId,
+    TypographyConfig, VerificationDiscrepancy, VerificationQa, VerificationReport, VerifyStage,
+    VoiceMetadata,
 };
 use companion_emotion::EmotionInspectorState;
 use companion_heartbeat::HeartbeatDiagnostics;
@@ -55,6 +56,7 @@ async fn streaming_deltas_separate_reasoning_and_preserve_cancelled_partial(
     let pid = PersonaId::new();
     let cid = ConversationId::new();
     let msg_id = MessageId::new();
+    let turn_id = TurnId::new();
 
     view.update(vcx, |view, cx| {
         view.apply_ui_event(UiEvent::Hydrated {
@@ -80,15 +82,30 @@ async fn streaming_deltas_separate_reasoning_and_preserve_cancelled_partial(
             token_count: None,
             created_at: Utc::now(),
         }));
-        view.apply_ui_event(UiEvent::StreamReasoningDelta {
+        view.apply_ui_event(UiEvent::TurnStarted {
+            conversation_id: cid,
             message_id: msg_id,
+            turn_id,
+        });
+        view.apply_ui_event(UiEvent::StreamReasoningDelta {
+            conversation_id: cid,
+            message_id: msg_id,
+            turn_id,
             delta: "hidden thought".to_owned(),
         });
         view.apply_ui_event(UiEvent::StreamContentDelta {
+            conversation_id: cid,
             message_id: msg_id,
+            turn_id,
             delta: "visible partial".to_owned(),
         });
-        view.apply_ui_event(UiEvent::StreamCancelled { message_id: msg_id });
+        view.apply_ui_event(UiEvent::StreamCancelled {
+            conversation_id: cid,
+            message_id: msg_id,
+            turn_id,
+            final_content: "visible partial".to_owned(),
+            final_reasoning: Some("hidden thought".to_owned()),
+        });
         cx.notify();
     });
 
@@ -224,6 +241,8 @@ async fn library_prompt_and_verification_panel_state_update_cleanly(cx: &mut Tes
     let (view, vcx) =
         cx.add_window_view(|_, cx| ChatWorkspaceView::new(bridge, None, "Test".to_owned(), cx));
 
+    let cid = ConversationId::new();
+    let turn_id = TurnId::new();
     let msg_id = MessageId::new();
     let file_new = LibraryFileRecord {
         id: LibraryFileId::new(),
@@ -261,11 +280,15 @@ async fn library_prompt_and_verification_panel_state_update_cleanly(cx: &mut Tes
         view.apply_ui_event(UiEvent::LibraryFilesUpdated(vec![file_new]));
         view.apply_ui_event(UiEvent::VerificationSettingChanged(true));
         view.apply_ui_event(UiEvent::VerificationProgress {
+            conversation_id: cid,
             message_id: msg_id,
+            turn_id,
             stage: VerifyStage::CrossChecking,
         });
         view.apply_ui_event(UiEvent::VerificationReportReady {
+            conversation_id: cid,
             message_id: msg_id,
+            turn_id: Some(turn_id),
             report: Box::new(report),
         });
         view.toggle_verification_panel(msg_id);

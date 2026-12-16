@@ -11,7 +11,7 @@ use companion_core::{
     EngineHealthState, EventId, EventStatus, LibraryFileId, LibraryFileRecord, MessageId,
     MessageRecord, OperationId, PersonaId, PersonaRecord, QuietHoursConfig, RoutineId,
     RoutineRecord, RoutineTargetKind, TaskId, TaskPriority, TaskRecord, TaskStatus,
-    ToolExecutionRecord, TypographyConfig, VerificationReport, VerifyStage,
+    ToolExecutionRecord, TurnId, TypographyConfig, VerificationReport, VerifyStage,
 };
 use companion_emotion::EmotionInspectorState;
 use companion_heartbeat::HeartbeatDiagnostics;
@@ -240,9 +240,11 @@ pub enum UiEvent {
     },
     /// Metadata-only conversation list update without replacing active messages or streams.
     ConversationsUpdated {
+        /// Owning persona of this conversation list.
+        persona_id: PersonaId,
         /// Conversations owned by the active persona.
         conversations: Vec<ConversationRecord>,
-        /// Currently selected conversation.
+        /// Currently selected conversation reported by backend (never overrides UI selection).
         active_conversation: ConversationId,
     },
     /// Reloaded typography configuration and pre-validated font blobs from disk.
@@ -256,36 +258,77 @@ pub enum UiEvent {
     },
     /// A new message was committed or initialized (e.g., user prompt or streaming placeholder).
     MessageAdded(MessageRecord),
+    /// Binds a streaming assistant `message_id` to an authoritative `turn_id` generation.
+    TurnStarted {
+        /// Owning conversation.
+        conversation_id: ConversationId,
+        /// Placeholder assistant message ID.
+        message_id: MessageId,
+        /// Unique generation turn identity.
+        turn_id: TurnId,
+    },
     /// Incremental visible content delta for a streaming assistant message.
     StreamContentDelta {
+        /// Owning conversation.
+        conversation_id: ConversationId,
         /// Message being streamed.
         message_id: MessageId,
+        /// Generation turn identity.
+        turn_id: TurnId,
         /// Text chunk to append.
         delta: String,
     },
     /// Incremental reasoning delta for a streaming assistant message.
     StreamReasoningDelta {
+        /// Owning conversation.
+        conversation_id: ConversationId,
         /// Message being streamed.
         message_id: MessageId,
+        /// Generation turn identity.
+        turn_id: TurnId,
         /// Reasoning chunk to append.
         delta: String,
     },
-    /// Streaming generation finished normally.
+    /// Streaming generation finished normally with authoritative final persisted fields.
     StreamFinished {
+        /// Owning conversation.
+        conversation_id: ConversationId,
         /// Completed message ID.
         message_id: MessageId,
+        /// Generation turn identity.
+        turn_id: TurnId,
+        /// Final persisted visible response text.
+        final_content: String,
+        /// Final persisted internal reasoning trace, if any.
+        final_reasoning: Option<String>,
         /// Final completion token count if reported.
         token_count: Option<u32>,
     },
     /// Streaming generation was cancelled mid-stream (partial content preserved).
     StreamCancelled {
+        /// Owning conversation.
+        conversation_id: ConversationId,
         /// Cancelled message ID.
         message_id: MessageId,
+        /// Generation turn identity.
+        turn_id: TurnId,
+        /// Final persisted partial visible text.
+        final_content: String,
+        /// Final persisted partial reasoning trace, if any.
+        final_reasoning: Option<String>,
     },
     /// Streaming or engine command failed with an explicit error.
     StreamError {
+        /// Associated conversation ID, if scoped to a conversation turn.
+        conversation_id: Option<ConversationId>,
         /// Associated message ID, if a placeholder message was created.
         message_id: Option<MessageId>,
+        /// Generation turn identity, if scoped to a conversation turn.
+        turn_id: Option<TurnId>,
+        /// Authoritative final content persisted to SQLite, if any.
+        final_content: Option<String>,
+        /// Authoritative final reasoning persisted to SQLite, if any.
+        final_reasoning: Option<String>,
         /// Exact error description.
         error: String,
     },
@@ -326,15 +369,23 @@ pub enum UiEvent {
     VerificationSettingChanged(bool),
     /// Live Chain of Verification stage progression for a turn.
     VerificationProgress {
+        /// Owning conversation.
+        conversation_id: ConversationId,
         /// Assistant message being verified.
         message_id: MessageId,
+        /// Generation turn identity.
+        turn_id: TurnId,
         /// Current CoV step.
         stage: VerifyStage,
     },
     /// Completed Chain of Verification provenance report ready for UI inspection.
     VerificationReportReady {
+        /// Owning conversation.
+        conversation_id: ConversationId,
         /// Verified assistant message ID.
         message_id: MessageId,
+        /// Originating generation turn identity (`None` when hydrated from SQLite).
+        turn_id: Option<TurnId>,
         /// Structured provenance report.
         report: Box<VerificationReport>,
     },

@@ -101,7 +101,9 @@ pub(crate) async fn emit_conversation_reports(
         for report in reports {
             let _ = event_tx
                 .send(UiEvent::VerificationReportReady {
+                    conversation_id,
                     message_id: report.message_id,
+                    turn_id: None,
                     report: Box::new(report),
                 })
                 .await;
@@ -346,9 +348,11 @@ async fn handle_rename_conversation(
         .await
     {
         Ok(updated) => {
+            let persona_id = updated.persona.id;
             let _ = ctx
                 .event_tx
                 .send(UiEvent::ConversationsUpdated {
+                    persona_id,
                     conversations: updated.conversations,
                     active_conversation: updated.active_conversation,
                 })
@@ -394,9 +398,11 @@ async fn handle_delete_conversation(conversation_id: ConversationId, ctx: &Comma
                 emit_conversation_tools(&ctx.tool_repo, updated.active_conversation, &ctx.event_tx)
                     .await;
             } else {
+                let persona_id = updated.persona.id;
                 let _ = ctx
                     .event_tx
                     .send(UiEvent::ConversationsUpdated {
+                        persona_id,
                         conversations: updated.conversations,
                         active_conversation: updated.active_conversation,
                     })
@@ -490,7 +496,11 @@ async fn handle_delete_persona(persona_id: companion_core::PersonaId, ctx: &Comm
 async fn emit_err(event_tx: &mpsc::Sender<UiEvent>, error: String) {
     let _ = event_tx
         .send(UiEvent::StreamError {
+            conversation_id: None,
             message_id: None,
+            turn_id: None,
+            final_content: None,
+            final_reasoning: None,
             error,
         })
         .await;

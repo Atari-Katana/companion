@@ -20,6 +20,7 @@ use companion_context::{
 use companion_core::tuning::{current_tuning, global_telemetry};
 use companion_core::{
     ConversationId, MessageId, MessageRecord, MessageStatus, PersonaId, ToolExecutionRecord,
+    TurnId,
 };
 use companion_engine::DreadnoughtClient;
 use companion_library::LibraryService;
@@ -51,6 +52,7 @@ pub(crate) struct AgentTurnArgs {
     pub persona_id: PersonaId,
     pub conversation_id: ConversationId,
     pub message_id: MessageId,
+    pub turn_id: TurnId,
     pub system_preamble: String,
     pub prior_history: Vec<MessageRecord>,
     pub user_text: String,
@@ -117,14 +119,20 @@ pub(crate) async fn run_agent_turn(args: AgentTurnArgs) {
             let _ = args
                 .event_tx
                 .send(UiEvent::StreamContentDelta {
+                    conversation_id: args.conversation_id,
                     message_id: args.message_id,
+                    turn_id: args.turn_id,
                     delta: res.final_text.clone(),
                 })
                 .await;
             let _ = args
                 .event_tx
                 .send(UiEvent::StreamFinished {
+                    conversation_id: args.conversation_id,
                     message_id: args.message_id,
+                    turn_id: args.turn_id,
+                    final_content: res.final_text.clone(),
+                    final_reasoning: None,
                     token_count: None,
                 })
                 .await;
@@ -174,7 +182,11 @@ pub(crate) async fn run_agent_turn(args: AgentTurnArgs) {
             let _ = args
                 .event_tx
                 .send(UiEvent::StreamCancelled {
+                    conversation_id: args.conversation_id,
                     message_id: args.message_id,
+                    turn_id: args.turn_id,
+                    final_content: String::new(),
+                    final_reasoning: None,
                 })
                 .await;
         }
@@ -194,7 +206,11 @@ pub(crate) async fn run_agent_turn(args: AgentTurnArgs) {
             let _ = args
                 .event_tx
                 .send(UiEvent::StreamError {
+                    conversation_id: Some(args.conversation_id),
                     message_id: Some(args.message_id),
+                    turn_id: Some(args.turn_id),
+                    final_content: Some(err_str.clone()),
+                    final_reasoning: None,
                     error: err_str,
                 })
                 .await;

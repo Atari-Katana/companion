@@ -79,6 +79,11 @@ define_uuid_id!(
     now_v7
 );
 define_uuid_id!(
+    TurnId,
+    "Time-ordered unique identifier for a single assistant generation turn.",
+    now_v7
+);
+define_uuid_id!(
     OperationId,
     "Unique identifier for a tracked progress operation.",
     now_v7

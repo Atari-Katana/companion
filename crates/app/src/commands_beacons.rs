@@ -132,7 +132,11 @@ pub(crate) async fn handle_beacon_command(cmd: UiCommand, ctx: &CommandContext) 
         let _ = ctx
             .event_tx
             .send(UiEvent::StreamError {
+                conversation_id: None,
                 message_id: None,
+                turn_id: None,
+                final_content: None,
+                final_reasoning: None,
                 error: format!("beacon action failed: {err}"),
             })
             .await;

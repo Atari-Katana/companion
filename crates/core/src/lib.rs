@@ -40,7 +40,7 @@ pub use error::CoreError;
 pub use events::{DomainEvent, EventBus};
 pub use ids::{
     BeaconId, ConversationId, EventId, LibraryFileId, MessageId, OperationId, PersonaId, RoutineId,
-    TaskId, ToolExecutionId,
+    TaskId, ToolExecutionId, TurnId,
 };
 pub use library::{LibraryFileRecord, LibraryFileStatus};
 pub use persona::{PersonaRecord, VoiceMetadata};
