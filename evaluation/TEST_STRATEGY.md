@@ -2,7 +2,7 @@
 
 ## 1. Evaluation Principles
 - **Test Actual Outcomes, Never Stubs:** Python drives the real compiled Rust `companion-eval-bridge` (`AppRuntime`), real SQLite WAL storage, real `jamjet-engram` vector/fact/graph stores, real `atrium-emotion` state machines, real `ContextAssembler`, and real HTTP/SSE wire exchanges.
-- **Explicit Mock vs. Live Separation:** Mode A/C talk to a local OpenAI-compatible mock Dreadnought HTTP/SSE server (`mock_dreadnought.py`) that records every inbound request payload so context assembly, CoV blind Step 3 draft exclusion, and prompt isolation are verified at the wire boundary. Mode B connects to a live `infernix-serve` instance (optionally via a non-mutating pass-through recording proxy) and never falls back to mocks when live services are unavailable.
+- **Explicit Mock vs. Live Separation:** Mode A/C talk to a local OpenAI-compatible mock Dreadnought HTTP/SSE server (`mock_dreadnought.py`) that records every inbound request payload so context assembly, CoV blind Step 3 draft exclusion, and prompt isolation are verified at the wire boundary. Mode B connects to a live `inference-serve` instance (optionally via a non-mutating pass-through recording proxy) and never falls back to mocks when live services are unavailable.
 - **Isolation Guarantees:** Every scenario provisions a fresh temporary directory containing its own `companion.db`, `library/`, `fonts/`, and `artifacts/`. Production data directories (`~/.local/share/companion`, `~/library`) are never read or modified.
 - **Honest Defect Surfacing:** Scenarios probe known hard cases (emotion lexicon coverage, memory contradictions vs updates, CoV false-premise detection, cancelled-turn side effects, classifier boundaries, context truncation of old facts). Failures are captured with full evidence into `DEFECT_REGISTER.md` and prioritized `WORKLIST.md`; production code is NOT modified to inflate scores.
 
@@ -10,7 +10,7 @@
 | Mode | Inference Backend | Focus | Pass Criteria & Disclaimers |
 |---|---|---|---|
 | **Mode A (`deterministic`)** | Scripted local HTTP/SSE mock Dreadnought (`127.0.0.1` ephemeral port) | API contracts, turn lifecycle, SQLite & Engram persistence across real process restarts, CoV draft isolation, PAD trajectory/epoch checks, Context budget/sanitization, cross-system integration | Explicitly labeled `MOCKED_INFERENCE` for generation quality checks; proves real Rust subsystem logic & wiring |
-| **Mode B (`live`)** | Real Dreadnought (`infernix-serve`) + local model (`Qwen3.5-9B-nvfp4.infernix`) | True end-to-end cognitive behavior: real multi-turn recall, CoV error detection & revision, live PAD LLM appraisal, real JSON extraction into Engram | Records exact model ID, `/v1/models` metadata, sampling/timeouts, and distinguishes subsystem behavior vs LLM response quality |
+| **Mode B (`live`)** | Real Dreadnought (`inference-serve`) + local model (`Qwen3.5-9B-nvfp4.inference`) | True end-to-end cognitive behavior: real multi-turn recall, CoV error detection & revision, live PAD LLM appraisal, real JSON extraction into Engram | Records exact model ID, `/v1/models` metadata, sampling/timeouts, and distinguishes subsystem behavior vs LLM response quality |
 | **Mode C (`stress`)** | Deterministic fast/burst local mock (bounded iteration & wall-clock caps) | Rapid submissions, concurrent conversations, mid-stream cancel + immediate replacement, 100-turn truncation, repeated CoVe runs, multi-restart continuity | Enforces strict timeout, iteration caps, and leak/contamination checks |
 
 ## 3. Scoring Model

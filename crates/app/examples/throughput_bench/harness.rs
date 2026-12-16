@@ -26,26 +26,52 @@ pub(crate) struct RunSample {
     pub(crate) ttft_ms: f64,
     pub(crate) decode_tok_s: f64,
     pub(crate) e2e_tok_s: f64,
+    pub(crate) decode_s: f64,
+    pub(crate) total_s: f64,
     pub(crate) itl_ms: Vec<f64>,
     pub(crate) tokens: u32,
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct DistStats {
+    pub(crate) mean: f64,
+    pub(crate) stddev: f64,
+    pub(crate) min: f64,
+    pub(crate) p50: f64,
+    pub(crate) p95: f64,
+    pub(crate) p99: f64,
+    pub(crate) max: f64,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct SuiteStats {
-    pub(crate) ttft_mean_ms: f64,
-    pub(crate) decode_mean_tok_s: f64,
-    pub(crate) e2e_mean_tok_s: f64,
+    pub(crate) ttft: DistStats,
+    pub(crate) decode: DistStats,
+    pub(crate) e2e: DistStats,
+    pub(crate) agg_decode_tok_s: f64,
+    pub(crate) agg_e2e_tok_s: f64,
     pub(crate) itl_p50_ms: f64,
     pub(crate) itl_p95_ms: f64,
+    pub(crate) itl_p99_ms: f64,
     pub(crate) total_tokens: u64,
+    pub(crate) mean_tokens: f64,
     pub(crate) total_wall_s: f64,
 }
 
-pub(crate) fn parse_args() -> Result<(String, Option<PathBuf>), String> {
+pub(crate) struct BenchArgs {
+    pub(crate) url: String,
+    pub(crate) output: Option<PathBuf>,
+    pub(crate) iterations: Option<usize>,
+    pub(crate) direct_iterations: Option<usize>,
+}
+
+pub(crate) fn parse_args() -> Result<BenchArgs, String> {
     let mut args = std::env::args().skip(1);
     let mut url =
         std::env::var("DREADNOUGHT_URL").unwrap_or_else(|_| "http://127.0.0.1:1337".to_owned());
     let mut output = None;
+    let mut iterations = None;
+    let mut direct_iterations = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--url" => {
@@ -59,14 +85,45 @@ pub(crate) fn parse_args() -> Result<(String, Option<PathBuf>), String> {
                         .ok_or_else(|| "--output requires a path".to_owned())?,
                 ));
             }
+            "--iterations" => {
+                let raw = args
+                    .next()
+                    .ok_or_else(|| "--iterations requires a positive integer".to_owned())?;
+                let n: usize = raw
+                    .parse()
+                    .map_err(|_| format!("invalid --iterations '{raw}'"))?;
+                if n == 0 {
+                    return Err("--iterations must be >= 1".to_owned());
+                }
+                iterations = Some(n);
+            }
+            "--direct-iterations" => {
+                let raw = args
+                    .next()
+                    .ok_or_else(|| "--direct-iterations requires a positive integer".to_owned())?;
+                let n: usize = raw
+                    .parse()
+                    .map_err(|_| format!("invalid --direct-iterations '{raw}'"))?;
+                if n == 0 {
+                    return Err("--direct-iterations must be >= 1".to_owned());
+                }
+                direct_iterations = Some(n);
+            }
             "--help" | "-h" => {
-                println!("throughput_bench [--url URL] [--output JSON_PATH]");
+                println!(
+                    "throughput_bench [--url URL] [--iterations N] [--direct-iterations M] [--output JSON_PATH]"
+                );
                 std::process::exit(0);
             }
             other => return Err(format!("unknown argument '{other}'")),
         }
     }
-    Ok((url, output))
+    Ok(BenchArgs {
+        url,
+        output,
+        iterations,
+        direct_iterations,
+    })
 }
 
 fn percentile(sorted: &[f64], pct: f64) -> f64 {
@@ -77,6 +134,34 @@ fn percentile(sorted: &[f64], pct: f64) -> f64 {
     sorted[idx.min(sorted.len() - 1)]
 }
 
+fn compute_dist(values: &[f64]) -> DistStats {
+    if values.is_empty() {
+        return DistStats {
+            mean: 0.0,
+            stddev: 0.0,
+            min: 0.0,
+            p50: 0.0,
+            p95: 0.0,
+            p99: 0.0,
+            max: 0.0,
+        };
+    }
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let n = sorted.len() as f64;
+    let mean = sorted.iter().sum::<f64>() / n;
+    let var = sorted.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / n;
+    DistStats {
+        mean,
+        stddev: var.sqrt(),
+        min: sorted[0],
+        p50: percentile(&sorted, 0.50),
+        p95: percentile(&sorted, 0.95),
+        p99: percentile(&sorted, 0.99),
+        max: sorted[sorted.len() - 1],
+    }
+}
+
 pub(crate) fn aggregate_samples(samples: &[RunSample], wall_s: f64) -> SuiteStats {
     let n = samples.len().max(1) as f64;
     let mut all_itl: Vec<f64> = samples
@@ -84,13 +169,27 @@ pub(crate) fn aggregate_samples(samples: &[RunSample], wall_s: f64) -> SuiteStat
         .flat_map(|s| s.itl_ms.iter().copied())
         .collect();
     all_itl.sort_by(f64::total_cmp);
+    let ttfts: Vec<f64> = samples.iter().map(|s| s.ttft_ms).collect();
+    let decodes: Vec<f64> = samples.iter().map(|s| s.decode_tok_s).collect();
+    let e2es: Vec<f64> = samples.iter().map(|s| s.e2e_tok_s).collect();
+    let total_tokens: u64 = samples.iter().map(|s| u64::from(s.tokens)).sum();
+    let sum_decode_tokens: u64 = samples
+        .iter()
+        .map(|s| u64::from(s.tokens.saturating_sub(1).max(1)))
+        .sum();
+    let sum_decode_s: f64 = samples.iter().map(|s| s.decode_s).sum::<f64>().max(1e-6);
+    let sum_total_s: f64 = samples.iter().map(|s| s.total_s).sum::<f64>().max(1e-6);
     SuiteStats {
-        ttft_mean_ms: samples.iter().map(|s| s.ttft_ms).sum::<f64>() / n,
-        decode_mean_tok_s: samples.iter().map(|s| s.decode_tok_s).sum::<f64>() / n,
-        e2e_mean_tok_s: samples.iter().map(|s| s.e2e_tok_s).sum::<f64>() / n,
+        ttft: compute_dist(&ttfts),
+        decode: compute_dist(&decodes),
+        e2e: compute_dist(&e2es),
+        agg_decode_tok_s: sum_decode_tokens as f64 / sum_decode_s,
+        agg_e2e_tok_s: total_tokens as f64 / sum_total_s,
         itl_p50_ms: percentile(&all_itl, 0.50),
         itl_p95_ms: percentile(&all_itl, 0.95),
-        total_tokens: samples.iter().map(|s| u64::from(s.tokens)).sum(),
+        itl_p99_ms: percentile(&all_itl, 0.99),
+        total_tokens,
+        mean_tokens: total_tokens as f64 / n,
         total_wall_s: wall_s,
     }
 }
@@ -110,6 +209,8 @@ fn build_sample(
         ttft_ms: ttft_s * 1000.0,
         decode_tok_s: f64::from(tokens.saturating_sub(1).max(1)) / decode_s,
         e2e_tok_s: f64::from(tokens) / total_s,
+        decode_s,
+        total_s,
         itl_ms,
         tokens,
     }
@@ -259,7 +360,12 @@ pub(crate) async fn run_companion_turn(
             .map_err(|_| "timeout waiting for UiEvent".to_owned())?
             .ok_or_else(|| "event channel closed".to_owned())?;
         match ev {
-            UiEvent::StreamContentDelta { .. } | UiEvent::StreamReasoningDelta { .. } => {
+            UiEvent::StreamContentDelta {
+                conversation_id, ..
+            }
+            | UiEvent::StreamReasoningDelta {
+                conversation_id, ..
+            } if conversation_id == cid => {
                 let now = Instant::now();
                 if first.is_none() {
                     first = Some(now);
@@ -269,11 +375,21 @@ pub(crate) async fn run_companion_turn(
                 last = Some(now);
                 chunks += 1;
             }
-            UiEvent::StreamFinished { token_count, .. } => {
+            UiEvent::StreamFinished {
+                conversation_id,
+                token_count,
+                ..
+            } if conversation_id == cid => {
                 tok = token_count;
                 break;
             }
-            UiEvent::StreamError { error, .. } => return Err(format!("StreamError: {error}")),
+            UiEvent::StreamError {
+                conversation_id,
+                error,
+                ..
+            } if conversation_id.is_none_or(|ev_cid| ev_cid == cid) => {
+                return Err(format!("StreamError: {error}"));
+            }
             _ => {}
         }
     }

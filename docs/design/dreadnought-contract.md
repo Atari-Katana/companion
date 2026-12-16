@@ -1,19 +1,19 @@
 # Dreadnought HTTP/SSE API Contract
 
 Verified against `/home/davidjackson/dreadnought` (git commit `09bd62b`), specifically:
-- `crates/infernix-serving/src/server.rs`
-- `crates/infernix-serving/src/openai_chat.rs`
-- `crates/infernix-serving/src/openai_responses.rs`
-- `crates/infernix-serving/src/anthropic_messages.rs`
-- `crates/infernix-serving/src/prompt_bridge.rs`
-- `crates/infernix-serving/src/auth_cors.rs`
-- `crates/infernix-serving/src/error.rs`
-- `crates/infernix-launcher-core/src/server.rs`
+- `crates/inference-serving/src/server.rs`
+- `crates/inference-serving/src/openai_chat.rs`
+- `crates/inference-serving/src/openai_responses.rs`
+- `crates/inference-serving/src/anthropic_messages.rs`
+- `crates/inference-serving/src/prompt_bridge.rs`
+- `crates/inference-serving/src/auth_cors.rs`
+- `crates/inference-serving/src/error.rs`
+- `crates/inference-launcher-core/src/server.rs`
 
 ## 1. Base URLs & Path Aliasing
 
-- **`infernix-serve`** binds `127.0.0.1:1337` by default.
-- **`infernix-launcher`** binds `127.0.0.1:1234` by default and proxies `/health`, `/metrics`, `/slots`, `/monitor`, `/v1/*`, and `/v1/v1/*` to the active backend server.
+- **`inference-serve`** binds `127.0.0.1:1337` by default.
+- **`inference-launcher`** binds `127.0.0.1:1234` by default and proxies `/health`, `/metrics`, `/slots`, `/monitor`, `/v1/*`, and `/v1/v1/*` to the active backend server.
 - `dreadnought-chat` defaults to `http://127.0.0.1:1234` (or `http://127.0.0.1:1337` configurable in TOML) and honors the `DREADNOUGHT_URL` environment variable override.
 - All `/v1/*` routes are mirrored under `/v1/v1/*` via `canonical_api_path()` (`auth_cors.rs`). Clients should normalize base URLs without a trailing `/v1` or strip duplicate `/v1` segments cleanly.
 
@@ -49,13 +49,13 @@ Verified against `/home/davidjackson/dreadnought` (git commit `09bd62b`), specif
 
 ### Confirmed Missing Capability: Embeddings
 
-- Neither `crates/infernix-serving` nor `crates/infernix-launcher-core` defines `/v1/embeddings` or any embedding generation route.
-- Local artifacts observed: `/home/davidjackson/models/Qwen3.5-9B-nvfp4.infernix` (`7.16 GB`) and `/home/davidjackson/dreadnought/models/Qwen3.6-27B-nvfp4.infernix` (`16.44 GB`).
+- Neither `crates/inference-serving` nor `crates/inference-launcher-core` defines `/v1/embeddings` or any embedding generation route.
+- Local artifacts observed: `/home/davidjackson/models/Qwen3.5-9B-nvfp4.inference` (`7.16 GB`) and `/home/davidjackson/dreadnought/models/Qwen3.6-27B-nvfp4.inference` (`16.44 GB`).
 - Per Section 2.2 & 3.7 of the directive, `dreadnought-chat` must **not** silently load a local embedding model and awaits explicit user approval on the embedding source (ADR-009).
 
 ## 4. Streaming & Tool-Calling Semantics (`POST /v1/chat/completions`)
 
-Verified in `crates/infernix-serving/src/openai_chat.rs`:
+Verified in `crates/inference-serving/src/openai_chat.rs`:
 
 1. **Request fields supported:** `messages`, `tools`, `max_completion_tokens` / `max_tokens`, `temperature`, `top_p`, `top_k` (`i32`), `min_p`, `presence_penalty`, `frequency_penalty`, `seed`, `stop` (string or array), `ignore_eos`, `response_format` (`text`, `json_object`, `json_schema`, `regex`, `choice`, `grammar`/`gbnf`), `stream` (bool), `tool_loop_guard` (bool, default enabled).
 2. **Non-tool SSE (`tools` omitted or empty):**
@@ -71,7 +71,7 @@ Verified in `crates/infernix-serving/src/openai_chat.rs`:
 
 ## 5. Reasoning / Thinking Token Contract
 
-- Observed in `crates/infernix-serving/src/prompt_bridge.rs:122`: Dreadnought passes `"enable_thinking": false` in the Jinja2 template context and emits all decoded tokens via `delta.content` without a `delta.reasoning_content` field.
+- Observed in `crates/inference-serving/src/prompt_bridge.rs:122`: Dreadnought passes `"enable_thinking": false` in the Jinja2 template context and emits all decoded tokens via `delta.content` without a `delta.reasoning_content` field.
 - However, Qwen3.5 / Qwen3.6 chat templates or future Dreadnought releases may emit `<think>...</think>` blocks in `delta.content` or structured `delta.reasoning_content` / `delta.thinking`.
 - **Client Parser Requirement (`crates/engine`):** Implement a streaming incremental tag/field parser that handles:
   1. Structured `delta.reasoning_content` (emits `StreamEvent::ReasoningDelta` directly).

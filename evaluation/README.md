@@ -5,7 +5,7 @@ Standalone test instrument for evaluating Companion's Conversation, Memory, Chai
 ## Prerequisites
 - Rust toolchain (`cargo build -p companion-eval-bridge`)
 - Python 3.11+ with `PyYAML`, `jsonschema`, `pytest` (`pip install -r evaluation/requirements.txt`)
-- For Mode B (`live`): a running OpenAI-compatible Dreadnought server (`infernix-serve`)
+- For Mode B (`live`): a running OpenAI-compatible Dreadnought server (`inference-serve`)
 
 ## Quick Start
 ```bash
@@ -22,7 +22,7 @@ python3 evaluation/run.py --all --mode deterministic --report html,json,markdown
 python3 evaluation/run.py --suite memory --mode deterministic
 python3 evaluation/run.py --scenario COVE-001 --mode deterministic
 
-# Run Mode B (Live Companion against infernix-serve)
+# Run Mode B (Live Companion against inference-serve)
 python3 evaluation/run.py --all --mode live --live-url http://127.0.0.1:13379
 
 # Run Mode C (Bounded Stress & Endurance)

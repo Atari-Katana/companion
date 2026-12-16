@@ -1,7 +1,7 @@
 # Regression & Benchmark Results — Chat System Architectural Remediation
 
 - **Baseline SHA:** `012e9c6af8d3c250c8331c635e7333e818c26728`
-- **Verification Scope:** Workspace offline CI + deterministic Axum mock-Dreadnought E2E/concurrency suites (`infernix-serve` hardware inference offline during run).
+- **Verification Scope:** Workspace offline CI + deterministic Axum mock-Dreadnought E2E/concurrency suites (`inference-serve` hardware inference offline during run).
 
 ---
 

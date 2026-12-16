@@ -3,9 +3,9 @@
 - **Date:** 2026-12-16
 - **Workspace:** `/home/davidjackson/companion` (Rust edition 2024, 17 workspace crates, Rust `1.99.1`, Python `3.14.10` with `pytest`, `PyYAML`, `jsonschema`).
 - **Live Inference Environment Observed:**
-  - Binary: `/home/davidjackson/dreadnought/target/release/infernix-serve`
-  - Model: `/home/davidjackson/models/Qwen3.5-9B-nvfp4.infernix` (7.16 GB NVFP4)
-  - Port check: `1337`/`8080`/`11434`/`8000` currently idle; `infernix-serve` can be launched explicitly on an ephemeral local port during Mode B testing.
+  - Binary: `/home/davidjackson/dreadnought/target/release/inference-serve`
+  - Model: `/home/davidjackson/models/Qwen3.5-9B-nvfp4.inference` (7.16 GB NVFP4)
+  - Port check: `1337`/`8080`/`11434`/`8000` currently idle; `inference-serve` can be launched explicitly on an ephemeral local port during Mode B testing.
 
 ## Key Implementation Observations from Direct Code Inspection
 1. **Desktop Runtime Coupling (`crates/app`):**

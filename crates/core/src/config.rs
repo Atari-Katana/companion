@@ -34,7 +34,7 @@ pub struct AppConfig {
     pub signals: QuietHoursConfig,
 }
 
-/// Connection settings for Dreadnought (`infernix-serve` or `infernix-launcher`).
+/// Connection settings for Dreadnought (`inference-serve` or `inference-launcher`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EngineConfig {

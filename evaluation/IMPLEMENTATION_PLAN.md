@@ -26,7 +26,7 @@
 - Write and run `evaluation/tests/` pytest suite.
 - Execute Mode A deterministic across all 120 scenarios.
 - Execute Mode C bounded stress scenarios.
-- Start real `infernix-serve` on `Qwen3.5-9B-nvfp4.infernix`, execute Mode B live scenarios via transparent proxy capture, then tear down cleanly.
+- Start real `inference-serve` on `Qwen3.5-9B-nvfp4.inference`, execute Mode B live scenarios via transparent proxy capture, then tear down cleanly.
 - Validate `report.json` against `schemas/report.schema.json` and review `REPORT.md`, `REPORT.html`, `DEFECT_REGISTER.md`, and `WORKLIST.md`.
 
 ## Phase 6: Independent Audit & Ship

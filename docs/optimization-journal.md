@@ -69,7 +69,7 @@ Never optimize speculatively without profiling evidence.
 ---
 
 ### Live Companion-Served-by-Dreadnought Throughput & `json_object` Bottleneck Fix (`2026-12-14`)
-- **Bottleneck Hypothesis:** Live end-to-end throughput runs of Companion against `infernix-serve` (`Qwen3.5-9B-nvfp4.infernix` on RTX 5060 Ti) stalled at `~0.15–0.43 tok/s` (`1–2%` GPU util) immediately after the warmup turn completed, even when direct SSE baselines streamed at `~71–72 tok/s`.
+- **Bottleneck Hypothesis:** Live end-to-end throughput runs of Companion against `inference-serve` (`Qwen3.5-9B-nvfp4.inference` on RTX 5060 Ti) stalled at `~0.15–0.43 tok/s` (`1–2%` GPU util) immediately after the warmup turn completed, even when direct SSE baselines streamed at `~71–72 tok/s`.
 - **Profiling / Benchmark Evidence:**
   - `/monitor` + `nvidia-smi` revealed `disambiguate_with_dreadnought` (`crates/context/src/llm_tier.rs`) and `EngramMemoryService::structured_output` (`crates/memory/src/llm_adapter.rs`) were sending `response_format: Some(json!({ "type": "json_object" }))` to Dreadnought (`max_completion_tokens: 128` / `1024`). On `Qwen3.5-9B` (248k vocab), Dreadnought's `OutputConstraint::JsonObject` grammar masking shifts generation to slow per-token CPU masking (`~0.15–0.43 tok/s`), queueing/stalling foreground turns.
 - **Before Measurement (with `json_object` enabled):**

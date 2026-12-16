@@ -52,7 +52,7 @@ Key chat-subsystem source files and baseline line counts (`<= 500` ceiling):
 ## 3. Immutable Test Baseline (`012e9c6`)
 - Command: `CARGO_BUILD_JOBS=2 cargo test --workspace --all-features --lib --tests`
 - Duration: `28s`
-- Result: **72 test targets, 239 passed, 0 failed, 1 ignored** (`live_chat_subsystem_soak_and_db_heal` requiring live external Dreadnought `infernix-serve` on port 1337).
+- Result: **72 test targets, 239 passed, 0 failed, 1 ignored** (`live_chat_subsystem_soak_and_db_heal` requiring live external Dreadnought `inference-serve` on port 1337).
 - Prior 8/8 `scripts/verify.sh` baseline confirmed clean at `012e9c6` (`engineering/reports/final-report.md` + prior commit history).
 
 ## 4. Immutable Criterion Benchmark Baseline (`012e9c6`)
@@ -67,4 +67,4 @@ Command: `CARGO_BUILD_JOBS=2 cargo bench -p companion-{context,engine,storage} -
 | `sqlite_wal_list_messages` | `101.99 ms` | `[101.12, 102.93] ms` | Full scan after 25k bench rows |
 
 ## 5. Known Measurement Limitations (Baseline)
-- No live `infernix-serve` instance is running on `:1337` at baseline capture; end-to-end latency/TTFT/TPS and concurrency stress metrics will be measured against deterministic Axum mock Dreadnought servers in Phase 10 alongside updated Criterion runs.
+- No live `inference-serve` instance is running on `:1337` at baseline capture; end-to-end latency/TTFT/TPS and concurrency stress metrics will be measured against deterministic Axum mock Dreadnought servers in Phase 10 alongside updated Criterion runs.

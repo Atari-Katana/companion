@@ -65,7 +65,7 @@ All five newly discovered High/Critical defects were fixed and verified:
 - Deterministic Mock-Dreadnought (`chat_remediation_bench`, `--ignored`): `mean_ttft_ms=4.202`, `mean_e2e_ms=48.131`, `mean_fin_ms=0.454`, `effective_tok_s=1329.7`, `mean_cancel_ms=0.315`, `parallel_4conv_ms=55.048`, `VmRSS=16588->171928 KiB`, `num_alive_tasks=7->17`.
 
 ## 9. Remaining Limitations
-1. Physical Dreadnought inference server (`infernix-serve` on `:1337`) was offline during remediation; live GPU soak test (`live_chat_subsystem_soak_and_db_heal`) was not run against live hardware.
+1. Physical Dreadnought inference server (`inference-serve` on `:1337`) was offline during remediation; live GPU soak test (`live_chat_subsystem_soak_and_db_heal`) was not run against live hardware.
 2. Interactive GPUI desktop window smoke testing was not performed manually; UI correctness is verified deterministically via `#[gpui::test]` suites.
 
 ## 10. Final Engineering Assessment

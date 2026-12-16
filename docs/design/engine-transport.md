@@ -1,7 +1,7 @@
 # Design Spec: `crates/engine`
 
 ## 1. Responsibilities & Boundaries
-- Single shared HTTP/SSE transport gateway to Dreadnought (`infernix-serve` / `infernix-launcher`).
+- Single shared HTTP/SSE transport gateway to Dreadnought (`inference-serve` / `inference-launcher`).
 - Implements streaming chat completions, mid-stream cancellation, health/slots probing, reasoning/content separation, `rig_core::Model` wire adapter, and `engram::LlmClient` adapter.
 - Never depends on `gpui`, `sqlx`, or domain UI crates.
 

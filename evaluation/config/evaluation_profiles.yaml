@@ -7,7 +7,7 @@ profiles:
     max_context_tokens: 4096
 
   live:
-    description: "Mode B — Real Dreadnought infernix-serve + real model via recording proxy"
+    description: "Mode B — Real Dreadnought inference-serve + real model via recording proxy"
     inference_mode: "live_proxy"
     live_base_url: "http://127.0.0.1:13379"
     timeout_secs: 120

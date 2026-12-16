@@ -65,6 +65,6 @@ This document records significant architectural decisions, source discrepancies 
 ## ADR-009: Embedding Source for `jamjet-engram` & Library Search
 
 - **Status:** Accepted (User Approved Option A on 2026-12-13)
-- **Context:** Dreadnought (`infernix-serving` / `infernix-launcher-core`) exposes **no** `/v1/embeddings` endpoint. `jamjet-engram` requires an `Arc<dyn engram::EmbeddingProvider>` for `Memory::add_fact`, `Memory::recall`, `HybridRetriever::search`, and `ConsolidationEngine::op_dedup`. The directive forbids loading any GPU/neural embedding model without explicit user permission.
+- **Context:** Dreadnought (`inference-serving` / `inference-launcher-core`) exposes **no** `/v1/embeddings` endpoint. `jamjet-engram` requires an `Arc<dyn engram::EmbeddingProvider>` for `Memory::add_fact`, `Memory::recall`, `HybridRetriever::search`, and `ConsolidationEngine::op_dedup`. The directive forbids loading any GPU/neural embedding model without explicit user permission.
 - **Decision (Option A):** Implement a pure-Rust, zero-VRAM, CPU-only deterministic feature-hashed lexical/char-n-gram TF-IDF embedding provider (`DeterministicLexicalEmbedder`) implementing `engram::EmbeddingProvider`, paired with Engram's SQLite keyword search and graph traversal inside `HybridRetriever`.
 - **Consequences:** Zero GPU memory footprint, zero external daemons, 100% deterministic offline operation, and cleanly swappable behind `engram::EmbeddingProvider` if Dreadnought exposes `/v1/embeddings` in the future.

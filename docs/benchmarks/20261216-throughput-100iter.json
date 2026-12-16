@@ -1,0 +1,692 @@
+[
+  {
+    "timestamp": "2026-12-16T08:59:43.620792846+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_decode_tok_s_mean",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 73.8,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620803906+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_decode_tok_s_stddev",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 0.19,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620807726+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_decode_tok_s_min",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 73.48,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620811286+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_decode_tok_s_p50",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 73.76,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620813926+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_decode_tok_s_p95",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 74.08,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620817506+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_decode_tok_s_p99",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 74.08,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620820406+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_decode_tok_s_max",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 74.08,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620823836+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_decode_tok_s_agg",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 73.8,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620827296+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_e2e_tok_s_mean",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 71.64,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620830926+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_e2e_tok_s_p50",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 71.61,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620835156+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_e2e_tok_s_p95",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 71.9,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620838826+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_e2e_tok_s_p99",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 71.9,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620841556+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_e2e_tok_s_agg",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 71.64,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620844036+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_ttft_ms_mean",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 65.98,
+      "unit": "ms"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620847015+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_ttft_ms_p50",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 65.95,
+      "unit": "ms"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620849445+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_ttft_ms_p95",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 66.66,
+      "unit": "ms"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620851385+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_ttft_ms_p99",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 66.66,
+      "unit": "ms"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620854295+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_itl_ms_p50",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 13.54,
+      "unit": "ms"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620856505+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_itl_ms_p95",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 26.53,
+      "unit": "ms"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620859115+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_itl_ms_p99",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 39.91,
+      "unit": "ms"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620861575+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_total_tokens",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 1280.0,
+      "unit": "tokens"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620864125+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "direct_dreadnought_wall_secs",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4, max_tokens=128, temp=0, 10 iters",
+    "measurement": {
+      "value": 17.87,
+      "unit": "s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620867695+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_decode_tok_s_mean",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 53.04,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620869755+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_decode_tok_s_stddev",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 0.78,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620872055+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_decode_tok_s_min",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 51.06,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620874625+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_decode_tok_s_p50",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 53.03,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620876865+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_decode_tok_s_p95",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 54.15,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620879005+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_decode_tok_s_p99",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 54.26,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620881135+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_decode_tok_s_max",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 54.56,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620882965+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_decode_tok_s_agg",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 53.01,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620885515+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_e2e_tok_s_mean",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 45.16,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620887545+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_e2e_tok_s_p50",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 44.59,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620889225+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_e2e_tok_s_p95",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 50.13,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620892015+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_e2e_tok_s_p99",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 50.43,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620893745+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_e2e_tok_s_agg",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 45.05,
+      "unit": "tok/s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620895395+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_ttft_ms_mean",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 274.16,
+      "unit": "ms"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620897185+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_ttft_ms_p50",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 273.15,
+      "unit": "ms"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620898895+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_ttft_ms_p95",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 434.66,
+      "unit": "ms"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620900745+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_ttft_ms_p99",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 503.78,
+      "unit": "ms"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620902775+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_itl_ms_p50",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 18.77,
+      "unit": "ms"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620904475+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_itl_ms_p95",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 19.94,
+      "unit": "ms"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620906105+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_itl_ms_p99",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 20.57,
+      "unit": "ms"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620907865+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_total_tokens",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 7666.0,
+      "unit": "tokens"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620909795+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_wall_secs",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Qwen3.5-9B-nvfp4 via AppRuntime+SQLite+Engram+UiBridge, 100 clean iters",
+    "measurement": {
+      "value": 458.34,
+      "unit": "s"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620911825+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_decode_retention_pct",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Companion mean decode TPS / Direct mean decode TPS (100 iters)",
+    "measurement": {
+      "value": 71.86,
+      "unit": "%"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  },
+  {
+    "timestamp": "2026-12-16T08:59:43.620913715+00:00",
+    "git_commit": "companion-live-bench",
+    "subsystem": "engine",
+    "benchmark_name": "companion_clean_e2e_overhead_ms",
+    "hardware": "Ryzen 9 5900X / 32GB / RTX 5060 Ti / Linux",
+    "conditions": "Companion mean TTFT minus Direct mean TTFT (100 iters)",
+    "measurement": {
+      "value": 208.18,
+      "unit": "ms"
+    },
+    "previous_measurement": null,
+    "pct_change": null,
+    "status": "baseline"
+  }
+]

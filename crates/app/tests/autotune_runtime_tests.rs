@@ -295,7 +295,7 @@ fn query_sqlite_line(db_path: &std::path::Path, sql: &str) -> String {
 }
 
 #[test]
-#[ignore = "Requires live Dreadnought infernix-serve on DREADNOUGHT_URL (default http://127.0.0.1:1337)"]
+#[ignore = "Requires live Dreadnought inference-serve on DREADNOUGHT_URL (default http://127.0.0.1:1337)"]
 fn live_chat_subsystem_soak_and_db_heal() {
     let url = live_server_url();
 
