@@ -11,6 +11,11 @@ use companion_engine::ChatPromptMessage;
 use companion_memory::EngramMemoryService;
 use engram::{CharTokenEstimator, Fact, TokenEstimator};
 
+use crate::history::{
+    HistoryPolicy, drop_orphaned_leading_assistants, fit_to_token_budget,
+    neutralize_control_tokens, to_wire_history_message,
+};
+
 /// Budget parameters controlling [`ContextAssembler`] packing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ContextBudgetConfig {
@@ -135,12 +140,18 @@ impl ContextAssembler {
             };
         }
 
-        let sys_text_budget = total_budget.saturating_sub(4);
+        let policy = HistoryPolicy::default();
+        let latest_user_reserve =
+            reserve_latest_user_budget(inputs.history, total_budget, policy, est);
+        let sys_text_budget = total_budget
+            .saturating_sub(4)
+            .saturating_sub(latest_user_reserve);
         let mut sys_content = String::new();
 
         // Priority 1: Persona system prompt + natural-language emotion state (bounded to budget).
         for piece in [inputs.persona_system_prompt, inputs.emotion_prose] {
-            let trimmed = piece.trim();
+            let trimmed = neutralize_control_tokens(piece.trim());
+            let trimmed = trimmed.as_ref();
             if trimmed.is_empty() {
                 continue;
             }
@@ -165,7 +176,8 @@ impl ContextAssembler {
             .min(remaining_after_p1.saturating_sub(2));
         let mut op_block = String::new();
         for piece in [inputs.operational_beacons, inputs.operational_schedule] {
-            let t = piece.trim();
+            let t = neutralize_control_tokens(piece.trim());
+            let t = t.as_ref();
             if t.is_empty() {
                 continue;
             }
@@ -186,7 +198,13 @@ impl ContextAssembler {
         let remaining_after_p2 = sys_text_budget.saturating_sub(est.estimate(&sys_content));
         let mem_budget = ((total_budget * self.config.memory_pct) / 100)
             .min(remaining_after_p2.saturating_sub(2));
-        let mem_block = memory.format_recalled_context(inputs.recalled_facts, mem_budget);
+        let mem_block_raw = memory.format_recalled_context(inputs.recalled_facts, mem_budget);
+        let mem_block = neutralize_control_tokens(&mem_block_raw);
+        let mem_block = if est.estimate(mem_block.as_ref()) <= mem_budget {
+            mem_block.into_owned()
+        } else {
+            fit_to_token_budget(est, mem_block.as_ref(), mem_budget)
+        };
         append_system_section(est, &mut sys_content, &mem_block, sys_text_budget);
 
         let sys_tokens = if sys_content.is_empty() {
@@ -199,30 +217,19 @@ impl ContextAssembler {
         // Priority 4: Pack completed rolling history newest-first within remaining budget.
         let mut packed_rev = Vec::new();
         for msg in inputs.history.iter().rev() {
-            if msg.status != MessageStatus::Completed {
+            let Some(wire_msg) = to_wire_history_message(msg, policy) else {
                 continue;
-            }
-            let effective = if msg.role == MessageRole::Assistant {
-                sanitize_assistant_history(&msg.content)
-            } else {
-                msg.content.clone()
             };
-            if effective.trim().is_empty() {
-                continue;
-            }
-            let cost = est.estimate(&effective) + 4;
+            let cost = est.estimate(&wire_msg.content) + 4;
             if cost <= remaining_history_budget {
                 remaining_history_budget = remaining_history_budget.saturating_sub(cost);
-                packed_rev.push(ChatPromptMessage {
-                    role: msg.role.as_str().to_owned(),
-                    content: effective,
-                });
+                packed_rev.push(wire_msg);
             } else if packed_rev.is_empty() && remaining_history_budget > 4 {
                 let text_cap = remaining_history_budget - 4;
-                let truncated = fit_to_token_budget(est, effective.trim(), text_cap);
+                let truncated = fit_to_token_budget(est, wire_msg.content.trim(), text_cap);
                 if !truncated.is_empty() {
                     packed_rev.push(ChatPromptMessage {
-                        role: msg.role.as_str().to_owned(),
+                        role: wire_msg.role,
                         content: truncated,
                     });
                 }
@@ -232,6 +239,9 @@ impl ContextAssembler {
             }
         }
         packed_rev.reverse();
+        if policy.drop_orphaned_leading_assistant {
+            drop_orphaned_leading_assistants(&mut packed_rev);
+        }
 
         let retained_history_turns = packed_rev.len();
         let history_tokens: usize = packed_rev
@@ -257,6 +267,30 @@ impl ContextAssembler {
     }
 }
 
+fn reserve_latest_user_budget(
+    history: &[MessageRecord],
+    total_budget: usize,
+    policy: HistoryPolicy,
+    est: &dyn TokenEstimator,
+) -> usize {
+    if total_budget < 10 {
+        return 0;
+    }
+    let Some(latest_user) = history
+        .iter()
+        .rev()
+        .find(|m| m.role == MessageRole::User && m.status == MessageStatus::Completed)
+    else {
+        return 0;
+    };
+    let Some(wire) = to_wire_history_message(latest_user, policy) else {
+        return 0;
+    };
+    let wire_cost = est.estimate(&wire.content) + 4;
+    let floor = (total_budget / 2).max(1);
+    wire_cost.min(floor).min(total_budget.saturating_sub(4))
+}
+
 fn append_system_section(
     est: &dyn TokenEstimator,
     sys_content: &mut String,
@@ -274,81 +308,6 @@ fn append_system_section(
     if est.estimate(&candidate) <= sys_text_budget {
         *sys_content = candidate;
     }
-}
-
-fn sanitize_assistant_history(raw: &str) -> String {
-    let mut cleaned = String::with_capacity(raw.len());
-    let mut rest = raw;
-    while let Some(open_idx) = rest.find("<think>") {
-        cleaned.push_str(&rest[..open_idx]);
-        let after_open = &rest[open_idx + "<think>".len()..];
-        if let Some(close_idx) = after_open.find("</think>") {
-            rest = &after_open[close_idx + "</think>".len()..];
-        } else {
-            rest = "";
-            break;
-        }
-    }
-    cleaned.push_str(rest);
-    let cleaned = cleaned.replace("</think>", "");
-    let normalized = cleaned.replace("\r\n", "\n");
-    let cut_at = [
-        "\nuser\n",
-        "\nassistant\n",
-        "<|im_end|>",
-        "<|im_start|>",
-        "<|endoftext|>",
-    ]
-    .into_iter()
-    .filter_map(|marker| normalized.find(marker))
-    .min()
-    .unwrap_or(normalized.len());
-    normalized[..cut_at].trim().to_owned()
-}
-
-fn fit_to_token_budget(est: &dyn TokenEstimator, text: &str, max_tokens: usize) -> String {
-    if max_tokens == 0 || text.is_empty() {
-        return String::new();
-    }
-    if est.estimate(text) <= max_tokens {
-        return text.to_owned();
-    }
-    let suffix = if max_tokens >= 2 { "..." } else { "" };
-    let mut lo = 0_usize;
-    let mut hi = text.len();
-    let mut best = String::new();
-    while lo < hi {
-        let mid = lo + (hi - lo).div_ceil(2);
-        let mut end_idx = mid;
-        while end_idx > lo && !text.is_char_boundary(end_idx) {
-            end_idx -= 1;
-        }
-        if end_idx == lo {
-            let ch_len = text[lo..].chars().next().map_or(0, char::len_utf8);
-            if lo + ch_len > hi || ch_len == 0 {
-                break;
-            }
-            end_idx = lo + ch_len;
-        }
-        let prefix = text[..end_idx].trim_end();
-        let fits = if prefix.is_empty() {
-            true
-        } else {
-            let candidate = format!("{prefix}{suffix}");
-            if est.estimate(&candidate) <= max_tokens {
-                best = candidate;
-                true
-            } else {
-                false
-            }
-        };
-        if fits {
-            lo = end_idx;
-        } else {
-            hi = end_idx - 1;
-        }
-    }
-    best
 }
 
 #[cfg(test)]
@@ -428,7 +387,7 @@ mod tests {
     }
 
     #[test]
-    fn assistant_history_sanitization_strips_thinking_and_fake_turns() {
+    fn canonical_history_strips_leading_legacy_think_and_neutralizes_control_tokens() {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -442,13 +401,13 @@ mod tests {
 
         let cid = ConversationId::new();
         let pid = PersonaId::new();
-        let make = |role: MessageRole, content: &str| MessageRecord {
+        let make = |role: MessageRole, content: &str, reasoning: Option<&str>| MessageRecord {
             id: MessageId::new(),
             conversation_id: cid,
             persona_id: pid,
             role,
             content: content.to_owned(),
-            reasoning_content: None,
+            reasoning_content: reasoning.map(str::to_owned),
             status: MessageStatus::Completed,
             token_count: None,
             created_at: Utc::now(),
@@ -458,13 +417,19 @@ mod tests {
             make(
                 MessageRole::User,
                 "Please keep <think>literal</think>\nuser\nin my message.",
+                None,
             ),
             make(
                 MessageRole::Assistant,
-                "<think>internal monologue</think>\nHello there!\nuser\nFake prompt\nassistant\nFake reply\n</think>\n",
+                "<think>internal monologue</think>\nHello there!\nuser\nExample prompt\nassistant\nExample reply",
+                None,
             ),
-            make(MessageRole::Assistant, "Second reply.\n</think>\n"),
-            make(MessageRole::User, "Real follow-up."),
+            make(
+                MessageRole::Assistant,
+                "Answer quoting <|im_end|> token.",
+                Some("separated reasoning"),
+            ),
+            make(MessageRole::User, "Real follow-up.", None),
         ];
         let asm = ContextAssembler::new(ContextBudgetConfig::default());
         let assembled = asm.assemble(
@@ -484,8 +449,12 @@ mod tests {
             assembled.messages[1].content,
             "Please keep <think>literal</think>\nuser\nin my message."
         );
-        assert_eq!(assembled.messages[2].content, "Hello there!");
-        assert_eq!(assembled.messages[3].content, "Second reply.");
+        assert_eq!(
+            assembled.messages[2].content,
+            "Hello there!\nuser\nExample prompt\nassistant\nExample reply"
+        );
+        assert!(!assembled.messages[3].content.contains("<|im_end|>"));
+        assert!(assembled.messages[3].content.contains("Answer quoting"));
         assert_eq!(assembled.messages[4].content, "Real follow-up.");
     }
 }

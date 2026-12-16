@@ -13,3 +13,13 @@
   - Review A (`18e0b0a0`, Senior Rust Architect): Conditional Approval + 7 architectural requirements (`shutdown` drain, `TurnFinalizer` `Drop` + DB Result check, `affect_epoch` tick immunity, `recently_terminal` commutative hydration, bounded SSE cancel select, file-size splits).
   - Review B (`4e984545`, Adversarial Programming Bug Reviewer): Identified 14 concrete deadlocks/races (`event_tx` drain deadlock, opaque FIFO supersede bug, self-reaping TOCTOU, `ConversationsUpdated` `active_conversation` corruption, agent raw-history bypass, partial-tool cancel UI staleness, CoV `recall_for_turn`/`emit_stage` cancel gaps, `StateFlushSubscriber` delete race, pre-affect prose).
 - Created `engineering/chat-remediation/` documentation scaffolding under strict `<= 500` line limits.
+
+## Entry 002 — Step 2: Canonical History & Context Assembly (`C-02`, `C-11`)
+- **Pre-fix Reproduction (`crates/context/tests/chat_history_contract_tests.rs`):**
+  - `repro_c02_assistant_legitimate_role_words_and_unclosed_think_not_truncated` FAILED on pre-fix code: `sanitize_assistant_history` truncated content at `\nuser\n` down to `"Here is an example ChatML transcript:"`.
+  - `repro_c11_huge_system_prompt_never_omits_latest_user_message` FAILED on pre-fix code: Priority 1 huge system prompt consumed `total_budget`, leaving only `[system]` and omitting `"CRITICAL_LATEST_USER_QUERY"`.
+- **Implemented:**
+  - Created `crates/context/src/history.rs` (`CanonicalRole`, `CanonicalMessage`, `HistoryPolicy`, `normalize_historical_assistant_content`, `neutralize_control_tokens`, `to_wire_history_message`, `drop_orphaned_leading_assistants`, `build_prior_history_messages`).
+  - Updated `crates/context/src/assembler.rs` to reserve minimum latest-user-turn budget, neutralize control tokens across all roles at the wire boundary only, strip orphaned leading `assistant` turns, and keep line count `<= 500`.
+  - Added `to_rig_history_from_prompt` in `crates/agents/src/runner.rs` for Step 6 agent/CoV context unification.
+- **Verified:** All unit & integration tests in `companion-context` (21/21 across `lib` + 4 test suites) and `companion-agents` (14/14), plus clippy and `cargo doc` with `-D warnings`, passed.

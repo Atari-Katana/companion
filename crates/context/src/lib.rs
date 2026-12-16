@@ -10,12 +10,18 @@
 
 pub mod assembler;
 pub mod classifier;
+pub mod history;
 pub mod llm_tier;
 pub mod token_counter;
 
 pub use assembler::{AssembledPrompt, ContextAssembler, ContextBudgetConfig, ContextInputs};
 pub use classifier::{
     ClassificationDecision, PersistenceCategory, PersistenceClassifier, PersistenceTarget,
+};
+pub use history::{
+    CanonicalMessage, CanonicalRole, HistoryPolicy, build_prior_history_messages,
+    drop_orphaned_leading_assistants, neutralize_control_tokens,
+    normalize_historical_assistant_content, to_wire_history_message,
 };
 pub use llm_tier::{classify_with_dreadnought_async, disambiguate_with_dreadnought};
 pub use token_counter::CalibratedTokenCounter;

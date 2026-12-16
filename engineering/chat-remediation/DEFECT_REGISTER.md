@@ -6,13 +6,13 @@
 | ID | Sev | Category | Affected Files | Status |
 |---|---|---|---|---|
 | C-01 | CRIT | Turn Concurrency | `crates/app/src/{turn_runner,commands,runtime}.rs` | CONFIRMED |
-| C-02 | HIGH | History Sanitization | `crates/context/src/assembler.rs`, `crates/agents/src/runner.rs` | CONFIRMED |
+| C-02 | HIGH | History Sanitization | `crates/context/src/{assembler,history}.rs`, `crates/agents/src/runner.rs` | IN PROGRESS (context/agents done; turn_runner wiring in Step 6) |
 | C-03 | CRIT | Turn Finalization | `crates/app/src/{turn_runner,agent_runner,verify_runner}.rs`, `crates/verify/src/pipeline.rs` | CONFIRMED |
 | C-04 | HIGH | Post-Turn & Persona Epoch | `crates/app/src/{turn_runner,agent_runner,emotion_appraisal}.rs`, `crates/persona/src/manager.rs` | CONFIRMED |
 | C-05 | CRIT | UI Event Ownership | `crates/ui/src/bridge.rs`, `crates/ui/src/chat/{state,view}.rs` | CONFIRMED |
 | C-06 | MED | Inference Request Params | `crates/engine/src/client.rs`, `crates/app/src/emotion_appraisal.rs` | CONFIRMED |
 | C-07..C-10 | HIGH | Regression Coverage | `crates/app/tests/*`, `crates/ui/tests/*` | CONFIRMED |
-| C-11 | HIGH | Prompt User Starvation & DB Swallow | `crates/context/src/assembler.rs`, `crates/app/src/turn_runner.rs` | CONFIRMED |
+| C-11 | HIGH | Prompt User Starvation & DB Swallow | `crates/context/src/assembler.rs`, `crates/app/src/turn_runner.rs` | IN PROGRESS (context reserve done; DB error propagation in Step 6) |
 | C-12 | CRIT | Fail-Open Stream Default | `crates/app/src/turn_runner.rs` (`final_status = Completed`) | CONFIRMED |
 | C-13 | MED | Stage/Recovery/Affect Bugs | `crates/ui/src/chat/state.rs`, `crates/app/src/{emotion_appraisal,turn_runner}.rs` | CONFIRMED |
 | C-14 | HIGH | Auto-Rename & Flush Races | `crates/app/src/{settings_store,subscribers}.rs`, `crates/ui/src/chat/state.rs` | CONFIRMED |

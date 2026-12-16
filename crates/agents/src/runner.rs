@@ -15,7 +15,7 @@ use companion_calendar::CalendarService;
 use companion_core::{
     Beacon, MessageId, MessageRecord, MessageRole, MessageStatus, PersonaId, ToolExecutionRecord,
 };
-use companion_engine::DreadnoughtClient;
+use companion_engine::{ChatPromptMessage, DreadnoughtClient};
 use companion_library::LibraryService;
 use companion_memory::EngramMemoryService;
 use companion_storage::ToolRepository;
@@ -142,6 +142,21 @@ pub fn to_rig_history(messages: &[MessageRecord]) -> Vec<RigMessage> {
             MessageRole::User => Some(RigMessage::user(m.content.clone())),
             MessageRole::Assistant => Some(RigMessage::assistant(m.content.clone())),
             MessageRole::Tool => None,
+        })
+        .collect()
+}
+
+/// Converts budgeted, neutralized [`ChatPromptMessage`] history into chronological Rig messages.
+#[must_use]
+pub fn to_rig_history_from_prompt(messages: &[ChatPromptMessage]) -> Vec<RigMessage> {
+    messages
+        .iter()
+        .filter(|m| !m.content.trim().is_empty())
+        .filter_map(|m| match m.role.as_str() {
+            "system" => Some(RigMessage::system(m.content.clone())),
+            "user" => Some(RigMessage::user(m.content.clone())),
+            "assistant" => Some(RigMessage::assistant(m.content.clone())),
+            _ => None,
         })
         .collect()
 }
