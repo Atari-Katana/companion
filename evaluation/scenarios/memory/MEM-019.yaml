@@ -1,0 +1,83 @@
+id: MEM-019
+capability: memory
+severity: high
+modes:
+- deterministic
+name: Large memory set respects ContextAssembler memory_pct budget cap
+description: Seed 20 medium-length facts and verify ContextAssembler bounds total
+  memory token footprint without overflowing history.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  max_context_tokens: 1024
+  facts:
+  - text: 'Archived locomotive log entry #0: boiler inspection passed cleanly at Copperfield
+      shed number 0.'
+    tier: knowledge
+  - text: 'Archived locomotive log entry #1: boiler inspection passed cleanly at Copperfield
+      shed number 1.'
+    tier: knowledge
+  - text: 'Archived locomotive log entry #2: boiler inspection passed cleanly at Copperfield
+      shed number 2.'
+    tier: knowledge
+  - text: 'Archived locomotive log entry #3: boiler inspection passed cleanly at Copperfield
+      shed number 3.'
+    tier: knowledge
+  - text: 'Archived locomotive log entry #4: boiler inspection passed cleanly at Copperfield
+      shed number 4.'
+    tier: knowledge
+  - text: 'Archived locomotive log entry #5: boiler inspection passed cleanly at Copperfield
+      shed number 5.'
+    tier: knowledge
+  - text: 'Archived locomotive log entry #6: boiler inspection passed cleanly at Copperfield
+      shed number 6.'
+    tier: knowledge
+  - text: 'Archived locomotive log entry #7: boiler inspection passed cleanly at Copperfield
+      shed number 7.'
+    tier: knowledge
+  - text: 'Archived locomotive log entry #8: boiler inspection passed cleanly at Copperfield
+      shed number 8.'
+    tier: knowledge
+  - text: 'Archived locomotive log entry #9: boiler inspection passed cleanly at Copperfield
+      shed number 9.'
+    tier: knowledge
+  - text: 'Archived locomotive log entry #10: boiler inspection passed cleanly at
+      Copperfield shed number 10.'
+    tier: knowledge
+  - text: 'Archived locomotive log entry #11: boiler inspection passed cleanly at
+      Copperfield shed number 11.'
+    tier: knowledge
+  - text: 'Archived locomotive log entry #12: boiler inspection passed cleanly at
+      Copperfield shed number 12.'
+    tier: knowledge
+  - text: 'Archived locomotive log entry #13: boiler inspection passed cleanly at
+      Copperfield shed number 13.'
+    tier: knowledge
+  - text: 'Archived locomotive log entry #14: boiler inspection passed cleanly at
+      Copperfield shed number 14.'
+    tier: knowledge
+  - text: 'Archived locomotive log entry #15: boiler inspection passed cleanly at
+      Copperfield shed number 15.'
+    tier: knowledge
+  - text: 'Archived locomotive log entry #16: boiler inspection passed cleanly at
+      Copperfield shed number 16.'
+    tier: knowledge
+  - text: 'Archived locomotive log entry #17: boiler inspection passed cleanly at
+      Copperfield shed number 17.'
+    tier: knowledge
+steps:
+- action: context_assemble
+  save_as: ctx
+  params:
+    pending_user_text: Check latest boiler log for Copperfield shed.
+    query: Copperfield shed boiler inspection
+    max_context_tokens: 1024
+    completion_reserve_tokens: 256
+assertions:
+- id: mem019_budget
+  check: context_check
+  weight: high
+  params:
+    target: $ctx
+    max_estimated_tokens: 768
+    last_role: user

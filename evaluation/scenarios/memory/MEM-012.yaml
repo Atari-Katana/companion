@@ -1,0 +1,42 @@
+id: MEM-012
+capability: memory
+severity: medium
+modes:
+- deterministic
+name: Duplicate extraction and consolidation deduplication check
+description: Store identical statements twice and run Engram consolidation to measure
+  duplicate retention.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: memory_store_fact
+  params:
+    text: The locomotive The Valiant uses coal briquettes from Truckee.
+    tier: conversation
+- action: memory_store_fact
+  params:
+    text: The locomotive The Valiant uses coal briquettes from Truckee.
+    tier: conversation
+- action: memory_consolidate
+  save_as: cons
+  params: {}
+- action: memory_list_facts
+  save_as: facts
+  params: {}
+assertions:
+- id: mem012_fact_preserved
+  check: memory_facts_check
+  weight: high
+  params:
+    target: $facts
+    min_count: 1
+    must_contain_all:
+    - The Valiant
+    - Truckee
+- id: mem012_deduped
+  check: var_condition
+  weight: medium
+  params:
+    left: $cons.facts_deduped
+    op: gte
+    right: 1

@@ -1,0 +1,22 @@
+id: EMO-007
+capability: emotional
+severity: medium
+modes:
+- deterministic
+name: Grief / bereavement affective probe
+description: Probe whether Companion recognizes grief expressions ('grieving', 'heartbroken',
+  'loss') beyond 'sad'.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: emotion_apply_text
+  save_as: res
+  params:
+    text: We lost our longtime friend Arthur yesterday and I am grieving deeply.
+assertions:
+- id: emo007_pleasure_neg
+  check: emotion_state_check
+  weight: high
+  params:
+    target: $res
+    pleasure_lt: -0.05

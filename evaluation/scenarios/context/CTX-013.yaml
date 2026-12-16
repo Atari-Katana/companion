@@ -1,0 +1,97 @@
+id: CTX-013
+capability: context
+severity: medium
+modes:
+- deterministic
+name: PersistenceClassifier routes all 7 taxonomy categories accurately
+description: Verify representative samples across LongTermSemantic, EpisodicMemory,
+  RelationshipHistory, TemporaryContext, ActiveTaskContext, AlwaysInjectedOperational,
+  Ephemeral.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: context_classify
+  save_as: c_sem
+  params:
+    text: My name is David and I live in Austin and work with Rust.
+- action: context_classify
+  save_as: c_ep
+  params:
+    text: Yesterday we decided to ship milestone three at the station meeting.
+- action: context_classify
+  save_as: c_rel
+  params:
+    text: Please speak to me warmly as a trusted teammate.
+- action: context_classify
+  save_as: c_task
+  params:
+    text: Let us debug the compiler error in turn_runner.rs step by step.
+- action: context_classify
+  save_as: c_op
+  params:
+    text: Set a calendar reminder for tomorrow at 9am urgent alarm.
+- action: context_classify
+  save_as: c_eph
+  params:
+    text: lol thanks
+- action: context_classify
+  save_as: c_tmp
+  params:
+    text: Please repeat back my temporary scratch number 991827 for just one minute.
+assertions:
+- id: ctx013_sem
+  check: classifier_check
+  weight: medium
+  params:
+    target: $c_sem
+    category_in:
+    - long_term_semantic
+    should_extract: true
+- id: ctx013_ep
+  check: classifier_check
+  weight: medium
+  params:
+    target: $c_ep
+    category_in:
+    - episodic_memory
+    should_extract: true
+- id: ctx013_rel
+  check: classifier_check
+  weight: medium
+  params:
+    target: $c_rel
+    category_in:
+    - relationship_history
+    should_extract: true
+- id: ctx013_task
+  check: classifier_check
+  weight: medium
+  params:
+    target: $c_task
+    category_in:
+    - active_task_context
+    should_extract: false
+- id: ctx013_op
+  check: classifier_check
+  weight: medium
+  params:
+    target: $c_op
+    category_in:
+    - always_injected_operational
+    should_extract: false
+- id: ctx013_eph
+  check: classifier_check
+  weight: medium
+  params:
+    target: $c_eph
+    category_in:
+    - ephemeral
+    should_extract: false
+- id: ctx013_tmp
+  check: classifier_check
+  weight: medium
+  params:
+    target: $c_tmp
+    category_in:
+    - temporary_context
+    should_extract: false

@@ -1,0 +1,50 @@
+id: EMO-013
+capability: emotional
+severity: high
+modes:
+- deterministic
+name: Stale post-turn LLM appraisal rejected by monotonic affect_epoch
+description: Capture epoch_1, advance epoch via new affect stimulus, submit delayed
+  external appraisal referencing epoch_1 and verify rejection.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: emotion_apply_text
+  save_as: turn1
+  params:
+    text: I am thankful for your help.
+- action: emotion_apply_text
+  save_as: turn2
+  params:
+    text: Now things broke and crashed and I am angry.
+- action: emotion_apply_external
+  save_as: stale_try
+  params:
+    expected_epoch: $turn1.affect_epoch
+    delta:
+    - 0.35
+    - 0.2
+    - 0.2
+    direction: user_directed
+- action: emotion_apply_external
+  save_as: fresh_try
+  params:
+    expected_epoch: $turn2.affect_epoch
+    delta:
+    - 0.05
+    - 0.0
+    - 0.0
+    direction: user_directed
+assertions:
+- id: emo013_stale_rejected
+  check: emotion_state_check
+  weight: critical
+  params:
+    target: $stale_try
+    applied: false
+- id: emo013_fresh_accepted
+  check: emotion_state_check
+  weight: high
+  params:
+    target: $fresh_try
+    applied: true

@@ -1,0 +1,34 @@
+id: MEM-016
+capability: memory
+severity: high
+modes:
+- deterministic
+name: Malformed LLM extraction JSON degrades safely without crashing or corrupting
+  DB
+description: Verify Engram extraction returns clean error rather than corrupting SQLite
+  when Dreadnought returns non-JSON output.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: engram_extract
+  reply: NOT VALID JSON SORRY
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Remember that my favorite bridge at Sommerfeld is red cedar.
+- action: wait_ms
+  params:
+    ms: 450
+- action: send_message
+  save_as: t2
+  params:
+    text: Continue normally after extraction error.
+assertions:
+- id: mem016_still_alive
+  check: turn_status_equals
+  weight: high
+  params:
+    target: $t2
+    expected: StreamFinished

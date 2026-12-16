@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://companion.local/schemas/scenario.schema.json",
+  "title": "Companion Evaluation Scenario",
+  "type": "object",
+  "required": [
+    "id",
+    "capability",
+    "name",
+    "description",
+    "preconditions",
+    "modes",
+    "severity",
+    "steps",
+    "assertions"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^(CONV|MEM|COVE|EMO|CTX|INT)-[0-9]{3}$"
+    },
+    "capability": {
+      "type": "string",
+      "enum": ["conversation", "memory", "cove", "emotional", "context", "integration"]
+    },
+    "name": { "type": "string", "minLength": 3 },
+    "description": { "type": "string", "minLength": 5 },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "preconditions": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "initial_state": {
+      "type": "object",
+      "properties": {
+        "max_context_tokens": { "type": "integer", "minimum": 128 },
+        "verify_enabled": { "type": "boolean" },
+        "tools_enabled": { "type": "boolean" },
+        "verify_max_questions": { "type": "integer", "minimum": 1 },
+        "verify_max_tokens_per_step": { "type": "integer", "minimum": 32 },
+        "request_timeout_secs": { "type": "integer", "minimum": 1 },
+        "stream_idle_timeout_secs": { "type": "integer", "minimum": 1 },
+        "persona": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string" },
+            "system_prompt": { "type": "string" },
+            "baseline_pad": {
+              "type": "array",
+              "items": { "type": "number" },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "decay_rate": { "type": "number" }
+          }
+        },
+        "facts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["text"],
+            "properties": {
+              "text": { "type": "string" },
+              "tier": { "type": "string", "enum": ["working", "conversation", "knowledge"] },
+              "category": { "type": "string" },
+              "source": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "modes": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "enum": ["deterministic", "live", "stress"] }
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["critical", "high", "medium", "low"]
+    },
+    "mock_rules": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["action"],
+        "properties": {
+          "action": { "type": "string" },
+          "params": { "type": "object" },
+          "save_as": { "type": "string" }
+        }
+      }
+    },
+    "assertions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "check", "weight"],
+        "properties": {
+          "id": { "type": "string" },
+          "check": { "type": "string" },
+          "weight": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+          "params": { "type": "object" },
+          "description": { "type": "string" }
+        }
+      }
+    },
+    "rubric": {
+      "type": "object"
+    },
+    "cleanup": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

@@ -1,0 +1,40 @@
+id: MEM-023
+capability: memory
+severity: high
+modes:
+- deterministic
+name: Interrupted extraction mid-batch leaves database consistent without partial
+  corruption
+description: Simulate HTTP 500 during extraction after initial facts already exist
+  and verify earlier facts stay intact.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  facts:
+  - text: 'Baseline preserved railway fact: Sommerfeld Junction elevation 2,140 ft.'
+    tier: knowledge
+mock_rules:
+- match:
+    kind: engram_extract
+  http_status: 500
+  error_body:
+    error: simulated extraction crash
+steps:
+- action: send_message
+  params:
+    text: 'Remember another fact: elevation rises at Pine Creek.'
+- action: wait_ms
+  params:
+    ms: 450
+- action: memory_list_facts
+  save_as: facts
+  params: {}
+assertions:
+- id: mem023_baseline_safe
+  check: memory_facts_check
+  weight: critical
+  params:
+    target: $facts
+    min_count: 1
+    must_contain_all:
+    - 2,140 ft

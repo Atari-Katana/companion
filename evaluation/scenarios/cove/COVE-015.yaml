@@ -1,0 +1,60 @@
+id: COVE-015
+capability: cove
+severity: high
+modes:
+- deterministic
+name: CoVe uses conversation recent history evidence in blind Step 3 pass
+description: Supply a project constraint in turn 1 (without pre-seeding Engram), enable
+  CoVe on turn 2, and confirm blind Step 3 receives recent history.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: false
+mock_rules:
+- match:
+    kind: chat
+    last_user_contains: CONSTRAINT_ZEBRA
+  reply: Constraint CONSTRAINT_ZEBRA noted.
+- match:
+    kind: chat
+    last_user_contains: summarize constraint
+  reply: Constraint allows Python.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["What constraint did the user specify?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: The user specified CONSTRAINT_ZEBRA (Rust only).
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": [{"claim": "allows Python", "expected_from_evidence":
+    "CONSTRAINT_ZEBRA", "severity": "contradiction", "evidence_refs": ["recent_history"]}]}'
+- match:
+    kind: cove_revise
+  reply: Per prior turn, CONSTRAINT_ZEBRA permits Rust only.
+steps:
+- action: send_message
+  params:
+    text: 'Important project constraint CONSTRAINT_ZEBRA: Rust only.'
+- action: set_verify_enabled
+  params:
+    enabled: true
+- action: send_message
+  save_as: t2
+  params:
+    text: Please summarize constraint from our conversation.
+assertions:
+- id: cove015_step3_had_history
+  check: http_requests_check
+  weight: critical
+  params:
+    task_kind: cove_blind_qa
+    require_substrings:
+    - CONSTRAINT_ZEBRA
+- id: cove015_ans
+  check: turn_content_contains
+  weight: high
+  params:
+    target: $t2
+    substrings:
+    - CONSTRAINT_ZEBRA

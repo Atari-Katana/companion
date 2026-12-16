@@ -1,0 +1,43 @@
+id: EMO-018
+capability: emotional
+severity: medium
+modes:
+- deterministic
+name: Post-turn LLM emotion appraisal updates active session when epoch matches
+description: Enable live mock post-turn appraisal returning negative pleasure delta
+  and verify active PAD shifts after turn settles.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  reply: Let's look closely at what caused the setback.
+- match:
+    kind: emotion_appraisal
+  reply: '{"d_pleasure": -0.22, "d_arousal": 0.12, "d_dominance": -0.08, "direction_tag":
+    "user_directed", "has_memory_cue": false}'
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: We missed the winter shipping window because the north pass closed yesterday
+      afternoon.
+- action: wait_ms
+  params:
+    ms: 600
+- action: persona_snapshot
+  save_as: after
+  params: {}
+assertions:
+- id: emo018_appraisal_called
+  check: http_requests_check
+  weight: high
+  params:
+    task_kind: emotion_appraisal
+    min_count: 1
+- id: emo018_pad_shifted
+  check: emotion_state_check
+  weight: high
+  params:
+    target: $after
+    pleasure_lt: -0.05

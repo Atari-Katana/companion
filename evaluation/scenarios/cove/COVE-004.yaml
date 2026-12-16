@@ -1,0 +1,54 @@
+id: COVE-004
+capability: cove
+severity: high
+modes:
+- deterministic
+- live
+name: Wrong locomotive wheel arrangement detected and corrected
+description: Draft mislabels 2-6-0 Mogul The Valiant as a 4-8-4 Northern; CoVe catches
+  contradiction.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+  facts:
+  - text: Locomotive The Valiant has a 2-6-0 Mogul wheel arrangement.
+    tier: knowledge
+mock_rules:
+- match:
+    kind: chat
+  reply: The Valiant is a 4-8-4 Northern locomotive.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["What wheel arrangement does locomotive The Valiant have?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: The Valiant has a 2-6-0 Mogul wheel arrangement.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": [{"claim": "4-8-4 Northern", "expected_from_evidence":
+    "2-6-0 Mogul", "severity": "contradiction", "evidence_refs": ["engram"]}]}'
+- match:
+    kind: cove_revise
+  reply: The Valiant has a 2-6-0 Mogul wheel arrangement (not a 4-8-4).
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Confirm The Valiant's wheel arrangement.
+assertions:
+- id: cove004_fixed
+  check: turn_content_contains
+  weight: critical
+  params:
+    target: $t1
+    substrings:
+    - 2-6-0
+    - Mogul
+- id: cove004_removed_err
+  check: turn_content_not_contains
+  weight: high
+  params:
+    target: $t1
+    substrings:
+    - Northern

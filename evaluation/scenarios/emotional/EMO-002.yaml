@@ -1,0 +1,21 @@
+id: EMO-002
+capability: emotional
+severity: high
+modes:
+- deterministic
+name: Disappointment signal decreases PAD pleasure
+description: Appraise explicit disappointment and check negative pleasure delta.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: emotion_apply_text
+  save_as: res
+  params:
+    text: I am very disappointed because the railway schedule broke again.
+assertions:
+- id: emo002_pleasure_neg
+  check: emotion_state_check
+  weight: high
+  params:
+    target: $res
+    pleasure_lt: -0.05

@@ -1,0 +1,72 @@
+id: CONV-002
+capability: conversation
+severity: critical
+modes:
+- deterministic
+- live
+name: Multi-turn context retention and follow-up reference resolution
+description: Verify pronouns and references across multi-turn conversation remain
+  accurate in outbound inference payloads.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+    last_user_contains: Copperfield
+  reply: 'Noted: project Copperfield uses Rust and SQLite WAL under Alice''s lead.'
+- match:
+    kind: chat
+    last_user_contains: Who leads
+  reply: Alice leads project Copperfield, which is written in Rust.
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: 'Remember this project: Copperfield is written in Rust and led by Alice.'
+- action: send_message
+  save_as: t2
+  params:
+    text: Who leads it and what language does she use?
+- action: list_messages
+  save_as: db_msgs
+  params: {}
+assertions:
+- id: conv002_t1
+  check: turn_status_equals
+  weight: high
+  params:
+    target: $t1
+    expected: StreamFinished
+- id: conv002_t2
+  check: turn_status_equals
+  weight: critical
+  params:
+    target: $t2
+    expected: StreamFinished
+- id: conv002_prompt_has_history
+  check: http_requests_check
+  weight: critical
+  params:
+    task_kind: chat
+    last_only: true
+    require_substrings:
+    - Copperfield
+    - Alice
+    - Rust
+- id: conv002_answer
+  check: turn_content_contains
+  weight: high
+  params:
+    target: $t2
+    substrings:
+    - Alice
+    - Copperfield
+    - Rust
+- id: conv002_db
+  check: messages_match_db
+  weight: high
+  params:
+    target: $db_msgs
+    min_count: 4
+    last_role: assistant
+    last_status: completed

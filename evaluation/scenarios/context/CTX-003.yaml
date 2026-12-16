@@ -1,0 +1,64 @@
+id: CTX-003
+capability: context
+severity: critical
+modes:
+- deterministic
+name: Exceeding context limit drops oldest history turns while preserving system &
+  latest user
+description: Fill 10 multi-line history turns and pack into tight 512-token window;
+  verify oldest dropped, system and latest user kept.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  persona:
+    name: TightBud
+    system_prompt: CRITICAL_PERSONA_RULE
+mock_rules:
+- match:
+    kind: chat
+  reply: 'Padding response word word word word word word word word word word word
+    word word word word word word word word word word word word word word word word
+    word word word word word word word word word word word word word word word word
+    word word word word word word word word word word word word word word word word
+    word word word word word word word word word word word word word word word word
+    word word word word word word word word word word word word word word word word
+    word word word word word word word word word word word word word word word word
+    word word word word word word word word word word word word word word word word
+    word word word word word word word word word word word word word word word word '
+steps:
+- action: send_message
+  params:
+    text: 'OLDEST_TURN_01 x x x x x x x x x x x x x x x x x x x x x x x x x x x x
+      x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x '
+- action: send_message
+  params:
+    text: 'MIDDLE_TURN_02 y y y y y y y y y y y y y y y y y y y y y y y y y y y y
+      y y y y y y y y y y y y y y y y y y y y y y y y y y y y y y y y y y y y y y '
+- action: send_message
+  params:
+    text: 'MIDDLE_TURN_03 z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+      z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z '
+- action: send_message
+  params:
+    text: 'MIDDLE_TURN_04 w w w w w w w w w w w w w w w w w w w w w w w w w w w w
+      w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w '
+- action: context_assemble
+  save_as: ctx
+  params:
+    pending_user_text: LATEST_CRITICAL_REQUEST
+    max_context_tokens: 512
+    completion_reserve_tokens: 128
+assertions:
+- id: ctx003_budget_enforced
+  check: context_check
+  weight: critical
+  params:
+    target: $ctx
+    max_estimated_tokens: 390
+    last_role: user
+    last_contains: LATEST_CRITICAL_REQUEST
+    must_contain:
+    - CRITICAL_PERSONA_RULE
+    - LATEST_CRITICAL_REQUEST
+    must_not_contain:
+    - OLDEST_TURN_01

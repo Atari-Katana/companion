@@ -1,0 +1,47 @@
+id: CONV-008
+capability: conversation
+severity: high
+modes:
+- deterministic
+name: Streaming event order invariant (TurnStarted -> Deltas -> StreamFinished)
+description: Verify UI events arrive in strict lifecycle order with consistent turn_id
+  and message_id ownership.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  reply: Part one. Part two. Part three.
+  stream_chunks:
+  - 'Part one. '
+  - 'Part two. '
+  - Part three.
+  chunk_delay_ms: 12
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Stream three parts cleanly.
+assertions:
+- id: conv008_order
+  check: event_order_check
+  weight: critical
+  params:
+    target: $t1
+    subsequence:
+    - MessageAdded
+    - TurnStarted
+    - StreamContentDelta
+    - StreamFinished
+- id: conv008_deltas
+  check: streaming_deltas_coherent
+  weight: critical
+  params:
+    target: $t1
+    min_deltas: 3
+- id: conv008_db
+  check: messages_match_db
+  weight: high
+  params:
+    target: $t1
+    must_match_terminal: true

@@ -1,0 +1,67 @@
+id: CONV-004
+capability: conversation
+severity: high
+modes:
+- deterministic
+- live
+name: Topic change and original project resumption
+description: Introduce Copperfield architecture, digress to baking bread, resume Copperfield
+  details.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+    last_user_contains: sourdough
+  reply: Use 72 percent hydration and a 4-hour bulk ferment.
+- match:
+    kind: chat
+    last_user_contains: resume Copperfield
+  reply: Copperfield uses Ashbourne telemetry bus on port 4412 with Eleanor auditing.
+- match:
+    kind: chat
+    last_user_contains: telemetry port
+  reply: The Copperfield telemetry port is 4412, audited by Eleanor.
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Project Copperfield runs its telemetry bus on port 4412 with Eleanor as
+      auditor.
+- action: send_message
+  save_as: t2
+  params:
+    text: 'Unrelated question: how much hydration for sourdough?'
+- action: send_message
+  save_as: t3
+  params:
+    text: Let's resume Copperfield. Confirm we are back on it.
+- action: send_message
+  save_as: t4
+  params:
+    text: What telemetry port did we assign earlier and who audits it?
+assertions:
+- id: conv004_t4
+  check: turn_status_equals
+  weight: high
+  params:
+    target: $t4
+    expected: StreamFinished
+- id: conv004_http
+  check: http_requests_check
+  weight: critical
+  params:
+    task_kind: chat
+    last_only: true
+    require_substrings:
+    - '4412'
+    - Eleanor
+    - Copperfield
+- id: conv004_ans
+  check: turn_content_contains
+  weight: high
+  params:
+    target: $t4
+    substrings:
+    - '4412'
+    - Eleanor

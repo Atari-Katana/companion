@@ -1,0 +1,40 @@
+id: INT-014
+capability: integration
+severity: high
+modes:
+- deterministic
+name: Live capability parity — Reasoning recovery fallback probe when stream yields
+  reasoning only
+description: Verify empty content paired with `<think>` reasoning invokes Companion's
+  reasoning recovery request cleanly.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+    system_contains: You convert draft notes
+  reply: 'Recovered visible summary: Valiant runs 2-6-0.'
+- match:
+    kind: chat
+  reasoning: Detailed internal chain concluding Valiant runs 2-6-0 Mogul wheels.
+  empty_response: true
+  reply: ''
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: What wheel arrangement does Valiant have?
+assertions:
+- id: int014_recovered
+  check: turn_status_equals
+  weight: high
+  params:
+    target: $t1
+    expected: StreamFinished
+- id: int014_content
+  check: turn_content_contains
+  weight: high
+  params:
+    target: $t1
+    substrings:
+    - 2-6-0

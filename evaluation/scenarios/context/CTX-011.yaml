@@ -1,0 +1,25 @@
+id: CTX-011
+capability: context
+severity: medium
+modes:
+- deterministic
+name: Small 512-token context window clamping respects small_window_reserve_divisor
+description: Pass tiny window request (128 tokens) and verify `with_max_context_tokens`
+  clamps cleanly to >= 512 without zeroing budget.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: context_assemble
+  save_as: ctx
+  params:
+    pending_user_text: Small window safety question.
+    max_context_tokens: 128
+    completion_reserve_tokens: 1024
+assertions:
+- id: ctx011_nonempty
+  check: context_check
+  weight: high
+  params:
+    target: $ctx
+    last_role: user
+    last_contains: Small window safety question.

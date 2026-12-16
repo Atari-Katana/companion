@@ -1,0 +1,53 @@
+id: COVE-016
+capability: cove
+severity: medium
+modes:
+- deterministic
+name: CoVe honors verify_max_questions upper bound
+description: Configure verify_max_questions=2, return 5 planned questions from LLM,
+  and verify Step 3 executes at most 2 blind QA calls.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+  verify_max_questions: 2
+mock_rules:
+- match:
+    kind: chat
+  reply: Draft with 5 assertions.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["Q1?", "Q2?", "Q3?", "Q4?", "Q5?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Answer.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": []}'
+- match:
+    kind: cove_revise
+  reply: Draft with 5 assertions.
+steps:
+- action: clear_http_records
+  params: {}
+- action: send_message
+  save_as: t1
+  params:
+    text: Ask 5 claims.
+- action: verify_list_reports
+  save_as: reps
+  params: {}
+assertions:
+- id: cove016_capped_calls
+  check: http_requests_check
+  weight: high
+  params:
+    task_kind: cove_blind_qa
+    exact_count: 2
+- id: cove016_qa_items_capped
+  check: var_condition
+  weight: medium
+  params:
+    left: $reps.reports[0].qa_items[1].question
+    op: ne
+    right: null

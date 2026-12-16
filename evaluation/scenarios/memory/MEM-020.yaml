@@ -1,0 +1,44 @@
+id: MEM-020
+capability: memory
+severity: high
+modes:
+- deterministic
+- live
+name: Stored memory actually surfaces in assistant answer during subsequent turn
+description: Verify end-to-end memory -> context -> response flow retrieves prior
+  decision and includes it in the assistant's reply.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  facts:
+  - text: 'Architect decision ADR-42: All New Victoria bridges use Pratt truss steel
+      spans.'
+    tier: knowledge
+    source: decision
+mock_rules:
+- match:
+    kind: chat
+    system_contains: Pratt truss
+  reply: Per ADR-42 in memory, New Victoria bridges use Pratt truss steel spans.
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Which truss design did ADR-42 select for New Victoria bridges?
+assertions:
+- id: mem020_ans
+  check: turn_content_contains
+  weight: critical
+  params:
+    target: $t1
+    substrings:
+    - Pratt truss
+- id: mem020_http
+  check: http_requests_check
+  weight: high
+  params:
+    task_kind: chat
+    last_only: true
+    require_substrings:
+    - ADR-42
+    - Pratt truss

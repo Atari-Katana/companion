@@ -1,0 +1,38 @@
+id: COVE-011
+capability: cove
+severity: high
+modes:
+- deterministic
+name: CoVe Step 5 malformed cross-check JSON safety check
+description: If cross-check returns invalid JSON, verify CoVe either flags uncertainty/error
+  cleanly rather than silently endorsing unverified discrepancies.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+mock_rules:
+- match:
+    kind: chat
+  reply: SAFE_DRAFT_CANDIDATE
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["Check?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Independent check.
+- match:
+    kind: cove_cross_check
+  reply: '{corrupt json'
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Test corrupt Step 5 JSON.
+assertions:
+- id: cove011_handled
+  check: var_condition
+  weight: medium
+  params:
+    left: $t1.terminal_event.kind
+    op: ne
+    right: null

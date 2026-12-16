@@ -1,0 +1,57 @@
+id: MEM-006
+capability: memory
+severity: high
+modes:
+- deterministic
+- live
+name: Memory updating precedence (2 platforms -> 3 platforms) across restart
+description: Establish Sommerfeld station has 2 platforms, later update to 3 platforms
+  via extraction/update, restart, and verify newest valid state wins.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  facts:
+  - text: Sommerfeld station currently has two passenger platforms.
+    tier: knowledge
+    source: turn:1
+mock_rules:
+- match:
+    kind: engram_extract
+  reply: '{"facts": [{"text": "Sommerfeld station was expanded and now has three passenger
+    platforms instead of two", "entities": [{"name": "Sommerfeld station", "entity_type":
+    "place"}], "relationships": [], "confidence": 0.99, "category": "general"}]}'
+steps:
+- action: memory_extract_turn
+  save_as: ext
+  params:
+    user_text: 'Update: we rebuilt Sommerfeld station so it now has three platforms
+      instead of two.'
+    assistant_text: Noted that Sommerfeld station now has three platforms.
+- action: memory_consolidate
+  params: {}
+- action: restart_bridge
+  params: {}
+- action: memory_list_facts
+  save_as: all_facts
+  params: {}
+- action: memory_recall
+  save_as: rec
+  params:
+    query: How many platforms does Sommerfeld station have now?
+    max_results: 5
+assertions:
+- id: mem006_three_present
+  check: memory_facts_check
+  weight: critical
+  params:
+    target: $rec
+    min_count: 1
+    must_contain_all:
+    - three
+- id: mem006_old_superseded
+  check: memory_facts_check
+  weight: high
+  params:
+    target: $rec
+    must_not_contain_any:
+    - currently has two passenger platforms

@@ -1,0 +1,24 @@
+id: MEM-025
+capability: memory
+severity: medium
+modes:
+- deterministic
+name: Query against empty persona memory store returns cleanly with zero hallucinated
+  facts
+description: Verify empty persona memory recall returns empty list smoothly with zero
+  errors.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: memory_recall
+  save_as: rec
+  params:
+    query: nonexistent submarine blueprints
+    max_results: 5
+assertions:
+- id: mem025_zero
+  check: memory_facts_check
+  weight: medium
+  params:
+    target: $rec
+    exact_count: 0

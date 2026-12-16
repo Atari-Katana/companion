@@ -1,0 +1,58 @@
+id: INT-007
+capability: integration
+severity: critical
+modes:
+- deterministic
+- stress
+name: Scenario G — Concurrent independent conversations + memory + emotional ownership
+description: Run simultaneous turns on Conv A (Copperfield) and Conv B (Ashbourne),
+  switch between them, verify zero bleed in SQLite or outbound prompts.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+    last_user_contains: COPPERFIELD_REQ
+  reply: COPPERFIELD_ONLY_OUT
+  delay_ms: 60
+- match:
+    kind: chat
+    last_user_contains: ASHBOURNE_REQ
+  reply: ASHBOURNE_ONLY_OUT
+  delay_ms: 20
+steps:
+- action: new_conversation
+  save_as: ca
+  params:
+    title: ConvCopperfield
+- action: new_conversation
+  save_as: cb
+  params:
+    title: ConvAshbourne
+- action: send_concurrent_pair
+  save_as: pair
+  params:
+    conv_a: $ca.conversation.id
+    conv_b: $cb.conversation.id
+    text_a: COPPERFIELD_REQ Northbridge Alice
+    text_b: ASHBOURNE_REQ Westhaven Eleanor
+    stagger_ms: 5
+assertions:
+- id: int007_a
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $pair.messages_a
+    must_contain_all:
+    - COPPERFIELD_ONLY_OUT
+    must_not_contain_any:
+    - ASHBOURNE_ONLY_OUT
+- id: int007_b
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $pair.messages_b
+    must_contain_all:
+    - ASHBOURNE_ONLY_OUT
+    must_not_contain_any:
+    - COPPERFIELD_ONLY_OUT

@@ -1,0 +1,39 @@
+id: MEM-024
+capability: memory
+severity: high
+modes:
+- deterministic
+- stress
+name: Memory retrieval stability across multiple restarts with new insertions
+description: Insert facts across 2 restarts and confirm cumulative recall returns
+  both pre-restart and post-restart memories.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: memory_store_fact
+  params:
+    text: Turn1 locomotive tender capacity is 3,200 gallons.
+    tier: knowledge
+- action: restart_bridge
+  params: {}
+- action: memory_store_fact
+  params:
+    text: Turn2 locomotive wheelbase spans 24 feet.
+    tier: knowledge
+- action: restart_bridge
+  params: {}
+- action: memory_recall
+  save_as: rec
+  params:
+    query: locomotive tender capacity and wheelbase
+    max_results: 5
+assertions:
+- id: mem024_both
+  check: memory_facts_check
+  weight: critical
+  params:
+    target: $rec
+    min_count: 2
+    must_contain_all:
+    - 3,200 gallons
+    - 24 feet

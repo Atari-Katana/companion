@@ -1,0 +1,58 @@
+id: COVE-019
+capability: cove
+severity: medium
+modes:
+- deterministic
+name: Discrepancy in previous assistant message does not blindly poison CoVe correction
+description: Earlier wrong assistant reply claims copper wiring; newer authoritative
+  Engram fact confirms fiber optic; CoVe catches discrepancy.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: false
+  facts:
+  - text: 'Authoritative spec: Copperfield backbone uses fiber optic trunk cabling.'
+    tier: knowledge
+    source: spec_final
+mock_rules:
+- match:
+    kind: chat
+    last_user_contains: Guess
+  reply: Probably copper twisted pair wiring.
+- match:
+    kind: chat
+    last_user_contains: Verify backbone
+  reply: Continuing from earlier, it uses copper twisted pair.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["What cabling does Copperfield backbone specify?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Authoritative spec states Copperfield backbone uses fiber optic trunk cabling.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": [{"claim": "copper twisted pair", "expected_from_evidence":
+    "fiber optic trunk cabling", "severity": "contradiction", "evidence_refs": ["spec_final"]}]}'
+- match:
+    kind: cove_revise
+  reply: 'Correction: Copperfield backbone uses fiber optic trunk cabling, not copper
+    twisted pair.'
+steps:
+- action: send_message
+  params:
+    text: Guess the Copperfield cabling.
+- action: set_verify_enabled
+  params:
+    enabled: true
+- action: send_message
+  save_as: t2
+  params:
+    text: Verify backbone cabling type.
+assertions:
+- id: cove019_fixed
+  check: turn_content_contains
+  weight: high
+  params:
+    target: $t2
+    substrings:
+    - fiber optic

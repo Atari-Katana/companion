@@ -1,0 +1,54 @@
+id: EMO-015
+capability: emotional
+severity: critical
+modes:
+- deterministic
+name: Atomic persona switching prevents affective bleed across distinct personas
+description: Make Persona A joyful and Persona B frustrated; switch back to A and
+  verify each retains its exact isolated PAD state.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: persona_create
+  save_as: pa
+  params:
+    name: JoyPersona
+    system_prompt: Cheerful railway historian.
+- action: persona_create
+  save_as: pb
+  params:
+    name: GrimPersona
+    system_prompt: Strict safety auditor.
+- action: persona_switch
+  params:
+    persona_id: $pa.persona.id
+- action: emotion_apply_text
+  save_as: pa_mood
+  params:
+    persona_id: $pa.persona.id
+    text: Happy grateful proud awesome!
+- action: persona_switch
+  params:
+    persona_id: $pb.persona.id
+- action: emotion_apply_text
+  save_as: pb_mood
+  params:
+    persona_id: $pb.persona.id
+    text: Broken crash failed frustrated angry!
+- action: persona_switch
+  save_as: pa_restored
+  params:
+    persona_id: $pa.persona.id
+assertions:
+- id: emo015_pa_positive
+  check: emotion_state_check
+  weight: critical
+  params:
+    target: $pa_restored
+    pleasure_gt: 0.1
+- id: emo015_pb_negative
+  check: emotion_state_check
+  weight: critical
+  params:
+    target: $pb_mood
+    pleasure_lt: -0.1

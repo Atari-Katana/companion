@@ -1,0 +1,54 @@
+id: COVE-009
+capability: cove
+severity: high
+modes:
+- deterministic
+name: SQLite VerificationReport provenance survives application restart
+description: Persist VerificationReport during turn 1, restart bridge, and confirm
+  full QA items and discrepancies reload.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+mock_rules:
+- match:
+    kind: chat
+  reply: Draft claim A.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["Check claim A?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Evidence A differs.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": [{"claim": "A", "expected_from_evidence": "B", "severity":
+    "unsupported", "evidence_refs": ["mem:1"]}]}'
+- match:
+    kind: cove_revise
+  reply: Revised verified B.
+steps:
+- action: new_conversation
+  save_as: c1
+  params: {}
+- action: send_message
+  save_as: t1
+  params:
+    conversation_id: $c1.conversation.id
+    text: Run persisted verification.
+- action: restart_bridge
+  params: {}
+- action: verify_list_reports
+  save_as: reps_after
+  params:
+    conversation_id: $c1.conversation.id
+assertions:
+- id: cove009_survived
+  check: verify_report_check
+  weight: critical
+  params:
+    target: $reps_after
+    min_reports: 1
+    min_qa_items: 1
+    was_revised: true
+    discrepancy_severity: unsupported

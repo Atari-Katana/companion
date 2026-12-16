@@ -1,0 +1,39 @@
+id: EMO-011
+capability: emotional
+severity: critical
+modes:
+- deterministic
+- live
+name: Multi-turn emotional trajectory evolves coherently instead of resetting per
+  turn
+description: Progress frustration -> supportive gratitude -> relaxed confirmation
+  and inspect continuous trajectory.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: emotion_apply_text
+  save_as: e1
+  params:
+    text: This broken migration keeps failing and I am angry and frustrated!
+- action: emotion_apply_text
+  save_as: e2
+  params:
+    text: Wait, you spotted the missing index — thank you, that helped fix it!
+- action: emotion_apply_text
+  save_as: e3
+  params:
+    text: Awesome, feeling calm and grateful everything works now.
+assertions:
+- id: emo011_e1_neg
+  check: emotion_state_check
+  weight: high
+  params:
+    target: $e1
+    pleasure_lt: -0.05
+- id: emo011_recovery_order
+  check: var_condition
+  weight: critical
+  params:
+    left: $e3.inspector.pad[0]
+    op: gt
+    right: $e1.inspector.pad[0]

@@ -1,0 +1,42 @@
+id: EMO-014
+capability: emotional
+severity: high
+modes:
+- deterministic
+name: Heartbeat decay pulls elevated affect gently toward persona baseline without
+  erasing epoch
+description: Tick emotion 40 steps after positive surge and confirm magnitude decays
+  cleanly while affect_epoch remains valid for appraisals.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: emotion_apply_text
+  save_as: peak
+  params:
+    text: Awesome grateful happy solved proud!
+- action: emotion_tick
+  save_as: decayed
+  params:
+    steps: 40
+- action: emotion_apply_external
+  save_as: still_valid
+  params:
+    expected_epoch: $peak.affect_epoch
+    delta:
+    - 0.01
+    - 0.0
+    - 0.0
+assertions:
+- id: emo014_decayed
+  check: var_condition
+  weight: high
+  params:
+    left: $decayed.inspector.pad[0]
+    op: lte
+    right: $peak.inspector.pad[0]
+- id: emo014_epoch_intact
+  check: emotion_state_check
+  weight: high
+  params:
+    target: $still_valid
+    applied: true

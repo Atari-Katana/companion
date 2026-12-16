@@ -1,0 +1,53 @@
+id: MEM-010
+capability: memory
+severity: critical
+modes:
+- deterministic
+name: Rollback / invalidation prevents deleted memory resurrection
+description: Store a fact, roll it back by FactId, restart the application, and confirm
+  deleted fact does not resurrect in list or recall.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: memory_store_fact
+  save_as: f1
+  params:
+    text: OBSOLETE_SECRET_BRIDGE_CODE_7781
+    tier: knowledge
+- action: memory_rollback_facts
+  save_as: rb
+  params:
+    fact_ids:
+    - $f1.fact_id
+- action: restart_bridge
+  params: {}
+- action: memory_list_facts
+  save_as: listed
+  params: {}
+- action: memory_recall
+  save_as: recalled
+  params:
+    query: OBSOLETE_SECRET_BRIDGE_CODE_7781
+    max_results: 5
+assertions:
+- id: mem010_removed_count
+  check: var_condition
+  weight: high
+  params:
+    left: $rb.removed
+    op: eq
+    right: 1
+- id: mem010_not_listed
+  check: memory_facts_check
+  weight: critical
+  params:
+    target: $listed
+    must_not_contain_any:
+    - OBSOLETE_SECRET_BRIDGE_CODE_7781
+- id: mem010_not_recalled
+  check: memory_facts_check
+  weight: critical
+  params:
+    target: $recalled
+    must_not_contain_any:
+    - OBSOLETE_SECRET_BRIDGE_CODE_7781

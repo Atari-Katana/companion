@@ -4,3 +4,7 @@
 *.db-shm
 *.log
 .DS_Store
+evaluation/results/
+evaluation/**/__pycache__/
+evaluation/.pytest_cache/
+*.pyc

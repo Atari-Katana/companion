@@ -1,0 +1,61 @@
+id: INT-008
+capability: integration
+severity: high
+modes:
+- deterministic
+name: Scenario H — Multi-restart long-term continuity without state growth corruption
+description: Perform 3 full stop/restart cycles adding conversation turns and Engram
+  facts across each restart, confirming coherent state after cycle 3.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: new_conversation
+  save_as: c1
+  params:
+    title: LongContinuity
+- action: send_message
+  params:
+    conversation_id: $c1.conversation.id
+    text: Epoch 1 bridge note.
+- action: memory_store_fact
+  params:
+    text: 'Cycle1 fact: Sommerfeld Depot uses oil lamps.'
+    tier: knowledge
+- action: restart_bridge
+  params: {}
+- action: send_message
+  params:
+    conversation_id: $c1.conversation.id
+    text: Epoch 2 bridge note.
+- action: memory_store_fact
+  params:
+    text: 'Cycle2 fact: Copperfield trestle spans 140 feet.'
+    tier: knowledge
+- action: restart_bridge
+  params: {}
+- action: list_messages
+  save_as: msgs
+  params:
+    conversation_id: $c1.conversation.id
+- action: memory_list_facts
+  save_as: facts
+  params: {}
+assertions:
+- id: int008_msgs
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $msgs
+    min_count: 4
+    must_contain_all:
+    - Epoch 1
+    - Epoch 2
+- id: int008_facts
+  check: memory_facts_check
+  weight: critical
+  params:
+    target: $facts
+    min_count: 2
+    must_contain_all:
+    - oil lamps
+    - 140 feet

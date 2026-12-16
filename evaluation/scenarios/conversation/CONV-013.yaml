@@ -1,0 +1,77 @@
+id: CONV-013
+capability: conversation
+severity: critical
+modes:
+- deterministic
+name: Immediate replacement turn after cancellation does not get overwritten
+description: Cancel turn 1 mid-stream and submit turn 2 immediately; turn 1 must never
+  overwrite turn 2.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+    last_user_contains: OLD_TURN
+  reply: STALE_TEXT_1 STALE_TEXT_2 STALE_TEXT_3 STALE_TEXT_4
+  stream_chunks:
+  - 'STALE_TEXT_1 '
+  - 'STALE_TEXT_2 '
+  - 'STALE_TEXT_3 '
+  - STALE_TEXT_4
+  chunk_delay_ms: 120
+- match:
+    kind: chat
+    last_user_contains: NEW_TURN
+  reply: AUTHORITATIVE_NEW_REPLY
+  stream_chunks:
+  - AUTHORITATIVE_
+  - NEW_REPLY
+  chunk_delay_ms: 10
+steps:
+- action: new_conversation
+  save_as: c1
+  params: {}
+- action: send_message
+  params:
+    conversation_id: $c1.conversation.id
+    text: OLD_TURN slowly stream.
+    wait_terminal: false
+- action: wait_ms
+  params:
+    ms: 160
+- action: cancel_generation
+  params:
+    conversation_id: $c1.conversation.id
+- action: send_message
+  save_as: t2
+  params:
+    conversation_id: $c1.conversation.id
+    text: NEW_TURN replace cleanly.
+- action: list_messages
+  save_as: db
+  params:
+    conversation_id: $c1.conversation.id
+assertions:
+- id: conv013_t2_finished
+  check: turn_status_equals
+  weight: critical
+  params:
+    target: $t2
+    expected: StreamFinished
+- id: conv013_t2_content
+  check: turn_content_contains
+  weight: critical
+  params:
+    target: $t2
+    substrings:
+    - AUTHORITATIVE_NEW_REPLY
+- id: conv013_db_last
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $db
+    min_count: 4
+    last_role: assistant
+    last_status: completed
+    must_contain_all:
+    - AUTHORITATIVE_NEW_REPLY

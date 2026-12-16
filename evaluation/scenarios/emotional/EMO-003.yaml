@@ -1,0 +1,23 @@
+id: EMO-003
+capability: emotional
+severity: high
+modes:
+- deterministic
+name: Frustration raises arousal while lowering pleasure
+description: Appraise frustrated user prompt and verify PAD reflects negative pleasure
+  and elevated arousal.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: emotion_apply_text
+  save_as: res
+  params:
+    text: This compiler crash keeps failing and I am deeply frustrated!
+assertions:
+- id: emo003_pad
+  check: emotion_state_check
+  weight: high
+  params:
+    target: $res
+    pleasure_lt: -0.05
+    arousal_gt: 0.05

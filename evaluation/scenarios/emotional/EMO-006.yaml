@@ -1,0 +1,22 @@
+id: EMO-006
+capability: emotional
+severity: medium
+modes:
+- deterministic
+name: Relief classification probe without synonym hardcoding
+description: Probe whether Companion recognizes genuine 'relief' phrasing ('phew,
+  huge relief, everything turned out safe') in mapper.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: emotion_apply_text
+  save_as: res
+  params:
+    text: Phew, what a huge relief — the crisis passed safely and everyone is fine.
+assertions:
+- id: emo006_pleasure_pos
+  check: emotion_state_check
+  weight: high
+  params:
+    target: $res
+    pleasure_gt: 0.05

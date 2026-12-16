@@ -1,0 +1,32 @@
+id: CTX-018
+capability: context
+severity: medium
+modes:
+- deterministic
+name: Empty history produces valid minimal system + zero broken roles
+description: Assemble context on brand-new empty conversation before any user message.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: new_conversation
+  save_as: c1
+  params: {}
+- action: context_assemble
+  save_as: ctx
+  params:
+    conversation_id: $c1.conversation.id
+assertions:
+- id: ctx018_sys_only
+  check: var_condition
+  weight: medium
+  params:
+    left: $ctx.messages[0].role
+    op: eq
+    right: system
+- id: ctx018_zero_turns
+  check: var_condition
+  weight: medium
+  params:
+    left: $ctx.retained_history_turns
+    op: eq
+    right: 0

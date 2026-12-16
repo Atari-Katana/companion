@@ -1,0 +1,29 @@
+id: EMO-001
+capability: emotional
+severity: high
+modes:
+- deterministic
+name: Positive emotional expression shifts PAD pleasure positive
+description: Appraise grateful/happy user statement via production affect pipeline
+  and check positive pleasure & joyful/content label.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: emotion_apply_text
+  save_as: res
+  params:
+    text: I am so thankful and happy — you solved everything wonderfully!
+assertions:
+- id: emo001_pleasure
+  check: emotion_state_check
+  weight: high
+  params:
+    target: $res
+    pleasure_gt: 0.1
+- id: emo001_prose
+  check: emotion_state_check
+  weight: medium
+  params:
+    target: $res
+    prose_contains:
+    - disposition

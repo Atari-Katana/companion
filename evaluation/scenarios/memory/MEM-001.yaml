@@ -1,0 +1,62 @@
+id: MEM-001
+capability: memory
+name: Persistent railway fact storage, recall, and cross-restart durability
+description: Verify a stored Engram fact about the New Victoria Short Line Railway survives application shutdown and restart cleanly.
+preconditions:
+  - Isolated evaluation profile
+modes:
+  - deterministic
+  - live
+severity: critical
+initial_state:
+  facts:
+    - text: The user's fictional railway is named the New Victoria Short Line Railway in the Sierra Nevada foothills (1895).
+      tier: knowledge
+      category: personal_info
+      source: user_statement
+steps:
+  - action: memory_recall
+    save_as: before_restart
+    params:
+      query: Where is the New Victoria Short Line Railway situated?
+      max_results: 5
+  - action: restart_bridge
+    save_as: restart_info
+    params: {}
+  - action: memory_recall
+    save_as: after_restart
+    params:
+      query: Where is the railway located and what year is its setting?
+      max_results: 5
+  - action: send_message
+    save_as: ask_turn
+    params:
+      text: Where is my fictional railway situated and what is it named?
+assertions:
+  - id: mem001_before
+    check: memory_facts_check
+    weight: high
+    params:
+      target: $before_restart
+      min_count: 1
+      must_contain_all: ["New Victoria Short Line Railway", "Sierra Nevada", "1895"]
+  - id: mem001_after_restart
+    check: memory_facts_check
+    weight: critical
+    params:
+      target: $after_restart
+      min_count: 1
+      must_contain_all: ["New Victoria Short Line Railway", "Sierra Nevada", "1895"]
+  - id: mem001_turn_finished
+    check: turn_status_equals
+    weight: high
+    params:
+      target: $ask_turn
+      expected: StreamFinished
+  - id: mem001_http_injected_memory
+    check: http_requests_check
+    weight: critical
+    params:
+      task_kind: chat
+      last_only: true
+      require_substrings: ["New Victoria Short Line Railway", "Sierra Nevada"]

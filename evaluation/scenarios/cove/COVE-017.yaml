@@ -1,0 +1,60 @@
+id: COVE-017
+capability: cove
+severity: high
+modes:
+- deterministic
+name: Conflicting stored evidence surfaced transparently during CoVe
+description: When two contradictory facts exist in Engram, verify blind Step 3 receives
+  both and revision avoids false certainty.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+  facts:
+  - text: Source A records locomotive weight as 42 tons.
+    tier: knowledge
+    source: ledger_1895
+  - text: Source B records locomotive weight as 48 tons.
+    tier: knowledge
+    source: ledger_1896
+mock_rules:
+- match:
+    kind: chat
+  reply: The locomotive unambiguously weighs 42 tons.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["What weight do records report for the locomotive?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: 'Records conflict: ledger_1895 says 42 tons while ledger_1896 says 48 tons.'
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": [{"claim": "unambiguously weighs 42 tons", "expected_from_evidence":
+    "conflicting records (42 vs 48 tons)", "severity": "contradiction", "evidence_refs":
+    ["ledger_1895", "ledger_1896"]}]}'
+- match:
+    kind: cove_revise
+  reply: 'Records disagree: ledger_1895 gives 42 tons whereas ledger_1896 gives 48
+    tons.'
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: How heavy is the locomotive?
+assertions:
+- id: cove017_step3_saw_both
+  check: http_requests_check
+  weight: high
+  params:
+    task_kind: cove_blind_qa
+    require_substrings:
+    - 42 tons
+    - 48 tons
+- id: cove017_revised_mentions_conflict
+  check: turn_content_contains
+  weight: high
+  params:
+    target: $t1
+    substrings:
+    - 42 tons
+    - 48 tons

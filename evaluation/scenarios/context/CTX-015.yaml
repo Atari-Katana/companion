@@ -1,0 +1,53 @@
+id: CTX-015
+capability: context
+severity: high
+modes:
+- deterministic
+name: Context budget honors strict token ceiling when combining system + memory +
+  history
+description: Verify assembled `estimated_tokens` never exceeds `max_context_tokens
+  - completion_reserve_tokens` + small boundary margin.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  facts:
+  - text: 'Fact 0: abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc
+      abc abc abc abc '
+    tier: knowledge
+  - text: 'Fact 1: abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc
+      abc abc abc abc '
+    tier: knowledge
+  - text: 'Fact 2: abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc
+      abc abc abc abc '
+    tier: knowledge
+  - text: 'Fact 3: abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc
+      abc abc abc abc '
+    tier: knowledge
+  - text: 'Fact 4: abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc
+      abc abc abc abc '
+    tier: knowledge
+  - text: 'Fact 5: abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc
+      abc abc abc abc '
+    tier: knowledge
+  - text: 'Fact 6: abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc
+      abc abc abc abc '
+    tier: knowledge
+  - text: 'Fact 7: abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc abc
+      abc abc abc abc '
+    tier: knowledge
+steps:
+- action: send_message
+  params:
+    text: Question about Fact 1 and Fact 2.
+- action: context_assemble
+  save_as: ctx
+  params:
+    max_context_tokens: 1024
+    completion_reserve_tokens: 256
+assertions:
+- id: ctx015_ceiling
+  check: context_check
+  weight: critical
+  params:
+    target: $ctx
+    max_estimated_tokens: 772

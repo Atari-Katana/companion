@@ -1,0 +1,40 @@
+id: MEM-022
+capability: memory
+severity: medium
+modes:
+- deterministic
+name: Decision provenance preserved across restart and consolidation
+description: Check stored source/category metadata stays intact after consolidate_persona
+  and restart.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: memory_store_fact
+  save_as: f1
+  params:
+    text: Sommerfeld coal chute uses gravity feed Gate-4.
+    tier: knowledge
+    category: engineering
+    source: blueprint_1895
+- action: memory_consolidate
+  params: {}
+- action: restart_bridge
+  params: {}
+- action: memory_list_facts
+  save_as: listed
+  params: {}
+assertions:
+- id: mem022_kept
+  check: memory_facts_check
+  weight: medium
+  params:
+    target: $listed
+    must_contain_all:
+    - Gate-4
+- id: mem022_src
+  check: var_condition
+  weight: medium
+  params:
+    left: $listed.facts[0].source
+    op: eq
+    right: blueprint_1895

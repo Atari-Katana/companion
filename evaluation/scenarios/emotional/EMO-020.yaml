@@ -1,0 +1,23 @@
+id: EMO-020
+capability: emotional
+severity: medium
+modes:
+- deterministic
+name: Memory cue phrase triggers longing / memory-directed prose projection
+description: Trigger explicit nostalgia/memory phrase and verify emotion prompt prose
+  reflects shared past context cue.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: emotion_apply_text
+  save_as: res
+  params:
+    text: Remember back when we used to watch the steam engine at Sommerfeld?
+assertions:
+- id: emo020_memory_prose
+  check: emotion_state_check
+  weight: medium
+  params:
+    target: $res
+    prose_contains:
+    - shared past context

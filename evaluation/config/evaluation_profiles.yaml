@@ -1,0 +1,22 @@
+profiles:
+  deterministic:
+    description: "Mode A — Controlled local mock Dreadnought & isolated SQLite/Engram DBs"
+    inference_mode: "mock"
+    timeout_secs: 30
+    post_turn_wait_ms: 450
+    max_context_tokens: 4096
+
+  live:
+    description: "Mode B — Real Dreadnought infernix-serve + real model via recording proxy"
+    inference_mode: "live_proxy"
+    live_base_url: "http://127.0.0.1:13379"
+    timeout_secs: 120
+    post_turn_wait_ms: 1500
+    max_context_tokens: 8192
+
+  stress:
+    description: "Mode C — Bounded concurrency, burst submits, rapid cancel, and multi-restart load"
+    inference_mode: "mock"
+    timeout_secs: 60
+    post_turn_wait_ms: 300
+    max_context_tokens: 2048

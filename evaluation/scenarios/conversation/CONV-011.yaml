@@ -1,0 +1,40 @@
+id: CONV-011
+capability: conversation
+severity: high
+modes:
+- deterministic
+name: HTTP 503 engine failure surfaces explicit error state
+description: Verify HTTP 503 failure transitions placeholder message cleanly to Error
+  status without losing the user message.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  http_status: 503
+  error_body:
+    error: backend overloaded
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Trigger HTTP 503.
+- action: list_messages
+  save_as: db
+  params: {}
+assertions:
+- id: conv011_err
+  check: turn_status_equals
+  weight: high
+  params:
+    target: $t1
+    expected: StreamError
+- id: conv011_user_kept
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $db
+    min_count: 2
+    must_contain_all:
+    - Trigger HTTP 503
+    last_status: error

@@ -1,0 +1,22 @@
+id: EMO-019
+capability: emotional
+severity: medium
+modes:
+- deterministic
+name: Negation flipping prevents 'not happy' from scoring positive pleasure
+description: Verify lexical negation handling treats 'I am not happy with this error'
+  as negative rather than positive.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: emotion_apply_text
+  save_as: res
+  params:
+    text: I am not happy and not thankful about this failure.
+assertions:
+- id: emo019_not_positive
+  check: emotion_state_check
+  weight: high
+  params:
+    target: $res
+    pleasure_lt: 0.0

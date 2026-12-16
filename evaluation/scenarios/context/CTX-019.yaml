@@ -1,0 +1,44 @@
+id: CTX-019
+capability: context
+severity: high
+modes:
+- deterministic
+- live
+name: Context prioritization favors Engram old facts when raw history truncates
+description: Exceed history token budget with unrelated turns while keeping vital
+  Engram memory; verify Priority 3 memory survives truncation.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  max_context_tokens: 512
+  facts:
+  - text: ANCHOR_ENGRAM_DEPOT_MASTER_KEY_909
+    tier: knowledge
+mock_rules:
+- match:
+    kind: chat
+  reply: 'Filler z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+    z z '
+steps:
+- action: send_message
+  params:
+    text: 'Distractor turn 1 a a a a a a a a a a a a a a a a a a a a a a a a a a a
+      a a a a a a a a a a a a a '
+- action: send_message
+  params:
+    text: 'Distractor turn 2 b b b b b b b b b b b b b b b b b b b b b b b b b b b
+      b b b b b b b b b b b b b '
+- action: send_message
+  save_as: q_turn
+  params:
+    text: What is the depot master key?
+assertions:
+- id: ctx019_mem_survived_truncation
+  check: http_requests_check
+  weight: critical
+  params:
+    task_kind: chat
+    last_only: true
+    require_substrings:
+    - ANCHOR_ENGRAM_DEPOT_MASTER_KEY_909
+    - What is the depot master key?

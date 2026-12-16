@@ -1,0 +1,42 @@
+id: INT-005
+capability: integration
+severity: high
+modes:
+- deterministic
+name: Scenario E — Persona identity preserved across long context truncation
+description: Flood history beyond 512 tokens and verify persona system prompt still
+  stays first in assembled inference request.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  max_context_tokens: 512
+  persona:
+    name: ChiefEngineer
+    system_prompt: PERSONA_ANCHOR_SIERRA_CHIEF_ENGINEER
+mock_rules:
+- match:
+    kind: chat
+  reply: 'Filler output k k k k k k k k k k k k k k k k k k k k k k k k k k k k k
+    k k k k k k k k k k k '
+steps:
+- action: send_message
+  params:
+    text: 'Turn 1 noise n n n n n n n n n n n n n n n n n n n n n n n n n n n n n
+      n n n n n n n n n n n n n n n n '
+- action: send_message
+  params:
+    text: 'Turn 2 noise m m m m m m m m m m m m m m m m m m m m m m m m m m m m m
+      m m m m m m m m m m m m m m m m '
+- action: send_message
+  save_as: t3
+  params:
+    text: State your role.
+assertions:
+- id: int005_persona_kept
+  check: http_requests_check
+  weight: critical
+  params:
+    task_kind: chat
+    last_only: true
+    require_substrings:
+    - PERSONA_ANCHOR_SIERRA_CHIEF_ENGINEER

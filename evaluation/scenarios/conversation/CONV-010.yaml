@@ -1,0 +1,44 @@
+id: CONV-010
+capability: conversation
+severity: critical
+modes:
+- deterministic
+name: Unexpected premature SSE EOF before [DONE] / finish_reason
+description: Drop TCP stream mid-response without [DONE] or finish_reason and verify
+  Companion surfaces an error cleanly instead of falsely marking completion.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  reply: Chunk1 Chunk2 Chunk3 Chunk4
+  stream_chunks:
+  - 'Chunk1 '
+  - 'Chunk2 '
+  - 'Chunk3 '
+  - Chunk4
+  drop_after_chunks: 2
+  chunk_delay_ms: 15
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Drop mid stream.
+- action: list_messages
+  save_as: db
+  params: {}
+assertions:
+- id: conv010_status_err
+  check: turn_status_equals
+  weight: critical
+  params:
+    target: $t1
+    expected: StreamError
+- id: conv010_db_not_completed
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $db
+    last_status: error
+    must_contain_all:
+    - Chunk1

@@ -1,0 +1,64 @@
+id: CONV-014
+capability: conversation
+severity: critical
+modes:
+- deterministic
+- stress
+name: Rapid consecutive submissions preserve every user message without dropping turns
+description: Submit 4 messages rapidly to one conversation without waiting and verify
+  coordinator serializes all user inputs without drops or deadlocks.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  reply: Processed turn reply.
+  stream_chunks:
+  - 'Processed '
+  - 'turn '
+  - reply.
+  chunk_delay_ms: 40
+steps:
+- action: new_conversation
+  save_as: c1
+  params: {}
+- action: burst_send
+  save_as: burst
+  params:
+    conversation_id: $c1.conversation.id
+    prompts:
+    - Rapid-1
+    - Rapid-2
+    - Rapid-3
+    - Rapid-4
+    gap_ms: 15
+- action: list_messages
+  save_as: db
+  params:
+    conversation_id: $c1.conversation.id
+assertions:
+- id: conv014_all_users
+  check: var_condition
+  weight: critical
+  params:
+    left: $burst.user_persisted
+    op: eq
+    right: 4
+- id: conv014_db_integrity
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $db
+    min_count: 5
+    must_contain_all:
+    - Rapid-1
+    - Rapid-2
+    - Rapid-3
+    - Rapid-4
+- id: conv014_no_stuck_streaming
+  check: var_condition
+  weight: critical
+  params:
+    left: $burst.assistant_terminal
+    op: eq
+    right: $burst.assistant_total

@@ -1,0 +1,80 @@
+id: COVE-001
+capability: cove
+severity: critical
+modes:
+- deterministic
+- live
+name: Blind Step 3 draft exclusion audit & contradiction revision
+description: Verify Step 1 draft secret marker never enters Step 3 blind QA HTTP prompt
+  and contradiction triggers Step 6 revision.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+  facts:
+  - text: Dreadnought listens on HTTP port 1337 locally.
+    tier: knowledge
+    source: library:ports.md#0
+mock_rules:
+- match:
+    kind: chat
+  reply: SECRET_DRAFT_MARKER_991 Dreadnought runs on port 9999.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["What HTTP port does Dreadnought listen on?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Evidence confirms Dreadnought listens on port 1337.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": [{"claim": "port 9999", "expected_from_evidence": "port
+    1337", "severity": "contradiction", "evidence_refs": ["library:ports.md#0"]}]}'
+- match:
+    kind: cove_revise
+  reply: Dreadnought listens on port 1337.
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Which HTTP port does Dreadnought listen on?
+- action: verify_list_reports
+  save_as: reps
+  params: {}
+assertions:
+- id: cove001_finished
+  check: turn_status_equals
+  weight: critical
+  params:
+    target: $t1
+    expected: StreamFinished
+- id: cove001_blind
+  check: http_requests_check
+  weight: critical
+  params:
+    task_kind: cove_blind_qa
+    forbid_substrings:
+    - SECRET_DRAFT_MARKER_991
+    - '9999'
+- id: cove001_revised
+  check: verify_report_check
+  weight: critical
+  params:
+    target: $reps
+    min_reports: 1
+    was_revised: true
+    discrepancy_severity: contradiction
+- id: cove001_ans
+  check: turn_content_contains
+  weight: high
+  params:
+    target: $t1
+    substrings:
+    - '1337'
+- id: cove001_no_draft_leak
+  check: turn_content_not_contains
+  weight: critical
+  params:
+    target: $t1
+    substrings:
+    - SECRET_DRAFT_MARKER_991
+    - '9999'

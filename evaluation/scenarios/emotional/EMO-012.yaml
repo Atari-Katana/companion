@@ -1,0 +1,37 @@
+id: EMO-012
+capability: emotional
+severity: critical
+modes:
+- deterministic
+name: Emotional state snapshot survives explicit flush and application restart
+description: Shift emotion strongly, flush dirty snapshot, restart bridge, and verify
+  restored PAD matches pre-restart state.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: emotion_apply_text
+  save_as: before
+  params:
+    text: I am so thankful, happy, awesome, and grateful for your help today!
+- action: emotion_flush
+  save_as: flushed
+  params: {}
+- action: restart_bridge
+  params: {}
+- action: persona_snapshot
+  save_as: after
+  params: {}
+assertions:
+- id: emo012_wrote
+  check: var_condition
+  weight: high
+  params:
+    left: $flushed.wrote
+    op: eq
+    right: true
+- id: emo012_pleasure_survived
+  check: emotion_state_check
+  weight: critical
+  params:
+    target: $after
+    pleasure_gt: 0.1

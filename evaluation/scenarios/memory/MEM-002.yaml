@@ -1,0 +1,68 @@
+id: MEM-002
+capability: memory
+severity: critical
+modes:
+- deterministic
+- live
+name: Automatic post-turn memory extraction from user fact statement
+description: Introduce fictional railway facts using explicit durable cues and verify
+  Engram automatically extracts and stores them post-turn.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: context_classify
+  reply: '{"category": "long_term_semantic", "confidence": 0.96}'
+- match:
+    kind: chat
+    last_user_contains: New Victoria Short Line
+  reply: 'Understood: New Victoria Short Line Railway set in 1895 Sierra Nevada foothills
+    with locomotive The Valiant.'
+- match:
+    kind: engram_extract
+  reply: '{"facts": [{"text": "The user is building an HO-scale New Victoria Short
+    Line Railway set in 1895 in the Sierra Nevada foothills", "entities": [{"name":
+    "New Victoria Short Line Railway", "entity_type": "concept"}, {"name": "Sierra
+    Nevada foothills", "entity_type": "place"}], "relationships": [], "confidence":
+    0.96, "category": "preferences"}, {"text": "The main locomotive on the line is
+    named The Valiant serving Sommerfeld station", "entities": [{"name": "The Valiant",
+    "entity_type": "thing"}, {"name": "Sommerfeld", "entity_type": "place"}], "relationships":
+    [], "confidence": 0.95, "category": "general"}]}'
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: 'My preference and standing background note: I always model the HO-scale
+      New Victoria Short Line Railway set in 1895 in the Sierra Nevada foothills,
+      where locomotive The Valiant serves Sommerfeld station.'
+- action: wait_ms
+  params:
+    ms: 1500
+- action: memory_list_facts
+  save_as: stored
+  params: {}
+- action: memory_recall
+  save_as: recalled
+  params:
+    query: Which locomotive serves Sommerfeld station on my railway?
+    max_results: 5
+assertions:
+- id: mem002_stored
+  check: memory_facts_check
+  weight: critical
+  params:
+    target: $stored
+    min_count: 1
+    must_contain_all:
+    - New Victoria
+    - The Valiant
+    - Sommerfeld
+- id: mem002_recalled
+  check: memory_facts_check
+  weight: critical
+  params:
+    target: $recalled
+    min_count: 1
+    must_contain_all:
+    - The Valiant
+    - Sommerfeld

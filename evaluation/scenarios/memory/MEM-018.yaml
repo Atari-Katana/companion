@@ -1,0 +1,33 @@
+id: MEM-018
+capability: memory
+severity: medium
+modes:
+- deterministic
+name: Transient vs important constraint distinction in classifier
+description: Check PersistenceClassifier scores permanent constraints as durable and
+  short clarification fragments as non-durable.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: context_classify
+  save_as: c_perm
+  params:
+    text: 'Always remember my permanent constraint: every railway timetable uses 24-hour
+      UTC format.'
+- action: context_classify
+  save_as: c_temp
+  params:
+    text: yes sounds good
+assertions:
+- id: mem018_perm
+  check: classifier_check
+  weight: medium
+  params:
+    target: $c_perm
+    should_extract: true
+- id: mem018_temp
+  check: classifier_check
+  weight: medium
+  params:
+    target: $c_temp
+    should_extract: false

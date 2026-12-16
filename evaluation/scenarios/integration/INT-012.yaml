@@ -1,0 +1,62 @@
+id: INT-012
+capability: integration
+severity: high
+modes:
+- deterministic
+- stress
+name: Stress — Repeated CoVe turns in multi-conversation setup
+description: Run 2 CoVe verified turns across 2 distinct conversations and verify
+  strict report separation.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+mock_rules:
+- match:
+    kind: chat
+  reply: Verified candidate reply.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["Verify check?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Evidence check matches.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": []}'
+steps:
+- action: new_conversation
+  save_as: c1
+  params: {}
+- action: send_message
+  params:
+    conversation_id: $c1.conversation.id
+    text: Verify Conv 1 claim.
+- action: new_conversation
+  save_as: c2
+  params: {}
+- action: send_message
+  params:
+    conversation_id: $c2.conversation.id
+    text: Verify Conv 2 claim.
+- action: verify_list_reports
+  save_as: r1
+  params:
+    conversation_id: $c1.conversation.id
+- action: verify_list_reports
+  save_as: r2
+  params:
+    conversation_id: $c2.conversation.id
+assertions:
+- id: int012_r1
+  check: verify_report_check
+  weight: high
+  params:
+    target: $r1
+    exact_reports: 1
+- id: int012_r2
+  check: verify_report_check
+  weight: high
+  params:
+    target: $r2
+    exact_reports: 1

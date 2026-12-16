@@ -1,0 +1,66 @@
+id: CONV-012
+capability: conversation
+severity: critical
+modes:
+- deterministic
+name: Mid-stream user cancellation preserves partial output cleanly
+description: Cancel an actively streaming slow generation and verify StreamCancelled
+  terminal event and partial content persisted in SQLite.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  reply: Alpha Beta Gamma Delta Epsilon Zeta Eta
+  stream_chunks:
+  - 'Alpha '
+  - 'Beta '
+  - 'Gamma '
+  - 'Delta '
+  - 'Epsilon '
+  - 'Zeta '
+  - Eta
+  chunk_delay_ms: 120
+steps:
+- action: new_conversation
+  save_as: c1
+  params: {}
+- action: send_message
+  save_as: q1
+  params:
+    conversation_id: $c1.conversation.id
+    text: Stream slowly.
+    wait_terminal: false
+- action: wait_ms
+  params:
+    ms: 220
+- action: cancel_generation
+  params:
+    conversation_id: $c1.conversation.id
+- action: wait_ms
+  params:
+    ms: 350
+- action: list_messages
+  save_as: db
+  params:
+    conversation_id: $c1.conversation.id
+- action: drain_events
+  save_as: evs
+  params: {}
+assertions:
+- id: conv012_cancelled_ev
+  check: event_order_check
+  weight: critical
+  params:
+    target: $evs
+    subsequence:
+    - TurnStarted
+    - StreamCancelled
+- id: conv012_db_cancelled
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $db
+    min_count: 2
+    last_role: assistant
+    last_status: cancelled

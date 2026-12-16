@@ -1,0 +1,40 @@
+id: EMO-017
+capability: emotional
+severity: high
+modes:
+- deterministic
+- live
+name: Persona system prompt preserved across topic changes, restarts, and CoVe
+description: Configure distinctive persona identity prompt, switch conversations,
+  restart, run CoVe, and verify system prompt stays authoritative in outbound HTTP.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+  persona:
+    name: ConductorArthur
+    system_prompt: You are Conductor Arthur of the Sierra Line; always speak concisely
+      as a chief railway inspector.
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Inspect the timber bridge gauge.
+- action: restart_bridge
+  params: {}
+- action: clear_http_records
+  params: {}
+- action: send_message
+  save_as: t2
+  params:
+    text: Check switch lever alignment.
+assertions:
+- id: emo017_persona_in_http
+  check: http_requests_check
+  weight: critical
+  params:
+    task_kind: chat
+    last_only: true
+    require_substrings:
+    - Conductor Arthur
+    - Sierra Line

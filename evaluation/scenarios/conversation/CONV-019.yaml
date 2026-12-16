@@ -1,0 +1,38 @@
+id: CONV-019
+capability: conversation
+severity: high
+modes:
+- deterministic
+name: SSE stream missing [DONE] marker still finalizes cleanly on finish_reason stop
+description: 'Verify `finish_reason: stop` followed by graceful EOF finalizes cleanly
+  even without trailing `data: [DONE]`.'
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  reply: Graceful stop without DONE.
+  stream_chunks:
+  - 'Graceful stop '
+  - without DONE.
+  omit_done: true
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Test finish_reason stop without DONE.
+assertions:
+- id: conv019_done
+  check: turn_status_equals
+  weight: high
+  params:
+    target: $t1
+    expected: StreamFinished
+- id: conv019_db
+  check: messages_match_db
+  weight: high
+  params:
+    target: $t1
+    must_match_terminal: true
+    must_contain_all:
+    - Graceful stop without DONE.

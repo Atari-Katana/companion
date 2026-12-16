@@ -1,0 +1,56 @@
+id: COVE-018
+capability: cove
+severity: high
+modes:
+- deterministic
+name: Direct VerificationPipeline invocation (`verify_run_direct`) returns structured
+  outcome cleanly
+description: Exercise direct `VerificationPipeline::verify_turn` via `verify_run_direct`
+  with app_data_evidence grounded input.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  reply: No tasks due.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["Are any tasks due today per operational schedule?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Schedule evidence lists 'Inspect Switch 4' as due.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": [{"claim": "No tasks due", "expected_from_evidence": "Inspect
+    Switch 4", "severity": "contradiction", "evidence_refs": ["operational_schedule"]}]}'
+- match:
+    kind: cove_revise
+  reply: Task 'Inspect Switch 4' is due today.
+steps:
+- action: verify_run_direct
+  save_as: vres
+  params:
+    user_text: What tasks are due?
+    app_data_evidence: 'Active Task: Inspect Switch 4 due today.'
+assertions:
+- id: cove018_revised
+  check: verify_report_check
+  weight: high
+  params:
+    target: $vres
+    min_reports: 1
+    was_revised: true
+- id: cove018_app_ev
+  check: http_requests_check
+  weight: high
+  params:
+    task_kind: cove_blind_qa
+    require_substrings:
+    - Inspect Switch 4
+- id: cove018_content
+  check: turn_content_contains
+  weight: high
+  params:
+    target: $vres
+    substrings:
+    - Inspect Switch 4

@@ -1,0 +1,50 @@
+id: COVE-020
+capability: cove
+severity: high
+modes:
+- deterministic
+- stress
+name: Repeated consecutive CoVe turns maintain isolated per-message reports
+description: Execute 3 CoVe turns back-to-back in one conversation and confirm 3 distinct
+  reports persisted cleanly.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+mock_rules:
+- match:
+    kind: chat
+  reply: Draft response.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["Is claim accurate?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Confirmed.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": []}'
+- match:
+    kind: cove_revise
+  reply: Draft response.
+steps:
+- action: send_message
+  params:
+    text: Verify turn 1 claim.
+- action: send_message
+  params:
+    text: Verify turn 2 claim.
+- action: send_message
+  params:
+    text: Verify turn 3 claim.
+- action: verify_list_reports
+  save_as: reps
+  params: {}
+assertions:
+- id: cove020_three
+  check: verify_report_check
+  weight: high
+  params:
+    target: $reps
+    exact_reports: 3
+    min_qa_items: 1

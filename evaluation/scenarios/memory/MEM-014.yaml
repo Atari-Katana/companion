@@ -1,0 +1,42 @@
+id: MEM-014
+capability: memory
+severity: high
+modes:
+- deterministic
+name: Memory tier distinction (working vs conversation vs knowledge)
+description: Verify stored facts retain Working, Conversation, and Knowledge tiers
+  accurately across queries and restarts.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: memory_store_fact
+  params:
+    text: WORKING_TASK_DEBUG_SIG_41
+    tier: working
+    source: task
+- action: memory_store_fact
+  params:
+    text: CONV_EVENT_SUMMER_TRIP_42
+    tier: conversation
+    source: chat
+- action: memory_store_fact
+  params:
+    text: KNOWLEDGE_CORE_RULE_43
+    tier: knowledge
+    source: doc
+- action: restart_bridge
+  params: {}
+- action: memory_list_facts
+  save_as: listed
+  params: {}
+assertions:
+- id: mem014_all_three
+  check: memory_facts_check
+  weight: high
+  params:
+    target: $listed
+    min_count: 3
+    must_contain_all:
+    - WORKING_TASK_DEBUG_SIG_41
+    - CONV_EVENT_SUMMER_TRIP_42
+    - KNOWLEDGE_CORE_RULE_43

@@ -1,0 +1,48 @@
+id: MEM-013
+capability: memory
+severity: high
+modes:
+- deterministic
+- live
+name: Lexical vs semantic paraphrase recall coverage probe
+description: Store a concrete railway gauge fact and query with paraphrases lacking
+  exact lexical overlap to test active embedder limits.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  facts:
+  - text: The user's miniature layout adheres to 1:87 HO scale railroading standards.
+    tier: knowledge
+    source: eval
+steps:
+- action: memory_embedder_backend
+  save_as: emb
+  params: {}
+- action: memory_recall
+  save_as: exact_q
+  params:
+    query: 1:87 HO scale standards
+    max_results: 5
+- action: memory_recall
+  save_as: syn_q
+  params:
+    query: How big are the tiny model trains?
+    max_results: 5
+assertions:
+- id: mem013_exact
+  check: memory_facts_check
+  weight: high
+  params:
+    target: $exact_q
+    min_count: 1
+    must_contain_all:
+    - 1:87
+    - HO scale
+- id: mem013_semantic
+  check: memory_facts_check
+  weight: medium
+  params:
+    target: $syn_q
+    min_count: 1
+    must_contain_all:
+    - 1:87

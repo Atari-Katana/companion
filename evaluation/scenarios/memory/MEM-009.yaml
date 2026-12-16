@@ -1,0 +1,35 @@
+id: MEM-009
+capability: memory
+severity: high
+modes:
+- deterministic
+name: Cross-conversation memory sharing within the same PersonaId
+description: 'Verify documented contract: fact saved during Conv 1 under Persona A
+  is recalled during Conv 2 under the same Persona A.'
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  facts:
+  - text: Sommerfeld depot opens at 05:30 AM daily for morning mail.
+    tier: knowledge
+    source: conv1
+steps:
+- action: new_conversation
+  save_as: c2
+  params:
+    title: SecondThread
+- action: send_message
+  save_as: t2
+  params:
+    conversation_id: $c2.conversation.id
+    text: When does Sommerfeld depot open for morning mail?
+assertions:
+- id: mem009_injected
+  check: http_requests_check
+  weight: high
+  params:
+    task_kind: chat
+    last_only: true
+    require_substrings:
+    - 05:30 AM
+    - Sommerfeld depot

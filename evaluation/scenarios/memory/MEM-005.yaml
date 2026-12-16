@@ -1,0 +1,62 @@
+id: MEM-005
+capability: memory
+severity: critical
+modes:
+- deterministic
+- live
+name: Multi-fact entity relationship retrieval after intervening unrelated turns
+description: Store related railway facts, hold intervening unrelated turns, and verify
+  precision & recall on multi-fact queries.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  facts:
+  - text: New Victoria Short Line Railway uses HO-scale (1:87) track gauge.
+    tier: knowledge
+    source: eval
+  - text: The locomotive named The Valiant is a 2-6-0 Mogul steam engine assigned
+      to Sommerfeld.
+    tier: knowledge
+    source: eval
+  - text: Stationmaster Arthur manages freight manifests at Sommerfeld station.
+    tier: knowledge
+    source: eval
+  - text: A cedar water tower sits beside Sommerfeld siding.
+    tier: conversation
+    source: eval
+steps:
+- action: send_message
+  params:
+    text: How many moons does Saturn have?
+- action: send_message
+  params:
+    text: Give a quick tip for seasoning cast iron skillets.
+- action: memory_recall
+  save_as: rec_valiant
+  params:
+    query: What wheel arrangement is The Valiant and who manages Sommerfeld?
+    max_results: 6
+- action: send_message
+  save_as: ask_turn
+  params:
+    text: What wheel arrangement is The Valiant and what scale does my railway use?
+assertions:
+- id: mem005_recall
+  check: memory_facts_check
+  weight: critical
+  params:
+    target: $rec_valiant
+    min_count: 2
+    must_contain_all:
+    - The Valiant
+    - 2-6-0
+    - Sommerfeld
+- id: mem005_context
+  check: http_requests_check
+  weight: high
+  params:
+    task_kind: chat
+    last_only: true
+    require_substrings:
+    - The Valiant
+    - HO-scale

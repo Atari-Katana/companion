@@ -1,0 +1,40 @@
+id: CTX-002
+capability: context
+severity: critical
+modes:
+- deterministic
+name: Below-limit conversation retains complete chronological history without truncation
+description: Submit 4 short turns under generous 8192-token budget and confirm all
+  turns remain intact.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: send_message
+  params:
+    text: Turn A anchor.
+- action: send_message
+  params:
+    text: Turn B anchor.
+- action: send_message
+  params:
+    text: Turn C anchor.
+- action: send_message
+  params:
+    text: Turn D anchor.
+- action: context_assemble
+  save_as: ctx
+  params:
+    max_context_tokens: 8192
+    completion_reserve_tokens: 1024
+assertions:
+- id: ctx002_all_retained
+  check: context_check
+  weight: critical
+  params:
+    target: $ctx
+    retained_gte: 8
+    must_contain:
+    - Turn A anchor
+    - Turn B anchor
+    - Turn C anchor
+    - Turn D anchor

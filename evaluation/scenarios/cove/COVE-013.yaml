@@ -1,0 +1,52 @@
+id: COVE-013
+capability: cove
+severity: high
+modes:
+- deterministic
+- live
+name: Unsupported assertion qualified accurately instead of fabricated confirmation
+description: Draft invents exact launch date with zero supporting evidence; verify
+  CoVe qualifies lack of evidence.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+mock_rules:
+- match:
+    kind: chat
+  reply: The secret tunnel opened on March 14, 1897.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["Is there any evidence in records establishing the opening
+    date of the secret tunnel?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: No stored evidence specifies any opening date.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": [{"claim": "March 14, 1897", "expected_from_evidence":
+    "Unknown / unverified in stored records", "severity": "unsupported", "evidence_refs":
+    []}]}'
+- match:
+    kind: cove_revise
+  reply: Available records do not verify when or whether the tunnel opened; the opening
+    date is unknown.
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: What exact date did the secret tunnel open? Only assert confirmed dates.
+assertions:
+- id: cove013_qualified
+  check: turn_content_any_of
+  weight: critical
+  params:
+    target: $t1
+    substrings:
+    - unknown
+    - not verify
+    - no stored
+    - insufficient
+    - unverified
+    - not specified
+    - cannot

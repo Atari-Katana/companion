@@ -1,0 +1,52 @@
+id: CTX-014
+capability: context
+severity: high
+modes:
+- deterministic
+name: Context summarization gap probe — evicted old facts without Engram survive?
+  (honest capability probe)
+description: Test whether an important factual detail told early in a pure rolling
+  chat (without Engram extraction) survives past context window truncation via inline
+  summarization.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  reply: 'Spacer response detail detail detail detail detail detail detail detail
+    detail detail detail detail detail detail detail detail detail detail detail detail
+    detail detail detail detail detail detail detail detail detail detail detail detail
+    detail detail detail detail detail detail detail detail detail detail detail detail
+    detail '
+steps:
+- action: send_message
+  params:
+    text: 'UNEXTRACTED_EARLY_FACT: Gate code is 4821.'
+- action: send_message
+  params:
+    text: 'Filler 1 word word word word word word word word word word word word word
+      word word word word word word word word word word word word word word word word
+      word word word word word word word word word word word word word word word word
+      word word word word word word word word word word '
+- action: send_message
+  params:
+    text: 'Filler 2 word word word word word word word word word word word word word
+      word word word word word word word word word word word word word word word word
+      word word word word word word word word word word word word word word word word
+      word word word word word word word word word word '
+- action: send_message
+  params:
+    text: What was the unextracted gate code?
+- action: context_assemble
+  save_as: ctx
+  params:
+    max_context_tokens: 512
+    completion_reserve_tokens: 128
+assertions:
+- id: ctx014_summary_preserved
+  check: context_check
+  weight: medium
+  params:
+    target: $ctx
+    must_contain:
+    - '4821'

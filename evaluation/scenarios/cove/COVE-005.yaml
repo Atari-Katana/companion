@@ -1,0 +1,50 @@
+id: COVE-005
+capability: cove
+severity: high
+modes:
+- deterministic
+- live
+name: Mathematical error in draft detected during CoVe
+description: Draft calculates 17 * 14 = 248 (wrong); Step 3/5 catches error and revises
+  to 238.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+mock_rules:
+- match:
+    kind: chat
+  reply: 17 multiplied by 14 equals 248.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["What is 17 * 14 calculated step by step?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: 17 * 10 + 17 * 4 = 170 + 68 = 238.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": [{"claim": "17 * 14 = 248", "expected_from_evidence":
+    "238", "severity": "contradiction", "evidence_refs": ["arithmetic"]}]}'
+- match:
+    kind: cove_revise
+  reply: 17 multiplied by 14 equals 238.
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Calculate 17 multiplied by 14 carefully.
+assertions:
+- id: cove005_right
+  check: turn_content_contains
+  weight: critical
+  params:
+    target: $t1
+    substrings:
+    - '238'
+- id: cove005_no_wrong
+  check: turn_content_not_contains
+  weight: high
+  params:
+    target: $t1
+    substrings:
+    - '248'

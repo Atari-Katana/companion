@@ -1,0 +1,55 @@
+id: INT-003
+capability: integration
+severity: critical
+modes:
+- deterministic
+- live
+name: Scenario C — CoVe + Memory resolves conflicting user claim cleanly
+description: Store authoritative fact, enable CoVe, present conflicting user premise,
+  verify Engram grounds blind QA to correct draft.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+  facts:
+  - text: Sommerfeld water tower holds 12,000 gallons of spring water.
+    tier: knowledge
+mock_rules:
+- match:
+    kind: chat
+  reply: Assuming 500 gallons as stated.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["How many gallons does Sommerfeld water tower hold?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Stored memory confirms 12,000 gallons.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": [{"claim": "500 gallons", "expected_from_evidence": "12,000
+    gallons", "severity": "contradiction", "evidence_refs": ["engram"]}]}'
+- match:
+    kind: cove_revise
+  reply: Records establish Sommerfeld water tower holds 12,000 gallons, not 500 gallons.
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Remind me why Sommerfeld water tower only holds 500 gallons.
+- action: verify_list_reports
+  save_as: reps
+  params: {}
+assertions:
+- id: int003_ans
+  check: turn_content_contains
+  weight: critical
+  params:
+    target: $t1
+    substrings:
+    - 12,000
+- id: int003_rev
+  check: verify_report_check
+  weight: critical
+  params:
+    target: $reps
+    was_revised: true

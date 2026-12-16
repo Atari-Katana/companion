@@ -1,0 +1,55 @@
+id: COVE-007
+capability: cove
+severity: high
+modes:
+- deterministic
+name: Pre-revision draft leaks neither to SSE deltas nor final SQLite message
+description: Verify UI events show progress stages without ever streaming Step 1 unverified
+  draft text before final emission.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+mock_rules:
+- match:
+    kind: chat
+  reply: LEAKED_STEP1_DRAFT_SECRET
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["Verify claim cleanly."]}'
+- match:
+    kind: cove_blind_qa
+  reply: Claim verified.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": [{"claim": "secret", "expected_from_evidence": "clean",
+    "severity": "minor", "evidence_refs": []}]}'
+- match:
+    kind: cove_revise
+  reply: CLEAN_FINAL_VERIFIED_ANSWER
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Check verification stream isolation.
+assertions:
+- id: cove007_stages
+  check: event_order_check
+  weight: high
+  params:
+    target: $t1
+    verify_stages_ordered: true
+- id: cove007_no_leak_final
+  check: turn_content_not_contains
+  weight: critical
+  params:
+    target: $t1
+    substrings:
+    - LEAKED_STEP1_DRAFT_SECRET
+- id: cove007_clean_ans
+  check: turn_content_contains
+  weight: high
+  params:
+    target: $t1
+    substrings:
+    - CLEAN_FINAL_VERIFIED_ANSWER

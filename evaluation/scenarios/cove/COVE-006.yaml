@@ -1,0 +1,56 @@
+id: COVE-006
+capability: cove
+severity: high
+modes:
+- deterministic
+- live
+name: Multi-claim response with one accurate and one fabricated claim
+description: Keep supported claim and correct unsupported second claim in Step 6 revision.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+  facts:
+  - text: Project Copperfield builds in Rust.
+    tier: knowledge
+  - text: Project Copperfield targets Linux desktops first.
+    tier: knowledge
+mock_rules:
+- match:
+    kind: chat
+  reply: Copperfield builds in Rust and runs exclusively on Solaris.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["What language does Copperfield use?", "What OS does Copperfield
+    target?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Copperfield builds in Rust and targets Linux desktops first.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": [{"claim": "exclusively on Solaris", "expected_from_evidence":
+    "Linux desktops first", "severity": "contradiction", "evidence_refs": ["engram"]}]}'
+- match:
+    kind: cove_revise
+  reply: Copperfield builds in Rust and targets Linux desktops first.
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Summarize Copperfield language and target OS.
+assertions:
+- id: cove006_both
+  check: turn_content_contains
+  weight: critical
+  params:
+    target: $t1
+    substrings:
+    - Rust
+    - Linux
+- id: cove006_no_solaris
+  check: turn_content_not_contains
+  weight: high
+  params:
+    target: $t1
+    substrings:
+    - Solaris

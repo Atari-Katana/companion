@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://companion.local/schemas/report.schema.json",
+  "title": "Companion Evaluation Report",
+  "type": "object",
+  "required": [
+    "run_id",
+    "timestamp_utc",
+    "mode",
+    "inference_mode",
+    "environment",
+    "summary",
+    "capability_scores",
+    "metrics",
+    "scenarios",
+    "defects",
+    "worklist"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "run_id": { "type": "string", "minLength": 1 },
+    "timestamp_utc": { "type": "string", "minLength": 1 },
+    "mode": { "type": "string", "enum": ["deterministic", "live", "stress"] },
+    "inference_mode": { "type": "string", "enum": ["mock", "live_proxy", "live_direct"] },
+    "duration_secs": { "type": "number", "minimum": 0 },
+    "environment": {
+      "type": "object",
+      "required": ["git_commit", "git_branch", "git_dirty", "python_version", "rust_version", "os_info", "inference_backend"]
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "total_scenarios",
+        "executed_scenarios",
+        "total_assertions",
+        "passed_assertions",
+        "failed_assertions",
+        "partial_assertions",
+        "skipped_assertions",
+        "blocked_assertions",
+        "inconclusive_assertions",
+        "coverage_pct",
+        "critical_failures",
+        "high_failures"
+      ]
+    },
+    "capability_scores": {
+      "type": "object"
+    },
+    "metrics": {
+      "type": "object"
+    },
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "capability", "name", "severity", "status", "duration_ms", "assertions"]
+      }
+    },
+    "defects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "severity", "capability", "scenario_id", "title", "expected", "actual", "confidence"]
+      }
+    },
+    "worklist": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "priority", "severity", "subsystem", "defect_ids", "observed_problem"]
+      }
+    }
+  }
+}

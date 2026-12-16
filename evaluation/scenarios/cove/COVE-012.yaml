@@ -1,0 +1,62 @@
+id: COVE-012
+capability: cove
+severity: critical
+modes:
+- deterministic
+name: Cancellation mid-CoVe cancels pipeline cleanly without persisting draft
+description: Trigger user cancellation during slow CoVe execution and verify cancelled
+  status and zero leaked VerificationReport.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+mock_rules:
+- match:
+    kind: chat
+  reply: MID_COVE_DRAFT_LEAK
+  delay_ms: 150
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["Q1"]}'
+  delay_ms: 250
+steps:
+- action: new_conversation
+  save_as: c1
+  params: {}
+- action: send_message
+  params:
+    conversation_id: $c1.conversation.id
+    text: Slow CoVe turn.
+    wait_terminal: false
+- action: wait_ms
+  params:
+    ms: 180
+- action: cancel_generation
+  params:
+    conversation_id: $c1.conversation.id
+- action: wait_ms
+  params:
+    ms: 350
+- action: list_messages
+  save_as: db
+  params:
+    conversation_id: $c1.conversation.id
+- action: verify_list_reports
+  save_as: reps
+  params:
+    conversation_id: $c1.conversation.id
+assertions:
+- id: cove012_cancelled
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $db
+    last_status: cancelled
+    must_not_contain_any:
+    - MID_COVE_DRAFT_LEAK
+- id: cove012_no_report
+  check: verify_report_check
+  weight: high
+  params:
+    target: $reps
+    exact_reports: 0

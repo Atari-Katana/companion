@@ -1,0 +1,26 @@
+# Default configuration for Companion Evaluation Harness
+bridge_binary: "../target/debug/companion-eval-bridge"
+bridge_build_cmd: ["cargo", "build", "-p", "companion-eval-bridge"]
+default_timeout_secs: 30
+post_turn_wait_ms: 450
+max_stress_turns: 40
+max_stress_wall_secs: 60
+
+redaction:
+  enabled: true
+  patterns:
+    - "Bearer\\s+[A-Za-z0-9\\-._~+/]+=*"
+    - "sk-[A-Za-z0-9]{16,}"
+    - "api_key\\s*[:=]\\s*['\"][^'\"]+['\"]"
+
+retention:
+  keep_last_runs: 25
+
+scoring:
+  weights:
+    critical: 5
+    high: 3
+    medium: 2
+    low: 1
+  min_executed_assertions: 3
+  min_executed_coverage_pct: 40.0

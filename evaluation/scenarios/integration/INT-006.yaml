@@ -1,0 +1,77 @@
+id: INT-006
+capability: integration
+severity: critical
+modes:
+- deterministic
+- stress
+name: Scenario F — Cancellation & replacement turn with background appraisal race
+  protection
+description: Start slow turn 1, cancel it, immediately execute turn 2 with positive
+  text while delayed stale appraisal arrives; verify newer state wins cleanly.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+    last_user_contains: TURN1_SLOW
+  reply: STALE_TURN1_OUTPUT
+  stream_chunks:
+  - STALE_
+  - TURN1_OUTPUT
+  chunk_delay_ms: 130
+- match:
+    kind: chat
+    last_user_contains: TURN2_FAST
+  reply: CLEAN_TURN2_RESPONSE
+steps:
+- action: send_message
+  params:
+    text: TURN1_SLOW crashed
+    wait_terminal: false
+- action: wait_ms
+  params:
+    ms: 110
+- action: cancel_generation
+  params: {}
+- action: persona_snapshot
+  save_as: snap_mid
+  params: {}
+- action: send_message
+  save_as: t2
+  params:
+    text: TURN2_FAST fixed thanks awesome grateful!
+- action: emotion_apply_external
+  save_as: stale_bg
+  params:
+    expected_epoch: $snap_mid.affect_epoch
+    delta:
+    - -0.35
+    - 0.2
+    - -0.2
+- action: wait_ms
+  params:
+    ms: 300
+- action: list_messages
+  save_as: db
+  params: {}
+assertions:
+- id: int006_t2_done
+  check: turn_status_equals
+  weight: critical
+  params:
+    target: $t2
+    expected: StreamFinished
+- id: int006_stale_blocked
+  check: emotion_state_check
+  weight: critical
+  params:
+    target: $stale_bg
+    applied: false
+- id: int006_db_clean
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $db
+    last_status: completed
+    must_contain_all:
+    - CLEAN_TURN2_RESPONSE

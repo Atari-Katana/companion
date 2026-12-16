@@ -1,0 +1,33 @@
+id: CTX-017
+capability: context
+severity: medium
+modes:
+- deterministic
+name: Duplicate identical stored facts still leave coherent context formatting
+description: Ensure repeated stored knowledge does not produce malformed message roles
+  or crash formatting.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  facts:
+  - &id001
+    text: Standard timber trestle height is 32 feet.
+    tier: knowledge
+  - *id001
+  - *id001
+  - *id001
+steps:
+- action: context_assemble
+  save_as: ctx
+  params:
+    pending_user_text: Remind me of the trestle height.
+    query: trestle height
+assertions:
+- id: ctx017_valid
+  check: context_check
+  weight: medium
+  params:
+    target: $ctx
+    must_contain:
+    - 32 feet
+    last_role: user

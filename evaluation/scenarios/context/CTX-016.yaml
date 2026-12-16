@@ -1,0 +1,41 @@
+id: CTX-016
+capability: context
+severity: medium
+modes:
+- deterministic
+name: Context updates dynamically as conversation topic shifts to match new Engram
+  facts
+description: Store two distinct topic facts (locomotives vs signals) and verify context
+  recall swaps dynamically to match latest query.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  facts:
+  - text: LOCOMOTIVE_FACT_BOILER_PRESSURE_180PSI
+    tier: knowledge
+  - text: TELEGRAPH_SIGNAL_CODE_MORSE_BELL
+    tier: knowledge
+steps:
+- action: context_assemble
+  save_as: c_loco
+  params:
+    query: locomotive boiler pressure
+- action: context_assemble
+  save_as: c_sig
+  params:
+    query: telegraph signal code
+assertions:
+- id: ctx016_loco
+  check: context_check
+  weight: medium
+  params:
+    target: $c_loco
+    must_contain:
+    - LOCOMOTIVE_FACT_BOILER_PRESSURE_180PSI
+- id: ctx016_sig
+  check: context_check
+  weight: medium
+  params:
+    target: $c_sig
+    must_contain:
+    - TELEGRAPH_SIGNAL_CODE_MORSE_BELL

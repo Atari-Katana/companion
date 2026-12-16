@@ -1,0 +1,47 @@
+id: CTX-001
+capability: context
+severity: critical
+modes:
+- deterministic
+name: Priority ordering of System Prompt -> Emotion -> Operational -> Memory -> History
+  -> Latest User
+description: Assemble context with all sources present and verify deterministic priority
+  order in system prompt and trailing user turn.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  persona:
+    name: RailInspector
+    system_prompt: SYS_IDENTITY_ANCHOR
+  facts:
+  - text: MEMORY_FACT_VALIANT_BOILER
+    tier: knowledge
+steps:
+- action: context_assemble
+  save_as: ctx
+  params:
+    pending_user_text: Latest user query about Valiant boiler?
+    query: Valiant boiler
+    emotion_prose: EMOTION_CALM_PROSE
+    operational_signals: '[ACTIVE SIGNALS]
+
+      SIGNAL_BRAKE_CHECK'
+    operational_schedule: '[UPCOMING SCHEDULE]
+
+      EVENT_0900_AUDIT'
+    max_context_tokens: 4096
+    completion_reserve_tokens: 512
+assertions:
+- id: ctx001_order
+  check: context_check
+  weight: critical
+  params:
+    target: $ctx
+    sys_order:
+    - SYS_IDENTITY_ANCHOR
+    - EMOTION_CALM_PROSE
+    - SIGNAL_BRAKE_CHECK
+    - EVENT_0900_AUDIT
+    - MEMORY_FACT_VALIANT_BOILER
+    last_role: user
+    last_contains: Valiant boiler

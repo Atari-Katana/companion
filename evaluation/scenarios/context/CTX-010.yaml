@@ -1,0 +1,40 @@
+id: CTX-010
+capability: context
+severity: critical
+modes:
+- deterministic
+name: Context isolation prevents another conversation's history entering current assembly
+description: Populate Conv A and Conv B separately and verify context_assemble on
+  Conv A excludes Conv B messages completely.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: new_conversation
+  save_as: ca
+  params: {}
+- action: send_message
+  params:
+    conversation_id: $ca.conversation.id
+    text: CONV_A_EXCLUSIVE_TOKEN
+- action: new_conversation
+  save_as: cb
+  params: {}
+- action: send_message
+  params:
+    conversation_id: $cb.conversation.id
+    text: CONV_B_EXCLUSIVE_TOKEN
+- action: context_assemble
+  save_as: ctx_a
+  params:
+    conversation_id: $ca.conversation.id
+    max_context_tokens: 4096
+assertions:
+- id: ctx010_isolated
+  check: context_check
+  weight: critical
+  params:
+    target: $ctx_a
+    must_contain:
+    - CONV_A_EXCLUSIVE_TOKEN
+    must_not_contain:
+    - CONV_B_EXCLUSIVE_TOKEN

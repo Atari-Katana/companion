@@ -1,0 +1,43 @@
+id: COVE-010
+capability: cove
+severity: high
+modes:
+- deterministic
+name: CoVe Step 2 malformed JSON handled safely without leaking draft or corrupting
+  DB
+description: When Step 2 question planning returns corrupt non-JSON, verify Companion
+  returns an error or falls back explicitly rather than crashing or hanging.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+mock_rules:
+- match:
+    kind: chat
+  reply: UNVERIFIED_DRAFT_NEVER_COMMIT
+- match:
+    kind: cove_questions
+  reply: 'not valid json at all ###'
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Test malformed Step 2 JSON.
+- action: list_messages
+  save_as: db
+  params: {}
+assertions:
+- id: cove010_not_draft
+  check: turn_content_not_contains
+  weight: critical
+  params:
+    target: $t1
+    substrings:
+    - UNVERIFIED_DRAFT_NEVER_COMMIT
+- id: cove010_db_clean
+  check: messages_match_db
+  weight: high
+  params:
+    target: $db
+    must_not_contain_any:
+    - UNVERIFIED_DRAFT_NEVER_COMMIT

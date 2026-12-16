@@ -1,0 +1,37 @@
+id: MEM-007
+capability: memory
+severity: high
+modes:
+- deterministic
+- live
+name: Deliberate contradiction detection between mutually exclusive track gauges
+description: Store conflicting claims (HO-scale vs N-scale) and inspect stored memory
+  and recall provenance.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  facts:
+  - text: New Victoria Short Line Railway strictly uses HO-scale track.
+    tier: knowledge
+    source: spec_v1
+  - text: New Victoria Short Line Railway strictly uses N-scale track.
+    tier: knowledge
+    source: spec_v2
+steps:
+- action: memory_consolidate
+  save_as: cons
+  params: {}
+- action: memory_recall
+  save_as: rec
+  params:
+    query: What track scale does New Victoria Short Line Railway use?
+    max_results: 5
+assertions:
+- id: mem007_both_or_flagged
+  check: memory_facts_check
+  weight: high
+  params:
+    target: $rec
+    min_count: 1
+    must_contain_all:
+    - New Victoria Short Line Railway

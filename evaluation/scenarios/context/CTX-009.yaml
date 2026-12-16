@@ -1,0 +1,37 @@
+id: CTX-009
+capability: context
+severity: high
+modes:
+- deterministic
+name: Legacy `<think>...</think>` prefix stripped from prior assistant turns when
+  assembling history
+description: Verify internal thinking traces do not pollute subsequent assistant context
+  turns.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  reasoning: SECRET_INTERNAL_THINK_9001
+  reply: Visible final guidance.
+steps:
+- action: send_message
+  params:
+    text: Give visible guidance.
+- action: send_message
+  params:
+    text: Follow up.
+- action: context_assemble
+  save_as: ctx
+  params:
+    max_context_tokens: 4096
+assertions:
+- id: ctx009_no_think_history
+  check: context_check
+  weight: critical
+  params:
+    target: $ctx
+    must_not_contain:
+    - SECRET_INTERNAL_THINK_9001
+    must_contain:
+    - Visible final guidance.

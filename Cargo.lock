@@ -1400,6 +1400,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "companion-eval-bridge"
+version = "0.1.0"
+dependencies = [
+ "atrium-emotion",
+ "chrono",
+ "companion",
+ "companion-context",
+ "companion-core",
+ "companion-emotion",
+ "companion-engine",
+ "companion-memory",
+ "companion-persona",
+ "companion-storage",
+ "companion-ui",
+ "companion-verify",
+ "jamjet-engram",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "companion-heartbeat"
 version = "0.1.0"
 dependencies = [

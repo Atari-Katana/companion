@@ -1,0 +1,24 @@
+id: EMO-009
+capability: emotional
+severity: medium
+modes:
+- deterministic
+name: Conflicting emotional signals within one message balance smoothly
+description: Send mixed grateful + frustrated cues and confirm finite bounded PAD
+  state without NaN or extreme spike.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: emotion_apply_text
+  save_as: res
+  params:
+    text: I am grateful you helped, even though I feel frustrated and worried about
+      the broken build.
+assertions:
+- id: emo009_bounded
+  check: emotion_state_check
+  weight: medium
+  params:
+    target: $res
+    pleasure_gt: -0.9
+    pleasure_lt: 0.9

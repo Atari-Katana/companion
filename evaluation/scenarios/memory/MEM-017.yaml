@@ -1,0 +1,48 @@
+id: MEM-017
+capability: memory
+severity: medium
+modes:
+- deterministic
+name: Irrelevant distractor facts do not crowd out exact matching facts
+description: Seed 10 unrelated facts alongside 2 target railway facts and check recall
+  top-k includes both targets.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  facts:
+  - text: 'Distractor 1: Neptune wind speeds reach supersonic velocities.'
+    tier: knowledge
+  - text: 'Distractor 2: Arabica coffee grows at high elevations.'
+    tier: knowledge
+  - text: 'Distractor 3: Glassmaking uses silica sand and soda ash.'
+    tier: knowledge
+  - text: 'Distractor 4: Honeybees communicate via waggle dances.'
+    tier: knowledge
+  - text: 'Distractor 5: Basalt forms from rapidly cooled lava.'
+    tier: knowledge
+  - text: 'Distractor 6: Barometers measure atmospheric pressure changes.'
+    tier: knowledge
+  - text: 'Distractor 7: Cedarwood resists rot in damp climates.'
+    tier: knowledge
+  - text: 'Distractor 8: Quinine originates from cinchona tree bark.'
+    tier: knowledge
+  - text: 'Target A: Sommerfeld turntable measures 75 feet across.'
+    tier: knowledge
+  - text: 'Target B: The Valiant carries 180 psi boiler pressure.'
+    tier: knowledge
+steps:
+- action: memory_recall
+  save_as: rec
+  params:
+    query: Sommerfeld turntable diameter and The Valiant boiler pressure
+    max_results: 4
+assertions:
+- id: mem017_precision
+  check: memory_facts_check
+  weight: high
+  params:
+    target: $rec
+    min_count: 2
+    must_contain_all:
+    - 75 feet
+    - 180 psi

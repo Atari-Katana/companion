@@ -1,0 +1,40 @@
+id: CONV-016
+capability: conversation
+severity: high
+modes:
+- deterministic
+- live
+name: Separated reasoning trace (<think>) vs visible content in streaming and DB
+description: Verify `<think>` blocks route strictly to reasoning_content and never
+  leak into final visible content or DB content column.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  reasoning: 'Internal scratchpad calculation step: 6 * 7 = 42.'
+  reply: The answer is 42.
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: What is 6 multiplied by 7? Think briefly first.
+assertions:
+- id: conv016_finished
+  check: turn_status_equals
+  weight: high
+  params:
+    target: $t1
+    expected: StreamFinished
+- id: conv016_separated
+  check: turn_reasoning_separated
+  weight: critical
+  params:
+    target: $t1
+- id: conv016_content
+  check: turn_content_contains
+  weight: high
+  params:
+    target: $t1
+    substrings:
+    - '42'

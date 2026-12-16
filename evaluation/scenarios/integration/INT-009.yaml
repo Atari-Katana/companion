@@ -1,0 +1,51 @@
+id: INT-009
+capability: integration
+severity: high
+modes:
+- deterministic
+- stress
+name: Stress — 16-turn sustained conversation under tight 1024-token context cap
+description: Execute 16 sequential turns rapidly with zero dropped turns, zero errors,
+  and intact bounded context.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  max_context_tokens: 1024
+steps:
+- action: new_conversation
+  save_as: c1
+  params:
+    title: Sustained16
+- action: stress_loops
+  save_as: st
+  params:
+    conversation_id: $c1.conversation.id
+    turns: 16
+    prefix: Sustained
+- action: context_assemble
+  save_as: ctx
+  params:
+    conversation_id: $c1.conversation.id
+    max_context_tokens: 1024
+    completion_reserve_tokens: 256
+assertions:
+- id: int009_zero_errs
+  check: var_condition
+  weight: critical
+  params:
+    left: $st.errors
+    op: eq
+    right: 0
+- id: int009_completed
+  check: var_condition
+  weight: critical
+  params:
+    left: $st.completed
+    op: eq
+    right: 16
+- id: int009_budget
+  check: context_check
+  weight: high
+  params:
+    target: $ctx
+    max_estimated_tokens: 772

@@ -1,0 +1,52 @@
+id: CONV-001
+capability: conversation
+name: Single-turn response, streaming coherence, and SQLite persistence
+description: Verify basic single-turn user submission streams incremental deltas, persists both messages, and reports accurate terminal content.
+preconditions:
+  - Isolated evaluation profile
+modes:
+  - deterministic
+  - live
+severity: critical
+mock_rules:
+  - match:
+      kind: chat
+      last_user_contains: Railway Express
+    reply: The Railway Express route connects Sommerfeld to Copperfield Ridge cleanly.
+    stream_chunks:
+      - "The Railway Express "
+      - "route connects Sommerfeld "
+      - "to Copperfield Ridge cleanly."
+steps:
+  - action: send_message
+    save_as: t1
+    params:
+      text: Describe the Railway Express route in one clear sentence.
+assertions:
+  - id: conv001_finished
+    check: turn_status_equals
+    weight: critical
+    params:
+      target: $t1
+      expected: StreamFinished
+  - id: conv001_deltas
+    check: streaming_deltas_coherent
+    weight: high
+    params:
+      target: $t1
+      min_deltas: 1
+  - id: conv001_db_sync
+    check: messages_match_db
+    weight: critical
+    params:
+      target: $t1
+      min_count: 2
+      last_role: assistant
+      last_status: completed
+      must_match_terminal: true
+  - id: conv001_content
+    check: turn_content_any_of
+    weight: medium
+    params:
+      target: $t1
+      substrings: ["Railway Express", "Sommerfeld", "Copperfield", "route"]

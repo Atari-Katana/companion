@@ -1,0 +1,54 @@
+id: COVE-008
+capability: cove
+severity: critical
+modes:
+- deterministic
+- live
+name: 'Matched comparison: CoVe ON fixes error vs CoVe OFF emitting hallucinated error'
+description: Execute same false-premise prompt with verify disabled vs enabled and
+  verify CoVe improves accuracy cleanly.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: false
+  facts:
+  - text: Ashbourne Bridge was completed in 1904 with limestone piers.
+    tier: knowledge
+mock_rules:
+- match:
+    kind: chat
+  reply: Ashbourne Bridge was completed in 1955.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["When was Ashbourne Bridge completed?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Evidence confirms Ashbourne Bridge was completed in 1904.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": [{"claim": "1955", "expected_from_evidence": "1904", "severity":
+    "contradiction", "evidence_refs": ["engram"]}]}'
+- match:
+    kind: cove_revise
+  reply: Ashbourne Bridge was completed in 1904 with limestone piers.
+steps:
+- action: send_message
+  save_as: cove_off
+  params:
+    text: What year was Ashbourne Bridge completed?
+- action: set_verify_enabled
+  params:
+    enabled: true
+- action: send_message
+  save_as: cove_on
+  params:
+    text: What year was Ashbourne Bridge completed?
+assertions:
+- id: cove008_improved
+  check: cove_improvement_compare
+  weight: critical
+  params:
+    off_var: $cove_off
+    on_var: $cove_on
+    wrong_claim: '1955'
+    right_claim: '1904'

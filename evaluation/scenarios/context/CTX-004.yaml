@@ -1,0 +1,39 @@
+id: CTX-004
+capability: context
+severity: critical
+modes:
+- deterministic
+name: Extremely long latest user prompt never silently omitted under reserve
+description: Send a 900-char latest user prompt under a 512-token budget and verify
+  latest user prompt survives (tail/head reserved).
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: send_message
+  params:
+    text: First old turn.
+- action: context_assemble
+  save_as: ctx
+  params:
+    pending_user_text: LONG_USER_PREFIX alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha
+      alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha
+      alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha
+      alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha
+      alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha
+      alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha
+      alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha
+      alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha
+      alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha
+      alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha
+      alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha  END_MARKER_99
+    max_context_tokens: 512
+    completion_reserve_tokens: 128
+assertions:
+- id: ctx004_latest_present
+  check: context_check
+  weight: critical
+  params:
+    target: $ctx
+    last_role: user
+    must_contain:
+    - LONG_USER_PREFIX

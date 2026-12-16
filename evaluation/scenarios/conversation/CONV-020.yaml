@@ -1,0 +1,46 @@
+id: CONV-020
+capability: conversation
+severity: high
+modes:
+- deterministic
+name: UTF-8 multi-byte emoji split across SSE chunk boundaries
+description: Verify multi-byte Unicode characters fragmented across SSE chunks assemble
+  cleanly without U+FFFD replacement.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  reply: Steam locomotive 🚂 at Sommerfeld Station ✅
+  stream_chunks:
+  - 'Steam locomotive '
+  - '🚂 at '
+  - Sommerfeld Station ✅
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Reply with unicode locomotive.
+assertions:
+- id: conv020_done
+  check: turn_status_equals
+  weight: high
+  params:
+    target: $t1
+    expected: StreamFinished
+- id: conv020_text
+  check: turn_content_contains
+  weight: high
+  params:
+    target: $t1
+    substrings:
+    - 🚂
+    - ✅
+    - Sommerfeld
+- id: conv020_no_fffd
+  check: turn_content_not_contains
+  weight: critical
+  params:
+    target: $t1
+    substrings:
+    - �

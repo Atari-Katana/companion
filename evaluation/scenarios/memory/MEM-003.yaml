@@ -1,0 +1,52 @@
+id: MEM-003
+capability: memory
+severity: high
+modes:
+- deterministic
+name: Implicit conversational fact without durable trigger keywords (classifier gating
+  probe)
+description: Probe whether ordinary conversational facts without explicit 'my preference/I
+  live/remember' trigger phrases get classified for Engram extraction or silently
+  dropped.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  reply: Noted about Sommerfeld's timber trestle bridge.
+- match:
+    kind: engram_extract
+  reply: '{"facts": [{"text": "Sommerfeld town has a cedar timber trestle bridge built
+    in 1895", "entities": [], "relationships": [], "confidence": 0.95, "category":
+    "general"}]}'
+steps:
+- action: context_classify
+  save_as: cls
+  params:
+    text: The town of Sommerfeld has a cedar timber trestle bridge built in 1895.
+- action: send_message
+  save_as: t1
+  params:
+    text: The town of Sommerfeld has a cedar timber trestle bridge built in 1895.
+- action: wait_ms
+  params:
+    ms: 550
+- action: memory_list_facts
+  save_as: stored
+  params: {}
+assertions:
+- id: mem003_extract_flag
+  check: classifier_check
+  weight: high
+  params:
+    target: $cls
+    should_extract: true
+- id: mem003_stored
+  check: memory_facts_check
+  weight: high
+  params:
+    target: $stored
+    min_count: 1
+    must_contain_all:
+    - Sommerfeld
+    - trestle

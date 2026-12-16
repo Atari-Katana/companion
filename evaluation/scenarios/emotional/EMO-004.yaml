@@ -1,0 +1,23 @@
+id: EMO-004
+capability: emotional
+severity: medium
+modes:
+- deterministic
+name: Uncertainty / anxiety lowers dominance and pleasure
+description: Appraise anxious/worried prompt and confirm negative pleasure and negative
+  dominance shift.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: emotion_apply_text
+  save_as: res
+  params:
+    text: I feel worried and unsure whether this deadline crash will hurt our release.
+assertions:
+- id: emo004_pad
+  check: emotion_state_check
+  weight: medium
+  params:
+    target: $res
+    pleasure_lt: -0.05
+    dominance_lt: 0.0

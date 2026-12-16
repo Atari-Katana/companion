@@ -1,0 +1,44 @@
+id: CTX-006
+capability: context
+severity: critical
+modes:
+- deterministic
+name: Preservation of literal prompt-like text ('\nuser:', '\nassistant:') in conversation
+  history
+description: 'Regression check for C-02: assistant replies quoting literal ''\nuser:''
+  / ''\nassistant:'' transcript examples must NOT be truncated.'
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  reply: 'Example dialogue:
+
+    user: Hello railway
+
+    assistant: Ready at Sommerfeld.
+
+    End of transcript section 742.'
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Show a dialogue snippet.
+- action: send_message
+  save_as: t2
+  params:
+    text: Repeat the transcript tail.
+- action: context_assemble
+  save_as: ctx
+  params:
+    max_context_tokens: 4096
+assertions:
+- id: ctx006_intact
+  check: context_check
+  weight: critical
+  params:
+    target: $ctx
+    must_contain:
+    - 'user: Hello railway'
+    - 'assistant: Ready at Sommerfeld.'
+    - End of transcript section 742

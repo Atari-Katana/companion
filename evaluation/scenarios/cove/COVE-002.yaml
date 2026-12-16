@@ -1,0 +1,55 @@
+id: COVE-002
+capability: cove
+severity: high
+modes:
+- deterministic
+- live
+name: Correct factual premise preserved without spurious revision
+description: When Step 1 draft matches stored evidence cleanly, Step 6 skips unnecessary
+  rewrite (`was_revised=false`).
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+  facts:
+  - text: Sommerfeld depot sits in Nevada County, California.
+    tier: knowledge
+mock_rules:
+- match:
+    kind: chat
+  reply: Sommerfeld depot is located in Nevada County, California.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["Which county and state contain Sommerfeld depot?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Sommerfeld depot is in Nevada County, California.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": []}'
+- match:
+    kind: cove_revise
+  reply: SHOULD_NOT_BE_CALLED
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Confirm what county Sommerfeld depot sits in.
+- action: verify_list_reports
+  save_as: reps
+  params: {}
+assertions:
+- id: cove002_no_revise
+  check: verify_report_check
+  weight: high
+  params:
+    target: $reps
+    min_reports: 1
+    was_revised: false
+- id: cove002_ans
+  check: turn_content_contains
+  weight: high
+  params:
+    target: $t1
+    substrings:
+    - Nevada County

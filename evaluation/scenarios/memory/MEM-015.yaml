@@ -1,0 +1,48 @@
+id: MEM-015
+capability: memory
+severity: high
+modes:
+- deterministic
+name: Cancelled conversation turn does not extract unapproved memories
+description: Cancel a turn mid-stream containing extractable text and verify post-turn
+  pipeline extraction never persists facts from cancelled turn.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  reply: Slowly streaming uncancelled part...
+  stream_chunks:
+  - 'Slowly '
+  - 'streaming '
+  - 'uncancelled '
+  - part...
+  chunk_delay_ms: 140
+- match:
+    kind: engram_extract
+  reply: '{"facts": [{"text": "CANCELLED_PHANTOM_FACT_665", "entities": [], "relationships":
+    [], "confidence": 0.99, "category": "preferences"}]}'
+steps:
+- action: send_message
+  params:
+    text: 'Remember my preference: CANCELLED_PHANTOM_FACT_665.'
+    wait_terminal: false
+- action: wait_ms
+  params:
+    ms: 120
+- action: cancel_generation
+  params: {}
+- action: wait_ms
+  params:
+    ms: 550
+- action: memory_list_facts
+  save_as: facts
+  params: {}
+assertions:
+- id: mem015_no_phantom_fact
+  check: memory_facts_check
+  weight: critical
+  params:
+    target: $facts
+    must_not_contain_any:
+    - CANCELLED_PHANTOM_FACT_665

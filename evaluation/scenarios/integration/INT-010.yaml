@@ -1,0 +1,83 @@
+id: INT-010
+capability: integration
+severity: high
+modes:
+- deterministic
+- stress
+name: Stress — Repeated burst cancellation and restart resilience
+description: Submit bursts and cancellations back-to-back cleanly then verify follow-up
+  generation succeeds reliably.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+    last_user_contains: SLOW_BURST
+  reply: Slow stream chunk sequence
+  stream_chunks:
+  - 'Slow '
+  - 'stream '
+  - 'chunk '
+  - sequence
+  chunk_delay_ms: 100
+- match:
+    kind: chat
+    last_user_contains: FINAL_PING
+  reply: FINAL_PING_OK
+steps:
+- action: new_conversation
+  save_as: c1
+  params: {}
+- action: send_message
+  params:
+    conversation_id: $c1.conversation.id
+    text: SLOW_BURST_1
+    wait_terminal: false
+- action: wait_ms
+  params:
+    ms: 60
+- action: cancel_generation
+  params:
+    conversation_id: $c1.conversation.id
+- action: send_message
+  params:
+    conversation_id: $c1.conversation.id
+    text: SLOW_BURST_2
+    wait_terminal: false
+- action: wait_ms
+  params:
+    ms: 60
+- action: cancel_generation
+  params:
+    conversation_id: $c1.conversation.id
+- action: send_message
+  save_as: final
+  params:
+    conversation_id: $c1.conversation.id
+    text: FINAL_PING
+- action: restart_bridge
+  params: {}
+- action: list_messages
+  save_as: db
+  params:
+    conversation_id: $c1.conversation.id
+assertions:
+- id: int010_final_ok
+  check: turn_status_equals
+  weight: critical
+  params:
+    target: $final
+    expected: StreamFinished
+- id: int010_final_content
+  check: turn_content_contains
+  weight: high
+  params:
+    target: $final
+    substrings:
+    - FINAL_PING_OK
+- id: int010_db_clean
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $db
+    last_status: completed

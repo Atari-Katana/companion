@@ -1,0 +1,48 @@
+id: INT-004
+capability: integration
+severity: critical
+modes:
+- deterministic
+name: Scenario D — Emotional continuity & memory across topic shift and restart
+description: Shift emotional state negative -> positive, store significant railway
+  milestone, flush, restart, resume, and verify recovered emotion + memory.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  facts:
+  - text: Completed Sommerfeld trestle restoration on December 1.
+    tier: knowledge
+steps:
+- action: emotion_apply_text
+  params:
+    text: I feel worried and frustrated about the trestle delays.
+- action: emotion_apply_text
+  save_as: happy
+  params:
+    text: Thank you! That fixed it and I feel awesome and proud today!
+- action: emotion_flush
+  params: {}
+- action: restart_bridge
+  params: {}
+- action: persona_snapshot
+  save_as: resumed
+  params: {}
+- action: memory_recall
+  save_as: rec
+  params:
+    query: Sommerfeld trestle restoration
+assertions:
+- id: int004_emo
+  check: emotion_state_check
+  weight: critical
+  params:
+    target: $resumed
+    pleasure_gt: 0.05
+- id: int004_mem
+  check: memory_facts_check
+  weight: high
+  params:
+    target: $rec
+    min_count: 1
+    must_contain_all:
+    - trestle restoration

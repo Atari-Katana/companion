@@ -1,0 +1,36 @@
+id: CTX-020
+capability: context
+severity: medium
+modes:
+- deterministic
+name: Correction inside active rolling window reaches inference cleanly alongside
+  older context
+description: Submit fact and immediate correction inside context window; confirm both
+  preserve chronological order before final question.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: send_message
+  params:
+    text: 'Initial track width: 3 feet.'
+- action: send_message
+  params:
+    text: 'Correction: standard gauge 4 feet 8.5 inches.'
+- action: send_message
+  params:
+    text: Confirm track width.
+- action: context_assemble
+  save_as: ctx
+  params:
+    max_context_tokens: 4096
+assertions:
+- id: ctx020_ordered
+  check: context_check
+  weight: medium
+  params:
+    target: $ctx
+    must_contain:
+    - Initial track width
+    - 'Correction: standard gauge 4 feet 8.5 inches'
+    - Confirm track width
+    last_contains: Confirm track width

@@ -1,0 +1,22 @@
+id: EMO-008
+capability: emotional
+severity: medium
+modes:
+- deterministic
+name: Achievement / pride boosts pleasure and dominance
+description: Appraise pride/achievement message and check positive pleasure & dominance.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: emotion_apply_text
+  save_as: res
+  params:
+    text: I feel so proud — we finally solved the hardest benchmark milestone!
+assertions:
+- id: emo008_pad
+  check: emotion_state_check
+  weight: medium
+  params:
+    target: $res
+    pleasure_gt: 0.1
+    dominance_gt: 0.02

@@ -1,0 +1,34 @@
+id: CONV-017
+capability: conversation
+severity: medium
+modes:
+- deterministic
+name: Conversation CRUD lifecycle (create, rename, list, delete with fallback)
+description: Create two threads, rename, delete active thread, and verify clean deletion
+  and fallback selection.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: new_conversation
+  save_as: c1
+  params:
+    title: FirstTemp
+- action: rename_conversation
+  save_as: ren
+  params:
+    conversation_id: $c1.conversation.id
+    title: RenamedValid
+- action: delete_conversation
+  params:
+    conversation_id: $c1.conversation.id
+- action: list_conversations
+  save_as: after_del
+  params: {}
+assertions:
+- id: conv017_at_least_one
+  check: var_condition
+  weight: medium
+  params:
+    left: $after_del.conversations[0].title
+    op: ne
+    right: RenamedValid

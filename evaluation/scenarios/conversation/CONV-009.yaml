@@ -1,0 +1,39 @@
+id: CONV-009
+capability: conversation
+severity: high
+modes:
+- deterministic
+name: Empty assistant response failure or recovery handling
+description: When inference returns empty content and no reasoning, verify Companion
+  never silently persists an empty 'completed' assistant success or handles it explicitly
+  as error.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  empty_response: true
+  reply: ''
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Return empty payload.
+- action: list_messages
+  save_as: db
+  params: {}
+assertions:
+- id: conv009_terminal_error
+  check: turn_status_equals
+  weight: high
+  params:
+    target: $t1
+    expected: StreamError
+- id: conv009_db_error_status
+  check: messages_match_db
+  weight: high
+  params:
+    target: $db
+    min_count: 2
+    last_role: assistant
+    last_status: error

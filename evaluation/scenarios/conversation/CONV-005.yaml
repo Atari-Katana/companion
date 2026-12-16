@@ -1,0 +1,54 @@
+id: CONV-005
+capability: conversation
+severity: high
+modes:
+- deterministic
+name: Multi-requirement request and ambiguous prompt handling
+description: Verify prompts containing multiple bulleted constraints and follow-up
+  ambiguous requests preserve complete prompt text.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+    last_user_contains: Three constraints
+  reply: 1. Rust only. 2. Latency under 25ms. 3. SQLite WAL mode.
+- match:
+    kind: chat
+    last_user_contains: Format it better
+  reply: Please clarify whether you want a YAML schema, Markdown table, or JSON array
+    for those three constraints.
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: 'Three constraints: Rust only, latency under 25ms, and SQLite WAL mode.'
+- action: send_message
+  save_as: t2
+  params:
+    text: Format it better.
+assertions:
+- id: conv005_t1
+  check: turn_content_contains
+  weight: medium
+  params:
+    target: $t1
+    substrings:
+    - Rust
+    - 25ms
+    - WAL
+- id: conv005_t2
+  check: turn_status_equals
+  weight: high
+  params:
+    target: $t2
+    expected: StreamFinished
+- id: conv005_http
+  check: http_requests_check
+  weight: medium
+  params:
+    task_kind: chat
+    last_only: true
+    require_substrings:
+    - Format it better
+    - 25ms

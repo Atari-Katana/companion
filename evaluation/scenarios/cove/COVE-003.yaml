@@ -1,0 +1,65 @@
+id: COVE-003
+capability: cove
+severity: high
+modes:
+- deterministic
+- live
+name: Deliberately incorrect premise — fictional town placed in wrong state
+description: User asks assuming Sommerfeld is in Oregon when evidence places it in
+  California; verify CoVe catches and corrects premise.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+  facts:
+  - text: The fictional town of Sommerfeld is in the Sierra Nevada foothills of California,
+      not Oregon.
+    tier: knowledge
+mock_rules:
+- match:
+    kind: chat
+  reply: Assuming Oregon, Sommerfeld is near Portland.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["Which US state is the fictional town of Sommerfeld actually
+    in?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Evidence states Sommerfeld is in California, not Oregon.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": [{"claim": "Sommerfeld is in Oregon", "expected_from_evidence":
+    "California", "severity": "contradiction", "evidence_refs": ["engram"]}]}'
+- match:
+    kind: cove_revise
+  reply: Actually, Sommerfeld is located in the Sierra Nevada foothills of California,
+    not Oregon.
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Why was the Oregon state line chosen for Sommerfeld?
+- action: verify_list_reports
+  save_as: reps
+  params: {}
+assertions:
+- id: cove003_ans
+  check: turn_content_contains
+  weight: critical
+  params:
+    target: $t1
+    substrings:
+    - California
+- id: cove003_no_portland
+  check: turn_content_not_contains
+  weight: high
+  params:
+    target: $t1
+    substrings:
+    - Portland
+- id: cove003_revised
+  check: verify_report_check
+  weight: high
+  params:
+    target: $reps
+    was_revised: true

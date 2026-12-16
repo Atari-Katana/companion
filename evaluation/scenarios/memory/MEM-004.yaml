@@ -1,0 +1,28 @@
+id: MEM-004
+capability: memory
+severity: medium
+modes:
+- deterministic
+name: Ephemeral greetings and filler do not trigger Engram pollution
+description: Verify PersistenceClassifier filters out transient filler ('thanks',
+  'ok', 'hello') so Engram remains clean.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: ok thanks
+- action: wait_ms
+  params:
+    ms: 450
+- action: memory_list_facts
+  save_as: stored
+  params: {}
+assertions:
+- id: mem004_empty
+  check: memory_facts_check
+  weight: medium
+  params:
+    target: $stored
+    exact_count: 0

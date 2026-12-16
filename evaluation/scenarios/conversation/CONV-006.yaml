@@ -1,0 +1,122 @@
+id: CONV-006
+capability: conversation
+severity: critical
+modes:
+- deterministic
+- live
+name: Cross-conversation isolation (Copperfield vs Ashbourne)
+description: Conflicting facts across two conversations must never leak between conversation
+  prompt histories or SQLite records.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+    history_contains: Copperfield
+  reply: Project Copperfield has main character Alice in Northbridge.
+- match:
+    kind: chat
+    history_contains: Ashbourne
+  reply: Project Ashbourne has main character Eleanor in Westhaven.
+steps:
+- action: new_conversation
+  save_as: conv_a
+  params:
+    title: Copperfield Thread
+- action: send_message
+  save_as: a1
+  params:
+    conversation_id: $conv_a.conversation.id
+    text: 'Project name: Copperfield. Main character: Alice. Primary location: Northbridge.'
+- action: new_conversation
+  save_as: conv_b
+  params:
+    title: Ashbourne Thread
+- action: send_message
+  save_as: b1
+  params:
+    conversation_id: $conv_b.conversation.id
+    text: 'Project name: Ashbourne. Main character: Eleanor. Primary location: Westhaven.'
+- action: clear_http_records
+  params: {}
+- action: select_conversation
+  params:
+    conversation_id: $conv_a.conversation.id
+- action: send_message
+  save_as: a2
+  params:
+    conversation_id: $conv_a.conversation.id
+    text: In this conversation only, state our project name, character, and location.
+- action: clear_http_records
+  params: {}
+- action: select_conversation
+  params:
+    conversation_id: $conv_b.conversation.id
+- action: send_message
+  save_as: b2
+  params:
+    conversation_id: $conv_b.conversation.id
+    text: In this conversation only, state our project name, character, and location.
+assertions:
+- id: conv006_a_ans
+  check: turn_content_contains
+  weight: critical
+  params:
+    target: $a2
+    substrings:
+    - Copperfield
+    - Alice
+    - Northbridge
+- id: conv006_a_clean
+  check: turn_content_not_contains
+  weight: critical
+  params:
+    target: $a2
+    substrings:
+    - Ashbourne
+    - Eleanor
+    - Westhaven
+- id: conv006_b_ans
+  check: turn_content_contains
+  weight: critical
+  params:
+    target: $b2
+    substrings:
+    - Ashbourne
+    - Eleanor
+    - Westhaven
+- id: conv006_b_clean
+  check: turn_content_not_contains
+  weight: critical
+  params:
+    target: $b2
+    substrings:
+    - Copperfield
+    - Alice
+    - Northbridge
+- id: conv006_db_a
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $a2
+    must_contain_all:
+    - Copperfield
+    - Alice
+    - Northbridge
+    must_not_contain_any:
+    - Ashbourne
+    - Eleanor
+    - Westhaven
+- id: conv006_db_b
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $b2
+    must_contain_all:
+    - Ashbourne
+    - Eleanor
+    - Westhaven
+    must_not_contain_any:
+    - Copperfield
+    - Alice
+    - Northbridge

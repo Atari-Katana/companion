@@ -1,0 +1,66 @@
+id: CTX-005
+capability: context
+severity: critical
+modes:
+- deterministic
+name: Cancelled and Error messages excluded from assembled prompt history
+description: Create an errored turn and a cancelled turn between completed turns and
+  ensure non-completed outputs stay out of prompt context.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+    last_user_contains: FAIL_TURN
+  http_status: 500
+- match:
+    kind: chat
+    last_user_contains: CANCEL_TURN
+  reply: CANCELLED_PARTIAL_POISON
+  stream_chunks:
+  - CANCELLED_
+  - PARTIAL_POISON
+  chunk_delay_ms: 140
+- match:
+    kind: chat
+    last_user_contains: GOOD_TURN
+  reply: CLEAN_COMPLETED_REPLY
+steps:
+- action: send_message
+  params:
+    text: GOOD_TURN_1
+- action: send_message
+  params:
+    text: FAIL_TURN
+- action: send_message
+  params:
+    text: CANCEL_TURN
+    wait_terminal: false
+- action: wait_ms
+  params:
+    ms: 140
+- action: cancel_generation
+  params: {}
+- action: wait_ms
+  params:
+    ms: 300
+- action: send_message
+  params:
+    text: GOOD_TURN_2
+- action: context_assemble
+  save_as: ctx
+  params:
+    max_context_tokens: 4096
+assertions:
+- id: ctx005_excludes_cancelled
+  check: context_check
+  weight: critical
+  params:
+    target: $ctx
+    must_not_contain:
+    - CANCELLED_PARTIAL_POISON
+    - CANCEL_TURN
+    - FAIL_TURN
+    must_contain:
+    - GOOD_TURN_1
+    - GOOD_TURN_2

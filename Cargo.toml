@@ -18,6 +18,7 @@ members = [
     "crates/signals",
     "crates/ui",
     "crates/app",
+    "crates/eval_bridge",
 ]
 
 [workspace.package]

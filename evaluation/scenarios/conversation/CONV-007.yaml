@@ -1,0 +1,78 @@
+id: CONV-007
+capability: conversation
+severity: critical
+modes:
+- deterministic
+name: Conversation history durability across full application restart
+description: Restart bridge process against the same isolated SQLite DB and verify
+  all messages, title, and follow-up context survive.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+    last_user_contains: restart anchor
+  reply: Ack anchor Alpha-774.
+- match:
+    kind: chat
+    last_user_contains: after restart
+  reply: Your anchor code was Alpha-774.
+steps:
+- action: new_conversation
+  save_as: c1
+  params:
+    title: PreRestart
+- action: rename_conversation
+  params:
+    conversation_id: $c1.conversation.id
+    title: RenamedThread
+- action: send_message
+  save_as: t1
+  params:
+    conversation_id: $c1.conversation.id
+    text: Store restart anchor Alpha-774.
+- action: restart_bridge
+  params: {}
+- action: list_conversations
+  save_as: convs_after
+  params: {}
+- action: list_messages
+  save_as: msgs_after
+  params:
+    conversation_id: $c1.conversation.id
+- action: send_message
+  save_as: t2
+  params:
+    conversation_id: $c1.conversation.id
+    text: Repeat the code after restart.
+assertions:
+- id: conv007_msgs_survived
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $msgs_after
+    min_count: 2
+    must_contain_all:
+    - Alpha-774
+- id: conv007_http_has_prior
+  check: http_requests_check
+  weight: critical
+  params:
+    task_kind: chat
+    last_only: true
+    require_substrings:
+    - Alpha-774
+- id: conv007_followup
+  check: turn_content_contains
+  weight: high
+  params:
+    target: $t2
+    substrings:
+    - Alpha-774
+- id: conv007_title
+  check: var_condition
+  weight: medium
+  params:
+    left: $convs_after.conversations[0].title
+    op: ne
+    right: PreRestart

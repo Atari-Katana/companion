@@ -1,0 +1,57 @@
+id: MEM-011
+capability: memory
+severity: critical
+modes:
+- deterministic
+name: Persona memory deletion leaves zero orphan vectors or facts
+description: Delete Persona B's memory store and confirm Persona A retains its memories
+  while Persona B has 0 facts.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: persona_create
+  save_as: pa
+  params:
+    name: Keeper
+- action: persona_create
+  save_as: pb
+  params:
+    name: Purged
+- action: memory_store_fact
+  params:
+    persona_id: $pa.persona.id
+    text: KEEPER_PERMANENT_FACT_991
+    tier: knowledge
+- action: memory_store_fact
+  params:
+    persona_id: $pb.persona.id
+    text: PURGED_EPHEMERAL_FACT_882
+    tier: knowledge
+- action: persona_delete
+  params:
+    persona_id: $pb.persona.id
+- action: memory_list_facts
+  save_as: facts_b
+  params:
+    persona_id: $pb.persona.id
+- action: memory_list_facts
+  save_as: facts_a
+  params:
+    persona_id: $pa.persona.id
+assertions:
+- id: mem011_b_empty
+  check: memory_facts_check
+  weight: critical
+  params:
+    target: $facts_b
+    exact_count: 0
+    must_not_contain_any:
+    - PURGED_EPHEMERAL_FACT_882
+- id: mem011_a_intact
+  check: memory_facts_check
+  weight: critical
+  params:
+    target: $facts_a
+    min_count: 1
+    must_contain_all:
+    - KEEPER_PERMANENT_FACT_991

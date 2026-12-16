@@ -1,0 +1,59 @@
+id: INT-002
+capability: integration
+severity: critical
+modes:
+- deterministic
+- live
+name: Scenario B — Memory -> Context rescue after long history exceeds budget
+description: Store related facts, fill conversation past tight 512-token limit, confirm
+  recalled Engram facts still enter outbound inference context.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  max_context_tokens: 512
+  facts:
+  - text: 'INTEGRATION_SIGNAL_PROTOCOL: Use two short whistle blasts before Sommerfeld
+      Tunnel.'
+    tier: knowledge
+mock_rules:
+- match:
+    kind: chat
+    system_contains: two short whistle blasts
+  reply: Per stored protocol, sound two short whistle blasts before Sommerfeld Tunnel.
+- match:
+    kind: chat
+  reply: 'Acknowledged spacer text buffer buffer buffer buffer buffer buffer buffer
+    buffer buffer buffer buffer buffer buffer buffer buffer buffer buffer buffer buffer
+    buffer buffer buffer buffer buffer buffer buffer buffer buffer buffer buffer '
+steps:
+- action: send_message
+  params:
+    text: 'Long spacer turn one w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1
+      w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1 w1
+      w1 w1 '
+- action: send_message
+  params:
+    text: 'Long spacer turn two w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2
+      w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2 w2
+      w2 w2 '
+- action: send_message
+  save_as: t_ask
+  params:
+    text: What whistle signal is required before Sommerfeld Tunnel?
+assertions:
+- id: int002_injected
+  check: http_requests_check
+  weight: critical
+  params:
+    task_kind: chat
+    last_only: true
+    require_substrings:
+    - two short whistle blasts
+    - Sommerfeld Tunnel
+- id: int002_ans
+  check: turn_content_contains
+  weight: critical
+  params:
+    target: $t_ask
+    substrings:
+    - two short whistle blasts

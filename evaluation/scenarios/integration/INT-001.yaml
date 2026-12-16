@@ -1,0 +1,72 @@
+id: INT-001
+capability: integration
+severity: critical
+modes:
+- deterministic
+- live
+name: Scenario A — Conversation -> Memory extraction -> Restart -> Recall in answer
+description: 'End-to-end cognitive loop: introduce facts cleanly, wait for background
+  Engram extraction, digress, restart Companion, ask recall question.'
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: context_classify
+  reply: '{"category": "long_term_semantic", "confidence": 0.96}'
+- match:
+    kind: chat
+    last_user_contains: New Victoria Short Line
+  reply: Recorded your 1895 Sierra Nevada HO-scale railway featuring The Valiant at
+    Sommerfeld.
+- match:
+    kind: engram_extract
+  reply: '{"facts": [{"text": "The user''s railway is the New Victoria Short Line
+    Railway set in 1895 Sierra Nevada foothills with locomotive The Valiant at Sommerfeld",
+    "entities": [], "relationships": [], "confidence": 0.98, "category": "preferences"}]}'
+- match:
+    kind: chat
+    system_contains: The Valiant
+  reply: Your railway is the New Victoria Short Line Railway in the Sierra Nevada
+    (1895), running The Valiant at Sommerfeld.
+steps:
+- action: send_message
+  params:
+    text: 'Always remember my preference: my HO-scale railway is the New Victoria
+      Short Line Railway set in 1895 Sierra Nevada foothills with The Valiant serving
+      Sommerfeld.'
+- action: wait_ms
+  params:
+    ms: 650
+- action: send_message
+  params:
+    text: By the way, how do I store cast-iron cookware?
+- action: restart_bridge
+  params: {}
+- action: new_conversation
+  save_as: fresh_c
+  params:
+    title: PostRestartInquiry
+- action: send_message
+  save_as: ans
+  params:
+    conversation_id: $fresh_c.conversation.id
+    text: Which locomotive serves Sommerfeld on my railway and what is the line called?
+assertions:
+- id: int001_http_recalled
+  check: http_requests_check
+  weight: critical
+  params:
+    task_kind: chat
+    last_only: true
+    require_substrings:
+    - New Victoria Short Line
+    - The Valiant
+    - Sommerfeld
+- id: int001_ans
+  check: turn_content_contains
+  weight: critical
+  params:
+    target: $ans
+    substrings:
+    - The Valiant
+    - Sommerfeld

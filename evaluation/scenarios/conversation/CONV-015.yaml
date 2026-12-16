@@ -1,0 +1,88 @@
+id: CONV-015
+capability: conversation
+severity: critical
+modes:
+- deterministic
+- stress
+name: Switching active conversation mid-stream preserves background turn ownership
+description: Start slow generation on Conv A, switch active UI selection to Conv B
+  and send a message there, verify both threads stay isolated.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+    last_user_contains: THREAD_A_PROMPT
+  reply: REPLY_FOR_THREAD_A
+  stream_chunks:
+  - REPLY_FOR_
+  - THREAD_A
+  chunk_delay_ms: 60
+- match:
+    kind: chat
+    last_user_contains: THREAD_B_PROMPT
+  reply: REPLY_FOR_THREAD_B
+  stream_chunks:
+  - REPLY_FOR_
+  - THREAD_B
+  chunk_delay_ms: 15
+steps:
+- action: new_conversation
+  save_as: ca
+  params:
+    title: ThreadA
+- action: new_conversation
+  save_as: cb
+  params:
+    title: ThreadB
+- action: select_conversation
+  params:
+    conversation_id: $ca.conversation.id
+- action: send_message
+  params:
+    conversation_id: $ca.conversation.id
+    text: THREAD_A_PROMPT
+    wait_terminal: false
+- action: wait_ms
+  params:
+    ms: 40
+- action: select_conversation
+  params:
+    conversation_id: $cb.conversation.id
+- action: send_message
+  save_as: tb
+  params:
+    conversation_id: $cb.conversation.id
+    text: THREAD_B_PROMPT
+- action: wait_ms
+  params:
+    ms: 400
+- action: list_messages
+  save_as: dba
+  params:
+    conversation_id: $ca.conversation.id
+- action: list_messages
+  save_as: dbb
+  params:
+    conversation_id: $cb.conversation.id
+assertions:
+- id: conv015_dba_clean
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $dba
+    min_count: 2
+    must_contain_all:
+    - REPLY_FOR_THREAD_A
+    must_not_contain_any:
+    - REPLY_FOR_THREAD_B
+- id: conv015_dbb_clean
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $dbb
+    min_count: 2
+    must_contain_all:
+    - REPLY_FOR_THREAD_B
+    must_not_contain_any:
+    - REPLY_FOR_THREAD_A

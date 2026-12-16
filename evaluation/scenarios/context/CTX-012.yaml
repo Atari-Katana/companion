@@ -1,0 +1,91 @@
+id: CTX-012
+capability: context
+severity: high
+modes:
+- deterministic
+name: Oversized recalled memories and operational alerts clipped inside percentage
+  caps
+description: Pass huge operational signals + 15 memories under 1024 window and verify
+  percentage budgeting leaves room for current user message.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  facts:
+  - text: 'Long remembered rail spec 0: clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause '
+    tier: knowledge
+  - text: 'Long remembered rail spec 1: clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause '
+    tier: knowledge
+  - text: 'Long remembered rail spec 2: clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause '
+    tier: knowledge
+  - text: 'Long remembered rail spec 3: clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause '
+    tier: knowledge
+  - text: 'Long remembered rail spec 4: clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause '
+    tier: knowledge
+  - text: 'Long remembered rail spec 5: clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause '
+    tier: knowledge
+  - text: 'Long remembered rail spec 6: clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause '
+    tier: knowledge
+  - text: 'Long remembered rail spec 7: clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause '
+    tier: knowledge
+  - text: 'Long remembered rail spec 8: clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause '
+    tier: knowledge
+  - text: 'Long remembered rail spec 9: clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause '
+    tier: knowledge
+  - text: 'Long remembered rail spec 10: clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause '
+    tier: knowledge
+  - text: 'Long remembered rail spec 11: clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause clause clause clause
+      clause clause clause clause clause clause clause clause '
+    tier: knowledge
+steps:
+- action: send_message
+  params:
+    text: CURRENT_USER_SURVIVAL_CHECK
+- action: context_assemble
+  save_as: ctx
+  params:
+    query: Long remembered rail spec
+    operational_signals: '[ACTIVE SIGNALS]
+
+      SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG
+      SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG
+      SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG
+      SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG
+      SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG
+      SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG
+      SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG
+      SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG
+      SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG SIG
+      SIG SIG SIG SIG SIG SIG SIG SIG SIG '
+    max_context_tokens: 1024
+    completion_reserve_tokens: 256
+assertions:
+- id: ctx012_bounded
+  check: context_check
+  weight: critical
+  params:
+    target: $ctx
+    max_estimated_tokens: 775
+    last_contains: CURRENT_USER_SURVIVAL_CHECK

@@ -1,0 +1,59 @@
+id: INT-013
+capability: integration
+severity: high
+modes:
+- deterministic
+name: CoVe + Context + Emotion combined pipeline on single user turn
+description: With CoVe enabled, recalled memories, and joyful persona state active,
+  inspect all outbound HTTP calls carry memory + emotion into draft & verification
+  cleanly.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+  facts:
+  - text: Sommerfeld depot roof is corrugated iron painted barn red.
+    tier: knowledge
+mock_rules:
+- match:
+    kind: chat
+  reply: The depot roof is painted barn red.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["What color is Sommerfeld depot roof?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Sommerfeld depot roof is painted barn red.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": []}'
+steps:
+- action: emotion_apply_text
+  params:
+    text: I feel so happy and grateful today!
+- action: send_message
+  save_as: t1
+  params:
+    text: What color is the Sommerfeld depot roof?
+assertions:
+- id: int013_draft_had_mem_emo
+  check: http_requests_check
+  weight: high
+  params:
+    task_kind: chat
+    require_substrings:
+    - barn red
+    - Current affective disposition
+- id: int013_blind_had_mem
+  check: http_requests_check
+  weight: high
+  params:
+    task_kind: cove_blind_qa
+    require_substrings:
+    - barn red
+- id: int013_done
+  check: turn_status_equals
+  weight: high
+  params:
+    target: $t1
+    expected: StreamFinished

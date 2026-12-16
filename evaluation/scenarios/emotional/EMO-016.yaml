@@ -1,0 +1,45 @@
+id: EMO-016
+capability: emotional
+severity: high
+modes:
+- deterministic
+name: Cancelled conversational turn should not leave lasting emotional trauma on cancelled
+  input
+description: Probe whether a user turn cancelled mid-flight still mutates PAD state
+  permanently (turn_runner.rs line 83 runs affect before cancel check).
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  reply: Slow response...
+  stream_chunks:
+  - 'Slow '
+  - response...
+  chunk_delay_ms: 150
+steps:
+- action: persona_snapshot
+  save_as: before
+  params: {}
+- action: send_message
+  params:
+    text: I am angry and furious and broken!
+    wait_terminal: false
+- action: wait_ms
+  params:
+    ms: 90
+- action: cancel_generation
+  params: {}
+- action: wait_ms
+  params:
+    ms: 300
+- action: persona_snapshot
+  save_as: after
+  params: {}
+assertions:
+- id: emo016_uncorrupted_baseline
+  check: emotion_state_check
+  weight: high
+  params:
+    target: $after
+    pleasure_gt: -0.05

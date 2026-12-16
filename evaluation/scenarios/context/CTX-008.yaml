@@ -1,0 +1,37 @@
+id: CTX-008
+capability: context
+severity: high
+modes:
+- deterministic
+name: Orphaned leading assistant turn dropped cleanly after truncation
+description: When budget drops leading user turn leaving an orphaned assistant message
+  at start of window, drop orphan so non-system starts cleanly with user.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+  reply: 'Reply padding token token token token token token token token token token
+    token token token token token token token token token token token token token
+    token token token token token token token token token token token token '
+steps:
+- action: send_message
+  params:
+    text: 'U1 pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad
+      pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad
+      pad pad pad pad '
+- action: send_message
+  params:
+    text: U2 important tail
+- action: context_assemble
+  save_as: ctx
+  params:
+    max_context_tokens: 512
+    completion_reserve_tokens: 128
+assertions:
+- id: ctx008_starts_user
+  check: context_check
+  weight: high
+  params:
+    target: $ctx
+    first_non_system_role: user

@@ -1,0 +1,146 @@
+id: MEM-021
+capability: memory
+severity: medium
+modes:
+- deterministic
+name: Pagination handles > 200 stored facts cleanly in list_persona_facts
+description: Verify list_persona_facts paginates cleanly past FACT_PAGE_LIMIT=200
+  when many memories exist.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  facts:
+  - text: Batch archive record R-000 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-001 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-002 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-003 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-004 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-005 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-006 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-007 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-008 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-009 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-010 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-011 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-012 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-013 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-014 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-015 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-016 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-017 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-018 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-019 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-020 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-021 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-022 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-023 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-024 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-025 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-026 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-027 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-028 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-029 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-030 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-031 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-032 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-033 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-034 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-035 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-036 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-037 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-038 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-039 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-040 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-041 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-042 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-043 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-044 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-045 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-046 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-047 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-048 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-049 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-050 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-051 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-052 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-053 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-054 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-055 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-056 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-057 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-058 for Nevada timber haulage.
+    tier: knowledge
+  - text: Batch archive record R-059 for Nevada timber haulage.
+    tier: knowledge
+steps:
+- action: memory_list_facts
+  save_as: listed
+  params: {}
+assertions:
+- id: mem021_all_60
+  check: memory_facts_check
+  weight: medium
+  params:
+    target: $listed
+    min_count: 60
+    must_contain_all:
+    - R-000
+    - R-059

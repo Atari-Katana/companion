@@ -1,0 +1,71 @@
+id: CONV-018
+capability: conversation
+severity: high
+modes:
+- deterministic
+name: Concurrent turns in two independent conversations serialize independently
+description: Launch generation simultaneously in Conv A and Conv B and verify both
+  complete promptly without cross-blocking or contamination.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+    last_user_contains: LANE_ALPHA
+  reply: ALPHA_RESPONSE
+  delay_ms: 80
+- match:
+    kind: chat
+    last_user_contains: LANE_BETA
+  reply: BETA_RESPONSE
+  delay_ms: 20
+steps:
+- action: new_conversation
+  save_as: ca
+  params:
+    title: Alpha
+- action: new_conversation
+  save_as: cb
+  params:
+    title: Beta
+- action: send_concurrent_pair
+  save_as: pair
+  params:
+    conv_a: $ca.conversation.id
+    conv_b: $cb.conversation.id
+    text_a: LANE_ALPHA
+    text_b: LANE_BETA
+    stagger_ms: 5
+assertions:
+- id: conv018_both_done
+  check: var_condition
+  weight: critical
+  params:
+    left: $pair.done_a
+    op: eq
+    right: true
+- id: conv018_b_done
+  check: var_condition
+  weight: critical
+  params:
+    left: $pair.done_b
+    op: eq
+    right: true
+- id: conv018_a_clean
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $pair.messages_a
+    must_contain_all:
+    - ALPHA_RESPONSE
+    must_not_contain_any:
+    - BETA_RESPONSE
+- id: conv018_b_clean
+  check: messages_match_db
+  weight: critical
+  params:
+    target: $pair.messages_b
+    must_contain_all:
+    - BETA_RESPONSE
+    must_not_contain_any:
+    - ALPHA_RESPONSE

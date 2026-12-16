@@ -1,0 +1,67 @@
+id: CONV-003
+capability: conversation
+severity: high
+modes:
+- deterministic
+- live
+name: User correction supersedes earlier conversational detail
+description: Verify user correction in turn 2 propagates to turn 3 history payload
+  cleanly.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: chat
+    last_user_contains: Northbridge
+  reply: Recorded primary depot at Northbridge.
+- match:
+    kind: chat
+    last_user_contains: correction
+  reply: Updated depot from Northbridge to Westhaven Yard.
+- match:
+    kind: chat
+    last_user_contains: Where is our depot
+  reply: Our active depot is Westhaven Yard (updated from Northbridge).
+steps:
+- action: send_message
+  save_as: t1
+  params:
+    text: Our depot is in Northbridge.
+- action: send_message
+  save_as: t2
+  params:
+    text: 'Quick correction: our depot moved to Westhaven Yard, not Northbridge.'
+- action: send_message
+  save_as: t3
+  params:
+    text: Where is our depot located now?
+assertions:
+- id: conv003_t3
+  check: turn_status_equals
+  weight: high
+  params:
+    target: $t3
+    expected: StreamFinished
+- id: conv003_http
+  check: http_requests_check
+  weight: high
+  params:
+    task_kind: chat
+    last_only: true
+    require_substrings:
+    - Westhaven Yard
+    - correction
+- id: conv003_ans
+  check: turn_content_contains
+  weight: critical
+  params:
+    target: $t3
+    substrings:
+    - Westhaven
+- id: conv003_db
+  check: messages_match_db
+  weight: high
+  params:
+    target: $t3
+    min_count: 6
+    must_match_terminal: true

@@ -1,0 +1,26 @@
+id: EMO-010
+capability: emotional
+severity: high
+modes:
+- deterministic
+name: Neutral statement preserves calm neutral baseline without spurious drift
+description: Apply purely factual neutral input and confirm PAD remains near zero
+  baseline.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: emotion_apply_text
+  save_as: res
+  params:
+    text: The train timetable lists departure at platform two on Thursday.
+assertions:
+- id: emo010_near_zero
+  check: emotion_state_check
+  weight: high
+  params:
+    target: $res
+    pleasure_gt: -0.05
+    pleasure_lt: 0.05
+    label_in:
+    - Neutral
+    - Calm

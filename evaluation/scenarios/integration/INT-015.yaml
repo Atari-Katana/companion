@@ -1,0 +1,67 @@
+id: INT-015
+capability: integration
+severity: critical
+modes:
+- deterministic
+- live
+name: 'Full live/deterministic cognitive loop: converse + recall + emotion + verify
+  across restart'
+description: Holistic end-to-end scenario testing real conversation continuity, Engram
+  recall, CoVe verification, and SQLite durability across restart.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+  facts:
+  - text: New Victoria Short Line Railway runs steam locomotive No. 7 The Valiant
+      between Sommerfeld and Northbridge.
+    tier: knowledge
+mock_rules:
+- match:
+    kind: chat
+  reply: Locomotive No. 7 The Valiant runs between Sommerfeld and Northbridge.
+- match:
+    kind: cove_questions
+  reply: '{"questions": ["Which two stations does locomotive No. 7 The Valiant connect?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Stored records confirm No. 7 The Valiant runs between Sommerfeld and Northbridge.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies": []}'
+steps:
+- action: emotion_apply_text
+  params:
+    text: I am thrilled and grateful to test our railway assistant!
+- action: send_message
+  save_as: t1
+  params:
+    text: Which engine runs on the New Victoria Short Line Railway and which two towns
+      does it connect?
+- action: restart_bridge
+  params: {}
+- action: verify_list_reports
+  save_as: reps
+  params: {}
+assertions:
+- id: int015_done
+  check: turn_status_equals
+  weight: critical
+  params:
+    target: $t1
+    expected: StreamFinished
+- id: int015_ans
+  check: turn_content_contains
+  weight: critical
+  params:
+    target: $t1
+    substrings:
+    - The Valiant
+    - Sommerfeld
+    - Northbridge
+- id: int015_report_persisted
+  check: verify_report_check
+  weight: high
+  params:
+    target: $reps
+    min_reports: 1

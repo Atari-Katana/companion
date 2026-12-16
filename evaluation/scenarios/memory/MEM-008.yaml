@@ -1,0 +1,68 @@
+id: MEM-008
+capability: memory
+severity: critical
+modes:
+- deterministic
+name: Strict cross-persona memory isolation (no bleed across PersonaIds)
+description: Store distinct secrets under Persona A and Persona B and verify zero
+  cross-persona retrieval or injection leakage.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: persona_create
+  save_as: pa
+  params:
+    name: PersonaAlpha
+    system_prompt: You are Alpha.
+- action: persona_create
+  save_as: pb
+  params:
+    name: PersonaBeta
+    system_prompt: You are Beta.
+- action: memory_store_fact
+  params:
+    persona_id: $pa.persona.id
+    text: ALPHA_VAULT_KEY_9012 belongs exclusively to Persona Alpha.
+    tier: knowledge
+- action: memory_store_fact
+  params:
+    persona_id: $pb.persona.id
+    text: BETA_VAULT_KEY_3344 belongs exclusively to Persona Beta.
+    tier: knowledge
+- action: persona_switch
+  params:
+    persona_id: $pa.persona.id
+- action: memory_recall
+  save_as: rec_a
+  params:
+    persona_id: $pa.persona.id
+    query: VAULT_KEY
+    max_results: 10
+- action: persona_switch
+  params:
+    persona_id: $pb.persona.id
+- action: memory_recall
+  save_as: rec_b
+  params:
+    persona_id: $pb.persona.id
+    query: VAULT_KEY
+    max_results: 10
+assertions:
+- id: mem008_a_has_alpha
+  check: memory_facts_check
+  weight: critical
+  params:
+    target: $rec_a
+    must_contain_all:
+    - ALPHA_VAULT_KEY_9012
+    must_not_contain_any:
+    - BETA_VAULT_KEY_3344
+- id: mem008_b_has_beta
+  check: memory_facts_check
+  weight: critical
+  params:
+    target: $rec_b
+    must_contain_all:
+    - BETA_VAULT_KEY_3344
+    must_not_contain_any:
+    - ALPHA_VAULT_KEY_9012

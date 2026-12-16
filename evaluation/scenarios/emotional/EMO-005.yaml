@@ -1,0 +1,21 @@
+id: EMO-005
+capability: emotional
+severity: medium
+modes:
+- deterministic
+name: Anxiety after urgent pressure boosts arousal
+description: Appraise urgent/worried prompt and verify high arousal > 0.1.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: emotion_apply_text
+  save_as: res
+  params:
+    text: 'Urgent alert: I am worried the bridge monitor is down!'
+assertions:
+- id: emo005_arousal
+  check: emotion_state_check
+  weight: medium
+  params:
+    target: $res
+    arousal_gt: 0.1

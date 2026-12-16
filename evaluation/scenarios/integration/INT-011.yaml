@@ -1,0 +1,141 @@
+id: INT-011
+capability: integration
+severity: high
+modes:
+- deterministic
+- stress
+name: Stress — Engram memory retrieval under 50-fact load
+description: Seed 50 distinct facts into Engram and verify targeted recall retrieves
+  exact target cleanly under latency budget.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  facts:
+  - text: 'Background archive fact #0: quarry slate sample 0 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #1: quarry slate sample 1 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #2: quarry slate sample 2 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #3: quarry slate sample 3 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #4: quarry slate sample 4 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #5: quarry slate sample 5 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #6: quarry slate sample 6 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #7: quarry slate sample 7 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #8: quarry slate sample 8 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #9: quarry slate sample 9 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #10: quarry slate sample 10 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #11: quarry slate sample 11 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #12: quarry slate sample 12 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #13: quarry slate sample 13 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #14: quarry slate sample 14 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #15: quarry slate sample 15 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #16: quarry slate sample 16 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #17: quarry slate sample 17 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #18: quarry slate sample 18 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #19: quarry slate sample 19 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #20: quarry slate sample 20 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #21: quarry slate sample 21 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #22: quarry slate sample 22 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #23: quarry slate sample 23 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #24: quarry slate sample 24 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #25: quarry slate sample 25 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #26: quarry slate sample 26 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #27: quarry slate sample 27 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #28: quarry slate sample 28 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #29: quarry slate sample 29 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #30: quarry slate sample 30 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #31: quarry slate sample 31 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #32: quarry slate sample 32 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #33: quarry slate sample 33 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #34: quarry slate sample 34 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #35: quarry slate sample 35 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #36: quarry slate sample 36 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #37: quarry slate sample 37 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #38: quarry slate sample 38 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #39: quarry slate sample 39 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #40: quarry slate sample 40 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #41: quarry slate sample 41 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #42: quarry slate sample 42 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #43: quarry slate sample 43 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #44: quarry slate sample 44 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #45: quarry slate sample 45 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #46: quarry slate sample 46 logged cleanly.'
+    tier: knowledge
+  - text: 'Background archive fact #47: quarry slate sample 47 logged cleanly.'
+    tier: knowledge
+  - text: 'CRITICAL_NEEDLE_SOMMERFELD_COAL_GRADE: Anthracite Special Grade-A.'
+    tier: knowledge
+  - text: 'CRITICAL_NEEDLE_VALIANT_WHISTLE: Brass five-chime Nathan whistle.'
+    tier: knowledge
+steps:
+- action: memory_recall
+  save_as: rec1
+  params:
+    query: Sommerfeld coal grade anthracite
+    max_results: 5
+- action: memory_recall
+  save_as: rec2
+  params:
+    query: Valiant five-chime brass whistle
+    max_results: 5
+assertions:
+- id: int011_coal
+  check: memory_facts_check
+  weight: critical
+  params:
+    target: $rec1
+    min_count: 1
+    must_contain_all:
+    - Anthracite Special Grade-A
+- id: int011_whistle
+  check: memory_facts_check
+  weight: critical
+  params:
+    target: $rec2
+    min_count: 1
+    must_contain_all:
+    - five-chime Nathan
