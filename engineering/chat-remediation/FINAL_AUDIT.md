@@ -3,7 +3,7 @@
 - **Repository:** `/home/davidjackson/companion` (`main`)
 - **Baseline SHA:** `012e9c6af8d3c250c8331c635e7333e818c26728`
 - **Audited Range:** `012e9c6..aa854e5` (audited independently in Phase 12)
-- **Final Release Commit SHA:** *(recorded on final push commit)*
+- **Final Release Commit SHA (Code + Audit):** `318814ff56c2c2339bf5e162b929e317473d9c2c`
 - **Independent Audit Verdict:** **`PASS`** (0 Critical or High defects remaining)
 
 ---
