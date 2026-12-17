@@ -96,13 +96,29 @@ impl BgeWordPieceTokenizer {
         let mut ids = Vec::with_capacity(max_len.min(64));
         ids.push(self.cls_id);
 
-        let basic_tokens = basic_tokenize(text);
-        'outer: for token in basic_tokens {
-            for sub_id in self.wordpiece_tokenize(&token) {
-                if ids.len() > body_limit {
-                    break 'outer;
-                }
-                ids.push(sub_id);
+        if body_limit > 0 {
+            let mut word_buf = String::with_capacity(32);
+            let mut scratch = String::with_capacity(34);
+            let mut boundaries = Vec::new();
+
+            if text.is_ascii() {
+                self.encode_ascii(
+                    text.as_bytes(),
+                    body_limit,
+                    &mut ids,
+                    &mut word_buf,
+                    &mut scratch,
+                    &mut boundaries,
+                );
+            } else {
+                self.encode_unicode(
+                    text,
+                    body_limit,
+                    &mut ids,
+                    &mut word_buf,
+                    &mut scratch,
+                    &mut boundaries,
+                );
             }
         }
 
@@ -110,109 +126,220 @@ impl BgeWordPieceTokenizer {
         ids
     }
 
-    fn wordpiece_tokenize(&self, token: &str) -> Vec<u32> {
-        let char_count = token.chars().count();
-        if char_count == 0 {
-            return Vec::new();
+    fn encode_ascii(
+        &self,
+        bytes: &[u8],
+        body_limit: usize,
+        ids: &mut Vec<u32>,
+        word_buf: &mut String,
+        scratch: &mut String,
+        boundaries: &mut Vec<usize>,
+    ) {
+        let mut punct_buf = [0_u8; 1];
+        for &b in bytes {
+            if matches!(b, b' ' | b'\t' | b'\n' | b'\r') {
+                if !self.flush_word(word_buf, body_limit, ids, scratch, boundaries) {
+                    return;
+                }
+            } else if b.is_ascii_control() {
+                continue;
+            } else if b.is_ascii_punctuation() {
+                if !self.flush_word(word_buf, body_limit, ids, scratch, boundaries) {
+                    return;
+                }
+                punct_buf[0] = b;
+                if let Ok(punct) = std::str::from_utf8(&punct_buf)
+                    && !self.push_token_wordpiece(punct, body_limit, ids, scratch, boundaries)
+                {
+                    return;
+                }
+            } else {
+                word_buf.push(b.to_ascii_lowercase() as char);
+            }
         }
-        if char_count > self.max_input_chars_per_word {
-            return vec![self.unk_id];
+        let _ = self.flush_word(word_buf, body_limit, ids, scratch, boundaries);
+    }
+
+    fn encode_unicode(
+        &self,
+        text: &str,
+        body_limit: usize,
+        ids: &mut Vec<u32>,
+        word_buf: &mut String,
+        scratch: &mut String,
+        boundaries: &mut Vec<usize>,
+    ) {
+        let mut punct_buf = [0_u8; 4];
+        for ch in text.chars() {
+            if ch == '\0' || ch == '\u{FFFD}' || is_bert_control(ch) {
+                continue;
+            }
+            if is_bert_whitespace(ch) {
+                if !self.flush_word(word_buf, body_limit, ids, scratch, boundaries) {
+                    return;
+                }
+            } else if is_cjk_char(ch) {
+                if !self.flush_word(word_buf, body_limit, ids, scratch, boundaries) {
+                    return;
+                }
+                let cjk_str = ch.encode_utf8(&mut punct_buf);
+                if !self.push_token_wordpiece(cjk_str, body_limit, ids, scratch, boundaries) {
+                    return;
+                }
+            } else {
+                for lch in ch.to_lowercase() {
+                    if ('\u{0300}'..='\u{036F}').contains(&lch) {
+                        continue;
+                    }
+                    let fch = fold_latin_accent(lch);
+                    if is_bert_punctuation(fch) {
+                        if !self.flush_word(word_buf, body_limit, ids, scratch, boundaries) {
+                            return;
+                        }
+                        let punct_str = fch.encode_utf8(&mut punct_buf);
+                        if !self
+                            .push_token_wordpiece(punct_str, body_limit, ids, scratch, boundaries)
+                        {
+                            return;
+                        }
+                    } else {
+                        word_buf.push(fch);
+                    }
+                }
+            }
+        }
+        let _ = self.flush_word(word_buf, body_limit, ids, scratch, boundaries);
+    }
+
+    fn flush_word(
+        &self,
+        word_buf: &mut String,
+        body_limit: usize,
+        ids: &mut Vec<u32>,
+        scratch: &mut String,
+        boundaries: &mut Vec<usize>,
+    ) -> bool {
+        if word_buf.is_empty() {
+            return true;
+        }
+        let cont = self.push_token_wordpiece(word_buf, body_limit, ids, scratch, boundaries);
+        word_buf.clear();
+        cont
+    }
+
+    fn push_token_wordpiece(
+        &self,
+        token: &str,
+        body_limit: usize,
+        ids: &mut Vec<u32>,
+        scratch: &mut String,
+        boundaries: &mut Vec<usize>,
+    ) -> bool {
+        if ids.len() > body_limit {
+            return false;
+        }
+        self.wordpiece_tokenize_into(token, ids, scratch, boundaries);
+        if ids.len() > body_limit {
+            ids.truncate(body_limit + 1);
+            return false;
+        }
+        true
+    }
+
+    fn lookup_subword(
+        &self,
+        piece: &str,
+        is_continuation: bool,
+        scratch: &mut String,
+    ) -> Option<u32> {
+        let key = if is_continuation {
+            scratch.clear();
+            scratch.push_str("##");
+            scratch.push_str(piece);
+            scratch.as_str()
+        } else {
+            piece
+        };
+        self.vocab.get(key).copied()
+    }
+
+    fn wordpiece_tokenize_into(
+        &self,
+        token: &str,
+        ids: &mut Vec<u32>,
+        scratch: &mut String,
+        boundaries: &mut Vec<usize>,
+    ) {
+        if token.is_empty() {
+            return;
+        }
+        let before_len = ids.len();
+        if token.is_ascii() {
+            if token.len() > self.max_input_chars_per_word {
+                ids.push(self.unk_id);
+                return;
+            }
+            let mut start = 0;
+            while start < token.len() {
+                let mut matched = None;
+                let mut end = token.len();
+                while end > start {
+                    if let Some(id) = self.lookup_subword(&token[start..end], start > 0, scratch) {
+                        matched = Some((id, end));
+                        break;
+                    }
+                    end -= 1;
+                }
+                match matched {
+                    Some((id, next_start)) => {
+                        ids.push(id);
+                        start = next_start;
+                    }
+                    None => {
+                        ids.truncate(before_len);
+                        ids.push(self.unk_id);
+                        return;
+                    }
+                }
+            }
+            return;
         }
 
-        let mut boundaries: Vec<usize> = token.char_indices().map(|(i, _)| i).collect();
+        let char_count = token.chars().count();
+        if char_count > self.max_input_chars_per_word {
+            ids.push(self.unk_id);
+            return;
+        }
+
+        boundaries.clear();
+        boundaries.extend(token.char_indices().map(|(i, _)| i));
         boundaries.push(token.len());
 
-        let mut sub_ids = Vec::new();
         let mut start_idx = 0;
-        let mut scratch = String::with_capacity(token.len() + 2);
-
-        while start_idx < boundaries.len() - 1 {
+        let last_idx = boundaries.len() - 1;
+        while start_idx < last_idx {
             let mut matched = None;
-            let mut end_idx = boundaries.len() - 1;
+            let mut end_idx = last_idx;
             while end_idx > start_idx {
                 let piece = &token[boundaries[start_idx]..boundaries[end_idx]];
-                let key: &str = if start_idx == 0 {
-                    piece
-                } else {
-                    scratch.clear();
-                    scratch.push_str("##");
-                    scratch.push_str(piece);
-                    &scratch
-                };
-                if let Some(&id) = self.vocab.get(key) {
+                if let Some(id) = self.lookup_subword(piece, start_idx > 0, scratch) {
                     matched = Some((id, end_idx));
                     break;
                 }
                 end_idx -= 1;
             }
-
             match matched {
                 Some((id, next_idx)) => {
-                    sub_ids.push(id);
+                    ids.push(id);
                     start_idx = next_idx;
                 }
-                None => return vec![self.unk_id],
+                None => {
+                    ids.truncate(before_len);
+                    ids.push(self.unk_id);
+                    return;
+                }
             }
         }
-
-        sub_ids
-    }
-}
-
-fn basic_tokenize(text: &str) -> Vec<String> {
-    let cleaned = clean_and_pad_cjk(text);
-    let mut out = Vec::new();
-    for raw_word in cleaned.split_whitespace() {
-        let lowered = normalize_lower_and_accents(raw_word);
-        split_punctuation(&lowered, &mut out);
-    }
-    out
-}
-
-fn clean_and_pad_cjk(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        if ch == '\0' || ch == '\u{FFFD}' || is_bert_control(ch) {
-            continue;
-        }
-        if is_bert_whitespace(ch) {
-            out.push(' ');
-        } else if is_cjk_char(ch) {
-            out.push(' ');
-            out.push(ch);
-            out.push(' ');
-        } else {
-            out.push(ch);
-        }
-    }
-    out
-}
-
-fn normalize_lower_and_accents(word: &str) -> String {
-    let mut out = String::with_capacity(word.len());
-    for ch in word.chars().flat_map(char::to_lowercase) {
-        if ('\u{0300}'..='\u{036F}').contains(&ch) {
-            continue;
-        }
-        out.push(fold_latin_accent(ch));
-    }
-    out
-}
-
-fn split_punctuation(token: &str, out: &mut Vec<String>) {
-    let mut current = String::new();
-    for ch in token.chars() {
-        if is_bert_punctuation(ch) {
-            if !current.is_empty() {
-                out.push(std::mem::take(&mut current));
-            }
-            out.push(ch.to_string());
-        } else {
-            current.push(ch);
-        }
-    }
-    if !current.is_empty() {
-        out.push(current);
     }
 }
 
@@ -316,5 +443,21 @@ mod tests {
         let long_word = "a".repeat(101);
         let ids = tok.encode(&long_word, 16);
         assert_eq!(ids, vec![101, 100, 102]);
+    }
+
+    #[test]
+    fn rolls_back_partial_subwords_to_unk_and_handles_unicode() {
+        let tok = sample_vocab();
+        // "playxyz" matches "play" then fails on "xyz" -> rolls back to [UNK].
+        assert_eq!(tok.encode("hello playxyz", 4), vec![101, 103, 100, 102]);
+        // Control chars inside words are stripped; accents and combining marks fold cleanly.
+        assert_eq!(
+            tok.encode("he\x00ll\x01o, wo\u{0301}rld", 16),
+            vec![101, 103, 104, 105, 102]
+        );
+        // Edge lengths 0, 1, 2.
+        assert!(tok.encode("hello", 0).is_empty());
+        assert_eq!(tok.encode("hello", 1), vec![101]);
+        assert_eq!(tok.encode("hello", 2), vec![101, 102]);
     }
 }

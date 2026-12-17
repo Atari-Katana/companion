@@ -40,35 +40,54 @@ impl DeterministicLexicalEmbedder {
     #[must_use]
     pub fn embed_one(&self, text: &str) -> Vec<f32> {
         let mut vec = vec![0.0_f32; self.dims];
-        let lower = text.to_lowercase();
-        if lower.trim().is_empty() {
+        if text.trim().is_empty() {
             return vec;
         }
+        let lower = text.to_lowercase();
 
         // Word unigrams (including 1-char tokens like "C") + Unicode char trigrams + bigrams.
-        let tokens: Vec<&str> = lower
+        let mut prev_tok: Option<&str> = None;
+        let mut bigram_buf: Vec<u8> = Vec::with_capacity(64);
+        for tok in lower
             .split(|c: char| !c.is_alphanumeric())
             .filter(|t| !t.is_empty())
-            .collect();
-
-        for tok in &tokens {
+        {
             add_feature(&mut vec, tok.as_bytes(), 1.5);
-            let chars: Vec<char> = tok.chars().collect();
-            if chars.len() >= 3 {
-                for tri in chars.windows(3) {
-                    let mut buf = [0_u8; 12];
-                    let mut len = 0;
-                    for &ch in tri {
-                        let encoded = ch.encode_utf8(&mut buf[len..]);
-                        len += encoded.len();
+            if tok.is_ascii() {
+                for tri in tok.as_bytes().windows(3) {
+                    add_feature(&mut vec, tri, 0.5);
+                }
+            } else {
+                let mut win = ['\0'; 3];
+                let mut count = 0_usize;
+                for ch in tok.chars() {
+                    if count < 3 {
+                        win[count] = ch;
+                        count += 1;
+                    } else {
+                        win[0] = win[1];
+                        win[1] = win[2];
+                        win[2] = ch;
                     }
-                    add_feature(&mut vec, &buf[..len], 0.5);
+                    if count == 3 {
+                        let mut buf = [0_u8; 12];
+                        let mut len = 0;
+                        for &c in &win {
+                            let encoded = c.encode_utf8(&mut buf[len..]);
+                            len += encoded.len();
+                        }
+                        add_feature(&mut vec, &buf[..len], 0.5);
+                    }
                 }
             }
-        }
-        for pair in tokens.windows(2) {
-            let combined = format!("{} {}", pair[0], pair[1]);
-            add_feature(&mut vec, combined.as_bytes(), 1.2);
+            if let Some(prev) = prev_tok {
+                bigram_buf.clear();
+                bigram_buf.extend_from_slice(prev.as_bytes());
+                bigram_buf.push(b' ');
+                bigram_buf.extend_from_slice(tok.as_bytes());
+                add_feature(&mut vec, &bigram_buf, 1.2);
+            }
+            prev_tok = Some(tok);
         }
 
         let norm = vec.iter().map(|x| x * x).sum::<f32>().sqrt();
@@ -271,6 +290,7 @@ impl EmbeddingProvider for HybridEmbedder {
 
         let mut results: Vec<Option<Vec<f32>>> = vec![None; texts.len()];
         let mut miss_keys: Vec<String> = Vec::new();
+        let mut miss_counts: Vec<usize> = Vec::new();
         let mut miss_index_by_key: HashMap<String, usize> = HashMap::new();
         let mut slot_to_miss: Vec<(usize, usize)> = Vec::new();
 
@@ -286,11 +306,15 @@ impl EmbeddingProvider for HybridEmbedder {
                     results[slot] = Some(hit);
                     cache_hits += 1;
                 } else if let Some(&miss_idx) = miss_index_by_key.get(&key) {
+                    miss_counts[miss_idx] += 1;
                     slot_to_miss.push((slot, miss_idx));
                 } else {
                     let miss_idx = miss_keys.len();
-                    miss_index_by_key.insert(key.clone(), miss_idx);
+                    if texts.len() > 1 {
+                        miss_index_by_key.insert(key.clone(), miss_idx);
+                    }
                     miss_keys.push(key);
+                    miss_counts.push(1);
                     slot_to_miss.push((slot, miss_idx));
                 }
             }
@@ -319,13 +343,32 @@ impl EmbeddingProvider for HybridEmbedder {
                 let mut guard = self.cache.lock().map_err(|e| {
                     MemoryError::Embedding(format!("embedding cache poisoned: {e}"))
                 })?;
-                for (key, vec) in miss_keys.iter().zip(computed.iter()) {
-                    guard.insert(key.clone(), vec.clone(), cache_cap);
+                for (key, vec) in miss_keys.into_iter().zip(computed.iter()) {
+                    guard.insert(key, vec.clone(), cache_cap);
                 }
             }
 
+            let mut computed_slots: Vec<Option<Vec<f32>>> =
+                computed.into_iter().map(Some).collect();
             for (slot, miss_idx) in slot_to_miss {
-                results[slot] = Some(computed[miss_idx].clone());
+                miss_counts[miss_idx] -= 1;
+                let vec = if miss_counts[miss_idx] == 0 {
+                    computed_slots[miss_idx].take().ok_or_else(|| {
+                        MemoryError::Embedding(format!(
+                            "missing computed embedding at miss index {miss_idx}"
+                        ))
+                    })?
+                } else {
+                    computed_slots[miss_idx]
+                        .as_ref()
+                        .ok_or_else(|| {
+                            MemoryError::Embedding(format!(
+                                "missing computed embedding at miss index {miss_idx}"
+                            ))
+                        })?
+                        .clone()
+                };
+                results[slot] = Some(vec);
             }
         }
 
@@ -361,6 +404,12 @@ mod tests {
         let unrelated = emb.embed_one("Chocolate croissant pastry recipe");
         assert!(cosine(&q, &related) > cosine(&q, &unrelated));
         assert!(cosine(&q, &related) > 0.6);
+
+        // Empty / whitespace-only returns zero vector; Unicode tokens keep L2 norm == 1.
+        assert!(emb.embed_one("   \t\n ").iter().all(|&x| x == 0.0));
+        let uni = emb.embed_one("Café naïve αβγδ");
+        let norm_sq: f32 = uni.iter().map(|x| x * x).sum();
+        assert!((norm_sq - 1.0).abs() < 1e-5);
     }
 
     #[tokio::test]
@@ -380,5 +429,14 @@ mod tests {
         let guard = emb.cache.lock().unwrap();
         assert_eq!(guard.entries.len(), 64);
         assert_eq!(guard.order.len(), 64);
+    }
+
+    #[tokio::test]
+    async fn hybrid_batch_deduplicates_duplicate_misses_without_dropping_slots() {
+        let emb = HybridEmbedder::lexical_only();
+        let batch = emb.embed(&["  alpha  ", "beta", "alpha"]).await.unwrap();
+        assert_eq!(batch.len(), 3);
+        assert_eq!(batch[0], batch[2]);
+        assert_ne!(batch[0], batch[1]);
     }
 }

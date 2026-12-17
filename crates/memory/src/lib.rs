@@ -10,6 +10,7 @@
 
 pub mod bge_embedder;
 mod bge_math;
+mod bge_pool;
 pub mod bge_tokenizer;
 pub mod embedder;
 pub mod error;

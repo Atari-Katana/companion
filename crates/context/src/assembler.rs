@@ -181,15 +181,14 @@ impl ContextAssembler {
             if t.is_empty() {
                 continue;
             }
-            let cand = if op_block.is_empty() {
-                t.to_owned()
+            if op_block.is_empty() {
+                if est.estimate(t) <= op_budget {
+                    op_block.push_str(t);
+                } else if op_budget >= 4 {
+                    op_block = fit_to_token_budget(est, t, op_budget);
+                }
             } else {
-                format!("{op_block}\n\n{t}")
-            };
-            if est.estimate(&cand) <= op_budget {
-                op_block = cand;
-            } else if op_block.is_empty() && op_budget >= 4 {
-                op_block = fit_to_token_budget(est, t, op_budget);
+                append_system_section(est, &mut op_block, t, op_budget);
             }
         }
         append_system_section(est, &mut sys_content, &op_block, sys_text_budget);
@@ -216,6 +215,7 @@ impl ContextAssembler {
 
         // Priority 4: Pack completed rolling history newest-first within remaining budget.
         let mut packed_rev = Vec::new();
+        let mut history_tokens = 0_usize;
         for msg in inputs.history.iter().rev() {
             let Some(wire_msg) = to_wire_history_message(msg, policy) else {
                 continue;
@@ -223,11 +223,13 @@ impl ContextAssembler {
             let cost = est.estimate(&wire_msg.content) + 4;
             if cost <= remaining_history_budget {
                 remaining_history_budget = remaining_history_budget.saturating_sub(cost);
+                history_tokens += cost;
                 packed_rev.push(wire_msg);
             } else if packed_rev.is_empty() && remaining_history_budget > 4 {
                 let text_cap = remaining_history_budget - 4;
                 let truncated = fit_to_token_budget(est, wire_msg.content.trim(), text_cap);
                 if !truncated.is_empty() {
+                    history_tokens += est.estimate(&truncated) + 4;
                     packed_rev.push(ChatPromptMessage {
                         role: wire_msg.role,
                         content: truncated,
@@ -240,14 +242,17 @@ impl ContextAssembler {
         }
         packed_rev.reverse();
         if policy.drop_orphaned_leading_assistant {
+            let pre_drop_len = packed_rev.len();
             drop_orphaned_leading_assistants(&mut packed_rev);
+            if packed_rev.len() != pre_drop_len {
+                history_tokens = packed_rev
+                    .iter()
+                    .map(|m| est.estimate(&m.content) + 4)
+                    .sum();
+            }
         }
 
         let retained_history_turns = packed_rev.len();
-        let history_tokens: usize = packed_rev
-            .iter()
-            .map(|m| est.estimate(&m.content) + 4)
-            .sum();
 
         let mut messages =
             Vec::with_capacity(usize::from(!sys_content.is_empty()) + packed_rev.len());
@@ -300,13 +305,18 @@ fn append_system_section(
     if section.is_empty() {
         return;
     }
-    let candidate = if sys_content.is_empty() {
-        section.to_owned()
-    } else {
-        format!("{sys_content}\n\n{section}")
-    };
-    if est.estimate(&candidate) <= sys_text_budget {
-        *sys_content = candidate;
+    if sys_content.is_empty() {
+        if est.estimate(section) <= sys_text_budget {
+            sys_content.push_str(section);
+        }
+        return;
+    }
+    let prev_len = sys_content.len();
+    sys_content.reserve(2 + section.len());
+    sys_content.push_str("\n\n");
+    sys_content.push_str(section);
+    if est.estimate(sys_content) > sys_text_budget {
+        sys_content.truncate(prev_len);
     }
 }
 

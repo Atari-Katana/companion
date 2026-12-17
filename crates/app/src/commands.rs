@@ -139,7 +139,7 @@ pub(crate) async fn handle_ui_command(cmd: UiCommand, ctx: &CommandContext) {
             conversation_id,
             text,
         } => {
-            let persona_id = ctx.persona_mgr.active_snapshot().persona.id;
+            let persona_id = ctx.persona_mgr.active_persona_id();
             ctx.coordinator
                 .submit_turn(conversation_id, persona_id, text, ctx.clone());
         }
@@ -240,7 +240,7 @@ pub(crate) async fn handle_ui_command(cmd: UiCommand, ctx: &CommandContext) {
             file_id,
             allow_declined,
         } => {
-            let pid = ctx.persona_mgr.active_snapshot().persona.id;
+            let pid = ctx.persona_mgr.active_persona_id();
             let library = ctx.library.clone();
             let persona_mgr = Arc::clone(&ctx.persona_mgr);
             let memory = ctx.memory.clone();

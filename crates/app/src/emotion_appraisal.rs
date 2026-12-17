@@ -123,15 +123,11 @@ pub(crate) fn is_degenerated_response(text: &str) -> bool {
 /// Recovers a concise visible reply on the GPU fast-path when `<think>` exhausted completion tokens.
 pub(crate) async fn recover_empty_content_from_reasoning(
     client: &DreadnoughtClient,
-    original: &ChatRequest,
+    model: Option<String>,
+    last_user: &str,
     reasoning: &str,
     cancel: &CancellationToken,
 ) -> Option<(String, u32)> {
-    let last_user = original
-        .messages
-        .iter()
-        .rfind(|m| m.role == "user")
-        .map_or("Answer concisely.", |m| m.content.as_str());
     let trimmed_r = reasoning.trim();
     let tail_start = trimmed_r
         .char_indices()
@@ -152,7 +148,7 @@ pub(crate) async fn recover_empty_content_from_reasoning(
         },
     ];
     let req = ChatRequest {
-        model: original.model.clone(),
+        model,
         max_completion_tokens: Some(1024),
         temperature: Some(0.2),
         top_p: Some(0.9),

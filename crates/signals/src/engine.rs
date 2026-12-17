@@ -6,6 +6,7 @@
 //! 4. Dependencies: `chrono`, `companion-{core,storage}`, `tokio`, `tracing`, `crate::{error,lifecycle,salience}`.
 //! 5. Relationships: Triggered by `SignalEvaluatorSubscriber`, `producers`, UI commands, and Rig signal tools.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 
 use chrono::{DateTime, Local, TimeDelta, Utc};
@@ -152,7 +153,7 @@ impl SignalService {
         active_pad: Option<(PersonaId, f32, f32)>,
         now: DateTime<Utc>,
     ) -> Result<EmitOutcome, SignalError> {
-        self.emit_or_update_tracked(draft, actor, active_pad, now)
+        self.emit_or_update_tracked(draft, actor, active_pad, now, None)
             .await
             .map(|(outcome, _)| outcome)
     }
@@ -163,6 +164,7 @@ impl SignalService {
         actor: &str,
         active_pad: Option<(PersonaId, f32, f32)>,
         now: DateTime<Utc>,
+        dismiss_cache: Option<&mut HashMap<&'static str, f32>>,
     ) -> Result<(EmitOutcome, bool), SignalError> {
         let kind_key = draft.kind.kind_key();
         let rule = self.repo.load_or_default_rule(kind_key).await?;
@@ -176,7 +178,10 @@ impl SignalService {
             ));
         }
 
-        let dismiss_ratio = self.repo.dismiss_ratio(kind_key).await.unwrap_or(0.0);
+        let dismiss_ratio = match dismiss_cache {
+            Some(cache) => self.cached_dismiss_ratio(cache, kind_key).await,
+            None => self.repo.dismiss_ratio(kind_key).await.unwrap_or(0.0),
+        };
         let title = clamp_chars(draft.title.trim(), 80);
         let summary = clamp_chars(draft.summary.trim(), 240);
 

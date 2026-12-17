@@ -190,13 +190,22 @@ impl PersonaEmotionSession {
     }
 
     fn finish_affect_report(&self, before: [f32; 3]) -> EmotionDeltaReport {
-        let after = self.engine.current().pad();
+        let current = self.engine.current();
+        let after = current.pad();
         let mag = ((after[0] - before[0]).powi(2)
             + (after[1] - before[1]).powi(2)
             + (after[2] - before[2]).powi(2))
         .sqrt();
+        let basic = self.engine.current_label();
+        let ctx = CompoundContext {
+            direction: self.last_direction.clone(),
+            has_memory_cue: self.has_memory_cue,
+            basic_label: basic.name,
+        };
+        let dominant_emotion = classify_compound(current, &ctx)
+            .map_or_else(|| basic.en_name.to_owned(), |c| c.en_name.to_owned());
         EmotionDeltaReport {
-            dominant_emotion: self.inspector_view().dominant_label(),
+            dominant_emotion,
             delta_magnitude: mag,
         }
     }
@@ -359,5 +368,33 @@ mod tests {
         s2.restore_from_json(&snap_json).expect("restore");
         s2.tick_with_hour(14);
         assert_eq!(s2.inspector_view().pad, pad_after);
+    }
+
+    #[test]
+    fn finish_affect_report_matches_inspector_dominant_label() {
+        let pid = PersonaId::new();
+        let mut session = PersonaEmotionSession::new(pid, [0.0, 0.0, 0.0], 0.05);
+
+        let r1 = session.apply_user_message("Thank you! I am grateful and happy you helped me!");
+        assert_eq!(
+            r1.dominant_emotion,
+            session.inspector_view().dominant_label()
+        );
+
+        let r2 = session.apply_user_message("Remember back then when we fixed this crash?");
+        assert_eq!(
+            r2.dominant_emotion,
+            session.inspector_view().dominant_label()
+        );
+
+        let r3 = session.apply_external_appraisal(
+            EmotionState::new(-0.4, 0.4, -0.2),
+            EmotionDirection::SelfDirected,
+            false,
+        );
+        assert_eq!(
+            r3.dominant_emotion,
+            session.inspector_view().dominant_label()
+        );
     }
 }

@@ -339,6 +339,10 @@ fn publish_diagnostics(
     last_tick_at: Option<DateTime<Utc>>,
     subscribers: &Arc<Mutex<Vec<RegisteredSubscriber>>>,
 ) {
+    if diag_tx.receiver_count() == 0 {
+        return;
+    }
+
     let list = subscribers
         .lock()
         .map(|subs| {

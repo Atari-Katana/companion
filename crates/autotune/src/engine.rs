@@ -68,6 +68,7 @@ struct AutotunerState {
     best_score: f64,
     best_config: TuningConfig,
     pending: Option<PendingTrial>,
+    last_micro: Option<MicrobenchMetrics>,
     history: VecDeque<AutotuneCycleReport>,
 }
 
@@ -82,6 +83,7 @@ impl Default for AutotunerState {
             best_score: 0.0,
             best_config: TuningConfig::default(),
             pending: None,
+            last_micro: None,
             history: VecDeque::with_capacity(MAX_HISTORY_ENTRIES),
         }
     }
@@ -124,10 +126,23 @@ impl CompanionAutotuner {
         };
 
         let mut cfg = (*current_tuning()).clone();
-        let micro = cfg
-            .autotune
-            .microbench_enabled
-            .then(|| run_local_microbenchmarks(cfg.memory.bge_max_threads as usize));
+        let micro = if cfg.autotune.microbench_enabled {
+            let should_probe = guard.cycles == 0
+                || guard.last_micro.is_none()
+                || guard.cycles.is_multiple_of(12)
+                || guard
+                    .pending
+                    .as_ref()
+                    .is_some_and(|p| p.kind == TrialKind::Microbench);
+            if should_probe {
+                let measured = run_local_microbenchmarks(cfg.memory.bge_max_threads as usize);
+                guard.last_micro = Some(measured);
+            }
+            guard.last_micro
+        } else {
+            guard.last_micro = None;
+            None
+        };
 
         let score = score_objective(snap, micro.as_ref(), &cfg);
         let act = snap.activity_count();

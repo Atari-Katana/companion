@@ -17,6 +17,7 @@ pub mod repo_library;
 pub mod repo_persona;
 pub mod repo_signals;
 mod repo_signals_codec;
+mod repo_signals_queries;
 pub mod repo_tools;
 pub mod repo_verify;
 

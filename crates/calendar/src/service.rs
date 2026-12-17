@@ -148,43 +148,7 @@ impl CalendarService {
         window_end: DateTime<Utc>,
     ) -> Result<Vec<CalendarEvent>, CalendarError> {
         let base_events = self.repo.list_events().await?;
-        let mut out = Vec::new();
-        for ev in base_events {
-            if let Some(ref rule) = ev.rrule {
-                let dur = ev
-                    .ends_at
-                    .signed_duration_since(ev.starts_at)
-                    .max(chrono::Duration::zero());
-                let search_start = window_start
-                    .checked_sub_signed(dur)
-                    .unwrap_or(DateTime::<Utc>::MIN_UTC)
-                    .max(ev.starts_at);
-                if search_start <= window_end {
-                    let occs = expand_rrule_occurrences(
-                        ev.starts_at,
-                        &ev.timezone,
-                        rule,
-                        search_start,
-                        window_end,
-                        256,
-                    )?;
-                    for occ_start in occs {
-                        let mut instance = ev.clone();
-                        instance.starts_at = occ_start;
-                        instance.ends_at = occ_start
-                            .checked_add_signed(dur)
-                            .unwrap_or(DateTime::<Utc>::MAX_UTC);
-                        if instance.ends_at >= window_start && instance.starts_at <= window_end {
-                            out.push(instance);
-                        }
-                    }
-                }
-            } else if ev.ends_at >= window_start && ev.starts_at <= window_end {
-                out.push(ev);
-            }
-        }
-        out.sort_by_key(|e| e.starts_at);
-        Ok(out)
+        expand_events_in_window(base_events, window_start, window_end)
     }
 
     /// Lists all raw persisted calendar events.
@@ -402,4 +366,49 @@ impl CalendarService {
         self.repo.upsert_reminder(&rem).await?;
         Ok(rem)
     }
+}
+
+/// Expands recurring and single events from `base_events` that overlap `[window_start, window_end]`.
+pub(crate) fn expand_events_in_window(
+    base_events: Vec<CalendarEvent>,
+    window_start: DateTime<Utc>,
+    window_end: DateTime<Utc>,
+) -> Result<Vec<CalendarEvent>, CalendarError> {
+    let mut out = Vec::new();
+    for ev in base_events {
+        if let Some(ref rule) = ev.rrule {
+            let dur = ev
+                .ends_at
+                .signed_duration_since(ev.starts_at)
+                .max(chrono::Duration::zero());
+            let search_start = window_start
+                .checked_sub_signed(dur)
+                .unwrap_or(DateTime::<Utc>::MIN_UTC)
+                .max(ev.starts_at);
+            if search_start <= window_end {
+                let occs = expand_rrule_occurrences(
+                    ev.starts_at,
+                    &ev.timezone,
+                    rule,
+                    search_start,
+                    window_end,
+                    256,
+                )?;
+                for occ_start in occs {
+                    let mut instance = ev.clone();
+                    instance.starts_at = occ_start;
+                    instance.ends_at = occ_start
+                        .checked_add_signed(dur)
+                        .unwrap_or(DateTime::<Utc>::MAX_UTC);
+                    if instance.ends_at >= window_start && instance.starts_at <= window_end {
+                        out.push(instance);
+                    }
+                }
+            }
+        } else if ev.ends_at >= window_start && ev.starts_at <= window_end {
+            out.push(ev);
+        }
+    }
+    out.sort_by_key(|e| e.starts_at);
+    Ok(out)
 }

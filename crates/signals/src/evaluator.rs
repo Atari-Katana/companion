@@ -6,6 +6,8 @@
 //! 4. Dependencies: `chrono`, `companion-{core,storage}`, `crate::{engine,error,lifecycle}`.
 //! 5. Relationships: Invoked at boot (`runtime.rs`), every 5s (`SignalEvaluatorSubscriber`), and per turn (`turn_runner.rs`).
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Duration, Local, TimeDelta, Timelike, Utc};
 use chrono_tz::Tz as ChronoTz;
 use companion_core::{
@@ -20,6 +22,19 @@ use crate::lifecycle::{TransitionAction, validate_and_apply_transition};
 use crate::salience::score_signal_salience;
 
 impl SignalService {
+    pub(crate) async fn cached_dismiss_ratio(
+        &self,
+        cache: &mut HashMap<&'static str, f32>,
+        kind_key: &'static str,
+    ) -> f32 {
+        if let Some(&ratio) = cache.get(kind_key) {
+            return ratio;
+        }
+        let ratio = self.repo.dismiss_ratio(kind_key).await.unwrap_or(0.0);
+        cache.insert(kind_key, ratio);
+        ratio
+    }
+
     async fn resolve_stale_target(
         &self,
         b: &mut Signal,
@@ -124,6 +139,7 @@ impl SignalService {
     ) -> Result<TickEvaluationSummary, SignalError> {
         let mut summary = TickEvaluationSummary::default();
         let now_local = Local::now().time();
+        let mut dismiss_ratios: HashMap<&'static str, f32> = HashMap::new();
         let open = self.repo.list_open_all().await?;
 
         for mut b in open {
@@ -176,10 +192,8 @@ impl SignalService {
                 )
             {
                 let dismiss_ratio = self
-                    .repo
-                    .dismiss_ratio(b.kind.kind_key())
-                    .await
-                    .unwrap_or(0.0);
+                    .cached_dismiss_ratio(&mut dismiss_ratios, b.kind.kind_key())
+                    .await;
                 let new_salience = score_signal_salience(
                     b.scope,
                     &b.kind,
@@ -199,11 +213,8 @@ impl SignalService {
         }
 
         // Calendar escalation: 30m -> Advisory, 10m -> Actionable, <=2m -> Urgent
-        let events = self.cal_repo.list_events().await?;
+        let events = self.cal_repo.list_scheduled_events().await?;
         for ev in events {
-            if ev.status != EventStatus::Scheduled {
-                continue;
-            }
             let occurrences = match expand_upcoming_event_windows(&ev, now) {
                 Ok(list) => list,
                 Err(err) => {
@@ -245,7 +256,13 @@ impl SignalService {
                     inject_override: None,
                 };
                 let (out, changed) = self
-                    .emit_or_update_tracked(draft, "heartbeat", active_pad, now)
+                    .emit_or_update_tracked(
+                        draft,
+                        "heartbeat",
+                        active_pad,
+                        now,
+                        Some(&mut dismiss_ratios),
+                    )
                     .await?;
                 if changed {
                     summary.changed_count += 1;
@@ -259,11 +276,8 @@ impl SignalService {
         }
 
         // Task overdue evaluation
-        let tasks = self.cal_repo.list_tasks().await?;
+        let tasks = self.cal_repo.list_open_tasks_shallow().await?;
         for t in tasks {
-            if matches!(t.status, TaskStatus::Done | TaskStatus::Cancelled) {
-                continue;
-            }
             let Some(due) = t.due_at else {
                 continue;
             };
@@ -298,7 +312,13 @@ impl SignalService {
                 inject_override: None,
             };
             let (out, changed) = self
-                .emit_or_update_tracked(draft, "heartbeat", active_pad, now)
+                .emit_or_update_tracked(
+                    draft,
+                    "heartbeat",
+                    active_pad,
+                    now,
+                    Some(&mut dismiss_ratios),
+                )
                 .await?;
             if changed {
                 summary.changed_count += 1;
@@ -323,21 +343,22 @@ impl SignalService {
             return Ok(String::new());
         }
         let cfg = self.quiet_config();
-        let all = self.repo.list_for_scope(Some(persona_id), false).await?;
+        let all = self
+            .repo
+            .list_context_active_for_scope(
+                persona_id,
+                cfg.context_min_salience,
+                cfg.context_top_n.max(1),
+            )
+            .await?;
         let char_cap = token_budget.saturating_mul(4);
         let mut lines = Vec::new();
         let mut used_chars = 30_usize;
 
-        for b in all
-            .into_iter()
-            .filter(|b| {
-                b.state == SignalState::Active
-                    && b.inject_into_context
-                    && b.scope.visible_to(persona_id)
-                    && b.salience.value() >= cfg.context_min_salience
-            })
-            .take(cfg.context_top_n.max(1))
-        {
+        for b in all {
+            if !b.scope.visible_to(persona_id) {
+                continue;
+            }
             let line = format!(
                 "- [{} | {:.2}] {}: {}",
                 b.severity.label(),

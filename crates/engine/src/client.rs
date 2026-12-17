@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use companion_core::{EngineConfig, EngineHealthState};
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -33,8 +34,13 @@ impl DreadnoughtClient {
     /// Builds a new client from [`EngineConfig`].
     pub fn new(config: EngineConfig) -> Result<Self, EngineError> {
         let connect_timeout = Duration::from_secs(config.connect_timeout_secs.max(1));
+        let eng_cfg = companion_core::tuning::current_tuning().engine.clone();
+        let max_idle = usize::try_from(eng_cfg.http_pool_max_idle_per_host).unwrap_or(8);
         let http = reqwest::Client::builder()
             .connect_timeout(connect_timeout)
+            .tcp_nodelay(true)
+            .pool_max_idle_per_host(max_idle)
+            .pool_idle_timeout(Duration::from_secs(eng_cfg.http_pool_idle_timeout_secs))
             .build()?;
         Ok(Self {
             http,
@@ -139,7 +145,7 @@ impl DreadnoughtClient {
     pub async fn chat_complete(&self, req: ChatRequest) -> Result<ChatCompletion, EngineError> {
         let cfg = self.config();
         let url = format!("{}/v1/chat/completions", normalize_root_url(&cfg.base_url));
-        let payload = build_chat_body(&req, &cfg, false);
+        let payload = build_wire_chat_body(&req, &cfg, false);
         let resp = self
             .http
             .post(&url)
@@ -225,7 +231,7 @@ impl DreadnoughtClient {
     ) -> Result<mpsc::Receiver<Result<StreamEvent, EngineError>>, EngineError> {
         let cfg = self.config();
         let url = format!("{}/v1/chat/completions", normalize_root_url(&cfg.base_url));
-        let payload = build_chat_body(&req, &cfg, true);
+        let payload = build_wire_chat_body(&req, &cfg, true);
 
         let resp = tokio::select! {
             biased;
@@ -248,7 +254,14 @@ impl DreadnoughtClient {
             return Err(err);
         }
 
-        let (tx, rx) = mpsc::channel(128);
+        let cap = usize::try_from(
+            companion_core::tuning::current_tuning()
+                .engine
+                .sse_channel_capacity,
+        )
+        .unwrap_or(1024)
+        .clamp(16, 1024);
+        let (tx, rx) = mpsc::channel(cap);
         let idle_secs = cfg.stream_idle_timeout_secs.max(5);
         tokio::spawn(async move {
             drive_sse_stream(resp, idle_secs, cancel, tx).await;
@@ -328,12 +341,40 @@ fn auth_headers(api_key: Option<&str>) -> Result<HeaderMap, EngineError> {
     Ok(headers)
 }
 
-fn build_chat_body(req: &ChatRequest, cfg: &EngineConfig, stream: bool) -> Value {
-    let mut body = json!({
-        "messages": req.messages,
-        "stream": stream,
-    });
-    let effective_model = req
+#[derive(Serialize)]
+struct WireChatBody<'a> {
+    messages: &'a [ChatPromptMessage],
+    stream: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_completion_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temperature: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    top_p: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    presence_penalty: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    frequency_penalty: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    seed: Option<u64>,
+    #[serde(skip_serializing_if = "slice_is_empty")]
+    stop: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    response_format: Option<&'a Value>,
+}
+
+fn slice_is_empty(s: &[String]) -> bool {
+    s.is_empty()
+}
+
+fn build_wire_chat_body<'a>(
+    req: &'a ChatRequest,
+    cfg: &'a EngineConfig,
+    stream: bool,
+) -> WireChatBody<'a> {
+    let model = req
         .model
         .as_deref()
         .map(str::trim)
@@ -344,34 +385,19 @@ fn build_chat_body(req: &ChatRequest, cfg: &EngineConfig, stream: bool) -> Value
                 .map(str::trim)
                 .filter(|m| !m.is_empty())
         });
-    if let Some(model) = effective_model {
-        body["model"] = json!(model);
+    WireChatBody {
+        messages: &req.messages,
+        stream,
+        model,
+        max_completion_tokens: req.max_completion_tokens,
+        temperature: req.temperature,
+        top_p: req.top_p,
+        presence_penalty: req.presence_penalty,
+        frequency_penalty: req.frequency_penalty,
+        seed: req.seed,
+        stop: &req.stop,
+        response_format: req.response_format.as_ref(),
     }
-    if let Some(max_tok) = req.max_completion_tokens {
-        body["max_completion_tokens"] = json!(max_tok);
-    }
-    if let Some(temp) = req.temperature {
-        body["temperature"] = json!(temp);
-    }
-    if let Some(top_p) = req.top_p {
-        body["top_p"] = json!(top_p);
-    }
-    if let Some(presence) = req.presence_penalty {
-        body["presence_penalty"] = json!(presence);
-    }
-    if let Some(frequency) = req.frequency_penalty {
-        body["frequency_penalty"] = json!(frequency);
-    }
-    if let Some(seed) = req.seed {
-        body["seed"] = json!(seed);
-    }
-    if !req.stop.is_empty() {
-        body["stop"] = json!(req.stop);
-    }
-    if let Some(rf) = &req.response_format {
-        body["response_format"] = rf.clone();
-    }
-    body
 }
 
 async fn parse_http_error(resp: reqwest::Response) -> EngineError {

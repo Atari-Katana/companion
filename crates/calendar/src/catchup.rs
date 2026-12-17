@@ -14,7 +14,7 @@ use companion_core::{
 
 use crate::error::CalendarError;
 use crate::recurrence::expand_rrule_occurrences;
-use crate::service::{CalendarService, CatchupSummary};
+use crate::service::{CalendarService, CatchupSummary, expand_events_in_window};
 
 const CATCHUP_CURSOR_KEY: &str = "calendar_last_processed_at";
 
@@ -175,15 +175,14 @@ impl CalendarService {
         let end = now
             .checked_add_signed(delta)
             .unwrap_or(DateTime::<Utc>::MAX_UTC);
-        let events = self.list_events_in_window(now, end).await?;
-        let tasks = self.repo.list_tasks().await?;
+        let (base_events, tasks) = tokio::try_join!(
+            self.repo.list_scheduled_events(),
+            self.repo.list_open_tasks_shallow(),
+        )?;
+        let events = expand_events_in_window(base_events, now, end)?;
 
         let mut lines = Vec::new();
-        for ev in events
-            .into_iter()
-            .filter(|e| e.status == EventStatus::Scheduled)
-            .take(5)
-        {
+        for ev in events.into_iter().take(5) {
             lines.push(format!(
                 "- Event: '{}' at {} ({})",
                 ev.title,
@@ -191,11 +190,7 @@ impl CalendarService {
                 ev.timezone
             ));
         }
-        for t in tasks
-            .into_iter()
-            .filter(|t| !matches!(t.status, TaskStatus::Done | TaskStatus::Cancelled))
-            .take(5)
-        {
+        for t in tasks.into_iter().take(5) {
             let due_str = t
                 .due_at
                 .map(|d| {

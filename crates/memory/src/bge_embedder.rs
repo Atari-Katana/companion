@@ -15,9 +15,10 @@ use engram::{EmbeddingProvider, MemoryError};
 use serde::Deserialize;
 
 use crate::bge_math::{
-    add_inplace, dot_f32, gelu_inplace, l2_normalize_inplace, layer_norm_inplace, linear_forward,
-    softmax_inplace,
+    add_inplace, dot_f32, fmadd, gelu_inplace, l2_normalize_inplace, layer_norm_inplace,
+    linear_forward_into, softmax_inplace,
 };
+use crate::bge_pool::LinearExecConfig;
 use crate::bge_tokenizer::BgeWordPieceTokenizer;
 use crate::error::MemoryServiceError;
 
@@ -153,13 +154,13 @@ impl LinearLayer {
         prefix: &str,
         out_dim: usize,
         in_dim: usize,
-    ) -> Result<Self, MemoryError> {
-        Ok(Self {
+    ) -> Result<Arc<Self>, MemoryError> {
+        Ok(Arc::new(Self {
             weight: st.tensor_f32(&format!("{prefix}.weight"), &[out_dim, in_dim])?,
             bias: st.tensor_f32(&format!("{prefix}.bias"), &[out_dim])?,
             in_dim,
             out_dim,
-        })
+        }))
     }
 }
 
@@ -180,13 +181,13 @@ impl LayerNormParams {
 
 #[derive(Debug)]
 struct BertLayer {
-    query: LinearLayer,
-    key: LinearLayer,
-    value: LinearLayer,
-    attn_out: LinearLayer,
+    query: Arc<LinearLayer>,
+    key: Arc<LinearLayer>,
+    value: Arc<LinearLayer>,
+    attn_out: Arc<LinearLayer>,
     attn_ln: LayerNormParams,
-    ffn_in: LinearLayer,
-    ffn_out: LinearLayer,
+    ffn_in: Arc<LinearLayer>,
+    ffn_out: Arc<LinearLayer>,
     out_ln: LayerNormParams,
 }
 
@@ -304,10 +305,15 @@ impl BgeSmallEmbedder {
         let t0 = std::time::Instant::now();
         let model = &self.inner;
         let h = model.config.hidden_size;
-        let max_len = (companion_core::tuning::current_tuning()
-            .memory
-            .bge_max_seq_len as usize)
-            .clamp(1, model.config.max_position_embeddings);
+        let inter_dim = model.config.intermediate_size;
+        let (max_len, exec_cfg) = {
+            let tuning = companion_core::tuning::current_tuning();
+            let mem = &tuning.memory;
+            let max_len =
+                (mem.bge_max_seq_len as usize).clamp(1, model.config.max_position_embeddings);
+            let exec_cfg = LinearExecConfig::from_tuning(mem);
+            (max_len, exec_cfg)
+        };
         let ids = model.tokenizer.encode(text, max_len);
         let seq_len = ids.len();
         if seq_len == 0 {
@@ -341,32 +347,41 @@ impl BgeSmallEmbedder {
         let head_dim = h / num_heads;
         let scale = 1.0 / (head_dim as f32).sqrt();
 
+        // Pre-allocate scratch buffers once and reuse across all transformer layers.
+        let mut q = vec![0.0_f32; seq_len * h];
+        let mut k = vec![0.0_f32; seq_len * h];
+        let mut v = vec![0.0_f32; seq_len * h];
+        let mut attn = vec![0.0_f32; seq_len * h];
+        let mut scores = vec![0.0_f32; seq_len];
+        let mut proj = vec![0.0_f32; seq_len * h];
+        let mut inter = vec![0.0_f32; seq_len * inter_dim];
+        let mut ffn_out = vec![0.0_f32; seq_len * h];
+
         for layer in &model.layers {
-            let q = linear_forward(&hidden, seq_len, &layer.query);
-            let k = linear_forward(&hidden, seq_len, &layer.key);
-            let v = linear_forward(&hidden, seq_len, &layer.value);
-            let mut attn = vec![0.0_f32; seq_len * h];
-            let mut scores = vec![0.0_f32; seq_len];
+            linear_forward_into(&hidden, seq_len, &layer.query, &mut q, exec_cfg);
+            linear_forward_into(&hidden, seq_len, &layer.key, &mut k, exec_cfg);
+            linear_forward_into(&hidden, seq_len, &layer.value, &mut v, exec_cfg);
 
             for head in 0..num_heads {
                 let off = head * head_dim;
                 for i in 0..seq_len {
                     let q_i = &q[i * h + off..i * h + off + head_dim];
-                    for j in 0..seq_len {
-                        scores[j] = dot_f32(q_i, &k[j * h + off..j * h + off + head_dim]) * scale;
+                    for (j, score_j) in scores.iter_mut().enumerate().take(seq_len) {
+                        *score_j = dot_f32(q_i, &k[j * h + off..j * h + off + head_dim]) * scale;
                     }
                     softmax_inplace(&mut scores);
                     let out_i = &mut attn[i * h + off..i * h + off + head_dim];
+                    out_i.fill(0.0);
                     for (j, &prob) in scores.iter().enumerate() {
                         let v_j = &v[j * h + off..j * h + off + head_dim];
-                        for d in 0..head_dim {
-                            out_i[d] += prob * v_j[d];
+                        for (dst, &src) in out_i.iter_mut().zip(v_j.iter()) {
+                            *dst = fmadd(prob, src, *dst);
                         }
                     }
                 }
             }
 
-            let proj = linear_forward(&attn, seq_len, &layer.attn_out);
+            linear_forward_into(&attn, seq_len, &layer.attn_out, &mut proj, exec_cfg);
             add_inplace(&mut hidden, &proj);
             layer_norm_inplace(
                 &mut hidden,
@@ -376,9 +391,9 @@ impl BgeSmallEmbedder {
                 model.config.layer_norm_eps,
             );
 
-            let mut inter = linear_forward(&hidden, seq_len, &layer.ffn_in);
+            linear_forward_into(&hidden, seq_len, &layer.ffn_in, &mut inter, exec_cfg);
             gelu_inplace(&mut inter);
-            let ffn_out = linear_forward(&inter, seq_len, &layer.ffn_out);
+            linear_forward_into(&inter, seq_len, &layer.ffn_out, &mut ffn_out, exec_cfg);
             add_inplace(&mut hidden, &ffn_out);
             layer_norm_inplace(
                 &mut hidden,

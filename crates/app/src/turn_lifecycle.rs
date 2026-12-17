@@ -196,7 +196,7 @@ impl TurnFinalizer {
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
 
-        let (db_status, persisted_content, err_opt) = match effective_status {
+        let (db_status, mut persisted_content, err_opt) = match effective_status {
             TurnTerminalStatus::Completed => (MessageStatus::Completed, outcome.content, None),
             TurnTerminalStatus::Cancelled => (MessageStatus::Cancelled, outcome.content, None),
             TurnTerminalStatus::Failed(err_msg) => {
@@ -264,14 +264,23 @@ impl TurnFinalizer {
             &persisted_content,
         );
 
+        let need_post_turn = db_status == MessageStatus::Completed
+            && !self.cancel.is_cancelled()
+            && !self.shutdown.is_cancelled();
+
         let ev = match db_status {
             MessageStatus::Completed => {
                 self.state = TurnLifecycleState::Completed;
+                let final_content = if need_post_turn {
+                    persisted_content.clone()
+                } else {
+                    std::mem::take(&mut persisted_content)
+                };
                 UiEvent::StreamFinished {
                     conversation_id: self.conversation_id,
                     message_id: self.message_id,
                     turn_id: self.turn_id,
-                    final_content: persisted_content.clone(),
+                    final_content,
                     final_reasoning: reasoning_clean,
                     token_count: tok_for_db,
                 }
@@ -282,7 +291,7 @@ impl TurnFinalizer {
                     conversation_id: self.conversation_id,
                     message_id: self.message_id,
                     turn_id: self.turn_id,
-                    final_content: persisted_content.clone(),
+                    final_content: std::mem::take(&mut persisted_content),
                     final_reasoning: reasoning_clean,
                 }
             }
@@ -293,7 +302,7 @@ impl TurnFinalizer {
                     conversation_id: Some(self.conversation_id),
                     message_id: Some(self.message_id),
                     turn_id: Some(self.turn_id),
-                    final_content: Some(persisted_content.clone()),
+                    final_content: Some(std::mem::take(&mut persisted_content)),
                     final_reasoning: reasoning_clean,
                     error,
                 }
@@ -301,17 +310,14 @@ impl TurnFinalizer {
         };
         send_terminal_ui(&self.event_tx, ev, &self.shutdown).await;
 
-        if db_status == MessageStatus::Completed
-            && !self.cancel.is_cancelled()
-            && !self.shutdown.is_cancelled()
-        {
+        if need_post_turn && !self.cancel.is_cancelled() && !self.shutdown.is_cancelled() {
             Some(PostTurnRequest {
                 conversation_id: self.conversation_id,
                 persona_id: self.persona_id,
                 affect_epoch: self.affect_epoch,
-                user_text: self.user_text.clone(),
+                user_text: std::mem::take(&mut self.user_text),
                 assistant_text: persisted_content,
-                model_pref: self.model_pref.clone(),
+                model_pref: self.model_pref.take(),
                 initial_class: self.initial_class.clone(),
                 bg_cancel: self.bg_cancel.clone(),
             })
@@ -349,11 +355,20 @@ pub(crate) async fn send_cancellable_ui(
     cancel: &CancellationToken,
     shutdown: &CancellationToken,
 ) -> bool {
-    tokio::select! {
-        biased;
-        _ = cancel.cancelled() => false,
-        _ = shutdown.cancelled() => false,
-        res = tx.send(ev) => res.is_ok(),
+    if cancel.is_cancelled() || shutdown.is_cancelled() {
+        return false;
+    }
+    match tx.try_send(ev) {
+        Ok(()) => true,
+        Err(mpsc::error::TrySendError::Closed(_)) => false,
+        Err(mpsc::error::TrySendError::Full(ev)) => {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => false,
+                _ = shutdown.cancelled() => false,
+                res = tx.send(ev) => res.is_ok(),
+            }
+        }
     }
 }
 

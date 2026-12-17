@@ -107,7 +107,21 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
     )
     .await;
 
-    let history = match ctx.repo.list_messages(conversation_id).await {
+    let tuning = current_tuning();
+    let recall_cap = (tuning.memory.recall_max_results as usize).clamp(1, 32);
+    let (history_res, recall_res, schedule_res, signals_res) = tokio::join!(
+        ctx.repo.list_messages(conversation_id),
+        ctx.memory.recall_for_turn(persona_id, &text, recall_cap),
+        ctx.calendar.format_upcoming_schedule(
+            Utc::now(),
+            tuning.operations.calendar_lookahead_hours as i64,
+        ),
+        ctx.signals.format_context_block(
+            persona_id,
+            tuning.operations.signals_context_token_budget as usize,
+        ),
+    );
+    let history = match history_res {
         Ok(msgs) => msgs,
         Err(err) => {
             send_terminal_ui(
@@ -127,37 +141,17 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         }
     };
 
-    let tuning = current_tuning();
-    let snap = ctx.persona_mgr.active_snapshot();
+    let system_prompt = ctx.persona_mgr.active_system_prompt();
     let initial_class = ctx.classifier.classify(&text);
-    let recall_cap = (tuning.memory.recall_max_results as usize).clamp(1, 32);
-    let recalled_facts = match ctx
-        .memory
-        .recall_for_turn(persona_id, &text, recall_cap)
-        .await
-    {
+    let recalled_facts = match recall_res {
         Ok(facts) => facts,
         Err(err) => {
             tracing::warn!(%err, %persona_id, "Engram recall failed; continuing without memory block");
             Vec::new()
         }
     };
-    let schedule_block = ctx
-        .calendar
-        .format_upcoming_schedule(
-            Utc::now(),
-            tuning.operations.calendar_lookahead_hours as i64,
-        )
-        .await
-        .unwrap_or_default();
-    let signals_block = ctx
-        .signals
-        .format_context_block(
-            persona_id,
-            tuning.operations.signals_context_token_budget as usize,
-        )
-        .await
-        .unwrap_or_default();
+    let schedule_block = schedule_res.unwrap_or_default();
+    let signals_block = signals_res.unwrap_or_default();
 
     let eff_max = ctx.effective_max_context.load(Ordering::Relaxed);
     let budget_cfg = ContextBudgetConfig {
@@ -170,7 +164,7 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         .with_max_context_tokens(eff_max)
         .assemble_with_estimator(
             &ContextInputs {
-                persona_system_prompt: &snap.persona.system_prompt,
+                persona_system_prompt: &system_prompt,
                 emotion_prose: &emotion_view.prompt_prose,
                 operational_signals: &signals_block,
                 operational_schedule: &schedule_block,
@@ -264,7 +258,6 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         bg_cancel,
     );
 
-    let canonical_prior = build_prior_history_messages(&assembled.messages);
     let post_req = if verify_on {
         let app_data_evidence = [signals_block.trim(), schedule_block.trim()]
             .into_iter()
@@ -277,7 +270,7 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
             calendar: ctx.calendar.clone(),
             signals: ctx.signals.clone(),
             system_preamble: extract_system_preamble(&assembled.messages),
-            prior_history: canonical_prior,
+            prior_history: build_prior_history_messages(&assembled.messages),
         });
         run_verified_turn(VerifyTurnArgs {
             pipeline: ctx.verify_pipeline.clone(),
@@ -303,7 +296,7 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
             signals: ctx.signals.clone(),
             persona_mgr: Arc::clone(&ctx.persona_mgr),
             system_preamble: extract_system_preamble(&assembled.messages),
-            prior_history: canonical_prior,
+            prior_history: build_prior_history_messages(&assembled.messages),
             model_pref: ctx.model_pref.clone(),
             finalizer,
         })
@@ -348,12 +341,18 @@ async fn run_streaming_turn(
 ) -> Option<PostTurnRequest> {
     let cancel = finalizer.cancel.clone();
     let shutdown = finalizer.shutdown.clone();
+    let recovery_model = req.model.clone();
+    let recovery_user_prompt = req
+        .messages
+        .iter()
+        .rfind(|m| m.role == "user")
+        .map(|m| m.content.clone());
 
     let open_res = tokio::select! {
         biased;
         _ = cancel.cancelled() => Err(EngineError::Cancelled),
         _ = shutdown.cancelled() => Err(EngineError::Cancelled),
-        res = ctx.client.chat_stream(req.clone(), cancel.clone()) => res,
+        res = ctx.client.chat_stream(req, cancel.clone()) => res,
     };
     let mut rx = match open_res {
         Ok(rx) => rx,
@@ -377,7 +376,7 @@ async fn run_streaming_turn(
         }
     };
 
-    let (mut content, mut reasoning) = (String::new(), String::new());
+    let (mut content, mut reasoning) = (String::with_capacity(512), String::with_capacity(256));
     let mut tok_count: Option<u32> = None;
     let mut explicit_status: Option<TurnTerminalStatus> = None;
 
@@ -454,8 +453,16 @@ async fn run_streaming_turn(
         && !cancel.is_cancelled()
         && !shutdown.is_cancelled()
     {
-        if let Some((rec, extra)) =
-            recover_empty_content_from_reasoning(&ctx.client, &req, &reasoning, &cancel).await
+        if let Some((rec, extra)) = recover_empty_content_from_reasoning(
+            &ctx.client,
+            recovery_model,
+            recovery_user_prompt
+                .as_deref()
+                .unwrap_or("Answer concisely."),
+            &reasoning,
+            &cancel,
+        )
+        .await
         {
             content = rec.clone();
             tok_count = Some(tok_count.unwrap_or(0).saturating_add(extra));

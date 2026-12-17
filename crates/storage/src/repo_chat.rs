@@ -165,10 +165,11 @@ impl ChatRepository {
 
         rows.into_iter()
             .map(|r| {
-                let id_str: String = r.try_get("id")?;
-                let pid_str: String = r.try_get("persona_id")?;
-                let created_str: String = r.try_get("created_at")?;
-                let updated_str: String = r.try_get("updated_at")?;
+                let id_str: String = r.try_get(0)?;
+                let pid_str: String = r.try_get(1)?;
+                let title: String = r.try_get(2)?;
+                let created_str: String = r.try_get(3)?;
+                let updated_str: String = r.try_get(4)?;
                 Ok(ConversationRecord {
                     id: id_str
                         .parse()
@@ -182,7 +183,7 @@ impl ChatRepository {
                             details: e.to_string(),
                         }
                     })?,
-                    title: r.try_get("title")?,
+                    title,
                     created_at: parse_rfc3339("conversations.created_at", &created_str)?,
                     updated_at: parse_rfc3339("conversations.updated_at", &updated_str)?,
                 })
@@ -193,6 +194,7 @@ impl ChatRepository {
     /// Inserts a new message and updates parent conversation `updated_at` transactionally.
     pub async fn insert_message(&self, msg: &MessageRecord) -> Result<(), StorageError> {
         let now_str = msg.created_at.to_rfc3339();
+        let cid_str = msg.conversation_id.to_string();
         let mut tx = self.db.pool().begin().await?;
         let res = sqlx::query(
             "INSERT INTO messages (id, conversation_id, persona_id, role, content, reasoning_content, status, token_count, created_at)
@@ -200,7 +202,7 @@ impl ChatRepository {
              WHERE EXISTS (SELECT 1 FROM conversations WHERE id = ?2 AND persona_id = ?3);",
         )
         .bind(msg.id.to_string())
-        .bind(msg.conversation_id.to_string())
+        .bind(&cid_str)
         .bind(msg.persona_id.to_string())
         .bind(msg.role.as_str())
         .bind(&msg.content)
@@ -219,7 +221,7 @@ impl ChatRepository {
 
         sqlx::query("UPDATE conversations SET updated_at = ?1 WHERE id = ?2;")
             .bind(&now_str)
-            .bind(msg.conversation_id.to_string())
+            .bind(&cid_str)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -237,6 +239,7 @@ impl ChatRepository {
         token_count: Option<u32>,
     ) -> Result<(), StorageError> {
         let now_str = Utc::now().to_rfc3339();
+        let cid_str = conversation_id.to_string();
         let mut tx = self.db.pool().begin().await?;
         let res = sqlx::query(
             "UPDATE messages
@@ -248,7 +251,7 @@ impl ChatRepository {
         .bind(status.as_str())
         .bind(token_count.map(i64::from))
         .bind(id.to_string())
-        .bind(conversation_id.to_string())
+        .bind(&cid_str)
         .execute(&mut *tx)
         .await?;
         if res.rows_affected() == 0 {
@@ -259,7 +262,7 @@ impl ChatRepository {
 
         sqlx::query("UPDATE conversations SET updated_at = ?1 WHERE id = ?2;")
             .bind(&now_str)
-            .bind(conversation_id.to_string())
+            .bind(&cid_str)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -352,13 +355,15 @@ impl ChatRepository {
 
         rows.into_iter()
             .map(|r| {
-                let id_str: String = r.try_get("id")?;
-                let cid_str: String = r.try_get("conversation_id")?;
-                let pid_str: String = r.try_get("persona_id")?;
-                let role_str: String = r.try_get("role")?;
-                let status_str: String = r.try_get("status")?;
-                let created_str: String = r.try_get("created_at")?;
-                let tok_opt: Option<i64> = r.try_get("token_count")?;
+                let id_str: String = r.try_get(0)?;
+                let cid_str: String = r.try_get(1)?;
+                let pid_str: String = r.try_get(2)?;
+                let role_str: String = r.try_get(3)?;
+                let content: String = r.try_get(4)?;
+                let reasoning_content: Option<String> = r.try_get(5)?;
+                let status_str: String = r.try_get(6)?;
+                let tok_opt: Option<i64> = r.try_get(7)?;
+                let created_str: String = r.try_get(8)?;
                 Ok(MessageRecord {
                     id: id_str
                         .parse()
@@ -384,8 +389,8 @@ impl ChatRepository {
                             details: role_str,
                         }
                     })?,
-                    content: r.try_get("content")?,
-                    reasoning_content: r.try_get("reasoning_content")?,
+                    content,
+                    reasoning_content,
                     status: MessageStatus::parse(&status_str).ok_or_else(|| {
                         StorageError::CorruptData {
                             field: "messages.status",

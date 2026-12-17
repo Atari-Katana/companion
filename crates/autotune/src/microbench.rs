@@ -13,38 +13,57 @@ pub struct MicrobenchMetrics {
     pub best_bge_threads: usize,
 }
 
-#[inline]
-fn dot_f32_4(a: &[f32], b: &[f32]) -> f32 {
-    let (mut s0, mut s1, mut s2, mut s3) = (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
-    let (ca, ra) = a.as_chunks::<4>();
-    let (cb, rb) = b.as_chunks::<4>();
-    for (xa, xb) in ca.iter().zip(cb.iter()) {
-        s0 += xa[0] * xb[0];
-        s1 += xa[1] * xb[1];
-        s2 += xa[2] * xb[2];
-        s3 += xa[3] * xb[3];
+#[inline(always)]
+fn fmadd(a: f32, b: f32, c: f32) -> f32 {
+    #[cfg(target_feature = "fma")]
+    {
+        a.mul_add(b, c)
     }
-    let mut sum = (s0 + s1) + (s2 + s3);
+    #[cfg(not(target_feature = "fma"))]
+    {
+        a * b + c
+    }
+}
+
+#[inline]
+fn dot_f32_8(a: &[f32], b: &[f32]) -> f32 {
+    let (mut s0, mut s1, mut s2, mut s3, mut s4, mut s5, mut s6, mut s7) = (
+        0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32,
+    );
+    let (ca, ra) = a.as_chunks::<8>();
+    let (cb, rb) = b.as_chunks::<8>();
+    for (xa, xb) in ca.iter().zip(cb.iter()) {
+        s0 = fmadd(xa[0], xb[0], s0);
+        s1 = fmadd(xa[1], xb[1], s1);
+        s2 = fmadd(xa[2], xb[2], s2);
+        s3 = fmadd(xa[3], xb[3], s3);
+        s4 = fmadd(xa[4], xb[4], s4);
+        s5 = fmadd(xa[5], xb[5], s5);
+        s6 = fmadd(xa[6], xb[6], s6);
+        s7 = fmadd(xa[7], xb[7], s7);
+    }
+    let mut sum = ((s0 + s1) + (s2 + s3)) + ((s4 + s5) + (s6 + s7));
     for (&x, &y) in ra.iter().zip(rb.iter()) {
-        sum += x * y;
+        sum = fmadd(x, y, sum);
     }
     sum
 }
 
-fn time_tiled_matmul_us(threads: usize, seq_len: usize, in_dim: usize, out_dim: usize) -> f64 {
-    let x: Vec<f32> = (0..seq_len * in_dim)
-        .map(|i| ((i % 23) as f32) * 0.01)
-        .collect();
-    let w: Vec<f32> = (0..out_dim * in_dim)
-        .map(|i| ((i % 19) as f32) * 0.01)
-        .collect();
+fn time_tiled_matmul_us(
+    threads: usize,
+    seq_len: usize,
+    in_dim: usize,
+    out_dim: usize,
+    x: &[f32],
+    w: &[f32],
+) -> f64 {
     let t0 = Instant::now();
     if threads <= 1 {
         let mut out = vec![0.0_f32; seq_len * out_dim];
         for s in 0..seq_len {
             let xr = &x[s * in_dim..(s + 1) * in_dim];
             for o in 0..out_dim {
-                out[s * out_dim + o] = dot_f32_4(xr, &w[o * in_dim..(o + 1) * in_dim]);
+                out[s * out_dim + o] = dot_f32_8(xr, &w[o * in_dim..(o + 1) * in_dim]);
             }
         }
         std::hint::black_box(&out);
@@ -53,15 +72,13 @@ fn time_tiled_matmul_us(threads: usize, seq_len: usize, in_dim: usize, out_dim: 
         std::thread::scope(|scope| {
             for o_start in (0..out_dim).step_by(chunk_rows) {
                 let o_end = (o_start + chunk_rows).min(out_dim);
-                let x_ref = &x;
-                let w_ref = &w;
                 scope.spawn(move || {
                     let mut local = vec![0.0_f32; seq_len * (o_end - o_start)];
                     for s in 0..seq_len {
-                        let xr = &x_ref[s * in_dim..(s + 1) * in_dim];
+                        let xr = &x[s * in_dim..(s + 1) * in_dim];
                         for (lo, o) in (o_start..o_end).enumerate() {
                             local[s * (o_end - o_start) + lo] =
-                                dot_f32_4(xr, &w_ref[o * in_dim..(o + 1) * in_dim]);
+                                dot_f32_8(xr, &w[o * in_dim..(o + 1) * in_dim]);
                         }
                     }
                     std::hint::black_box(local);
@@ -90,11 +107,19 @@ pub fn run_local_microbenchmarks(current_threads: usize) -> MicrobenchMetrics {
         candidates.push(clamped_curr);
     }
 
+    let (seq_len, in_dim, out_dim) = (4_usize, 384_usize, 384_usize);
+    let x: Vec<f32> = (0..seq_len * in_dim)
+        .map(|i| ((i % 23) as f32) * 0.01)
+        .collect();
+    let w: Vec<f32> = (0..out_dim * in_dim)
+        .map(|i| ((i % 19) as f32) * 0.01)
+        .collect();
+
     let mut best_threads = clamped_curr;
     let mut best_us = f64::INFINITY;
     let mut current_us = 0.0_f64;
     for t in candidates {
-        let us = time_tiled_matmul_us(t, 4, 384, 384);
+        let us = time_tiled_matmul_us(t, seq_len, in_dim, out_dim, &x, &w);
         if t == clamped_curr {
             current_us = us;
         }

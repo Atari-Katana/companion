@@ -161,11 +161,11 @@ impl TelemetryPermissionHook {
     }
 
     async fn emit_and_persist(&self, rec: ToolExecutionRecord) {
-        if let Some(ref tx) = self.updates_tx {
-            let _ = tx.send(rec.clone()).await;
-        }
         if let Err(err) = self.tool_repo.upsert_execution(&rec).await {
             tracing::warn!(tool = %rec.tool_name, error = %err, "failed to persist tool execution record");
+        }
+        if let Some(ref tx) = self.updates_tx {
+            let _ = tx.send(rec).await;
         }
     }
 }

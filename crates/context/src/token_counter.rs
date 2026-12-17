@@ -7,7 +7,7 @@
 //! 5. Relationships: Exposed from `crates/context/src/lib.rs` and used by `ContextAssembler`.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 
 use companion_engine::{ChatPromptMessage, DreadnoughtClient};
@@ -25,6 +25,7 @@ struct BoundedTokenCache {
 #[derive(Debug)]
 struct CalibratedInner {
     chars_per_token_milli: AtomicU64,
+    cache_len: AtomicUsize,
     cache: RwLock<BoundedTokenCache>,
 }
 
@@ -47,6 +48,7 @@ impl CalibratedTokenCounter {
         Self {
             inner: Arc::new(CalibratedInner {
                 chars_per_token_milli: AtomicU64::new(DEFAULT_CPT_MILLI),
+                cache_len: AtomicUsize::new(0),
                 cache: RwLock::new(BoundedTokenCache::default()),
             }),
         }
@@ -110,6 +112,9 @@ impl CalibratedTokenCounter {
         let key = text.to_owned();
         guard.order.push_back(key.clone());
         guard.map.insert(key, tokens);
+        self.inner
+            .cache_len
+            .store(guard.map.len(), Ordering::Relaxed);
     }
 
     /// Queries Dreadnought `/v1/responses/input_tokens`, calibrates the EMA ratio, and returns exact tokens.
@@ -135,7 +140,8 @@ impl engram::TokenEstimator for CalibratedTokenCounter {
         if text.is_empty() {
             return 0;
         }
-        if let Ok(guard) = self.inner.cache.read()
+        if self.inner.cache_len.load(Ordering::Relaxed) > 0
+            && let Ok(guard) = self.inner.cache.read()
             && let Some(&tokens) = guard.map.get(text)
         {
             return tokens;

@@ -74,6 +74,12 @@ impl ReasoningStreamParser {
         if chunk.is_empty() {
             return Vec::new();
         }
+        if self.pending.is_empty() && !chunk.as_bytes().contains(&b'<') {
+            return vec![match self.mode {
+                ParserMode::Content => ParsedSegment::Content(chunk.to_owned()),
+                ParserMode::Thinking => ParsedSegment::Reasoning(chunk.to_owned()),
+            }];
+        }
         self.pending.push_str(chunk);
         let mut out = Vec::new();
 

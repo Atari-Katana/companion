@@ -6,9 +6,11 @@
 //! 4. Dependencies: `futures`, `reqwest`, `serde_json`, `tokio`, `tokio-util`.
 //! 5. Relationships: Split out of `crates/engine/src/client.rs` to keep modules modular and <= 500 lines.
 
+use std::borrow::Cow;
 use std::time::Duration;
 
 use futures::StreamExt;
+use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -18,7 +20,88 @@ use crate::reasoning_parser::{ParsedSegment, ReasoningStreamParser};
 use crate::types::StreamEvent;
 
 const MAX_SSE_LINE_BYTES: usize = 4 * 1024 * 1024;
+const SSE_COMPACT_THRESHOLD: usize = 4096;
 const CANCEL_TERMINAL_SEND_TIMEOUT: Duration = Duration::from_millis(250);
+
+#[derive(Deserialize)]
+struct SseChunk<'a> {
+    #[serde(default)]
+    error: Option<Value>,
+    #[serde(default)]
+    usage: Option<SseUsage>,
+    #[serde(borrow, default, deserialize_with = "deserialize_first_choice")]
+    choices: Option<SseChoice<'a>>,
+}
+
+#[derive(Deserialize)]
+struct SseUsage {
+    #[serde(default)]
+    prompt_tokens: Option<u64>,
+    #[serde(default)]
+    completion_tokens: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct SseChoice<'a> {
+    #[serde(borrow, default)]
+    finish_reason: Option<Cow<'a, str>>,
+    #[serde(borrow, default)]
+    delta: Option<SseDelta<'a>>,
+}
+
+#[derive(Deserialize)]
+struct SseDelta<'a> {
+    #[serde(borrow, default)]
+    content: Option<Cow<'a, str>>,
+    #[serde(borrow, default)]
+    reasoning_content: Option<Cow<'a, str>>,
+    #[serde(borrow, default)]
+    thinking: Option<Cow<'a, str>>,
+}
+
+fn deserialize_first_choice<'de, D>(deserializer: D) -> Result<Option<SseChoice<'de>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct FirstChoiceVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for FirstChoiceVisitor {
+        type Value = Option<SseChoice<'de>>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("null or an array of SSE choices")
+        }
+
+        fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> Result<Self::Value, A::Error> {
+            let first = seq.next_element::<SseChoice<'de>>()?;
+            while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+            Ok(first)
+        }
+    }
+
+    deserializer.deserialize_any(FirstChoiceVisitor)
+}
+
+fn decode_sse_line(mut bytes: &[u8]) -> Cow<'_, str> {
+    while let Some((&b'\r', rest)) = bytes.split_last() {
+        bytes = rest;
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(valid) => Cow::Borrowed(valid),
+        Err(_) => String::from_utf8_lossy(bytes),
+    }
+}
 
 enum LineAction {
     Continue,
@@ -42,6 +125,7 @@ pub(crate) async fn drive_sse_stream(
     let mut byte_stream = resp.bytes_stream();
     let mut parser = ReasoningStreamParser::new();
     let mut sse_buf: Vec<u8> = Vec::new();
+    let mut pos: usize = 0;
     let mut finish_reason: Option<String> = None;
 
     loop {
@@ -84,8 +168,8 @@ pub(crate) async fn drive_sse_stream(
         };
 
         sse_buf.extend_from_slice(&bytes);
-        while let Some(newline_pos) = sse_buf.iter().position(|&b| b == b'\n') {
-            if newline_pos > MAX_SSE_LINE_BYTES {
+        while let Some(rel_nl) = sse_buf[pos..].iter().position(|&b| b == b'\n') {
+            if rel_nl > MAX_SSE_LINE_BYTES {
                 let _ = send_cancellable(
                     &tx,
                     Err(EngineError::Parse(
@@ -101,12 +185,13 @@ pub(crate) async fn drive_sse_stream(
                 finish_cancelled(&mut parser, &tx).await;
                 return;
             }
-            let line_bytes: Vec<u8> = sse_buf.drain(..=newline_pos).collect();
-            let trimmed_bytes = &line_bytes[..line_bytes.len() - 1];
-            let line = String::from_utf8_lossy(trimmed_bytes)
-                .trim_end_matches('\r')
-                .to_owned();
-            match process_sse_line(&line, &mut parser, &mut finish_reason, &cancel, &tx).await {
+            let line_end = pos + rel_nl;
+            let trimmed_bytes = &sse_buf[pos..line_end];
+            pos = line_end + 1;
+            let line = decode_sse_line(trimmed_bytes);
+            match process_sse_line(line.as_ref(), &mut parser, &mut finish_reason, &cancel, &tx)
+                .await
+            {
                 LineAction::Continue => {}
                 LineAction::Done | LineAction::Closed => return,
                 LineAction::Cancelled => {
@@ -116,7 +201,14 @@ pub(crate) async fn drive_sse_stream(
                 }
             }
         }
-        if sse_buf.len() > MAX_SSE_LINE_BYTES {
+        if pos >= sse_buf.len() {
+            sse_buf.clear();
+            pos = 0;
+        } else if pos >= SSE_COMPACT_THRESHOLD {
+            sse_buf.drain(..pos);
+            pos = 0;
+        }
+        if sse_buf.len() - pos > MAX_SSE_LINE_BYTES {
             let _ = send_cancellable(
                 &tx,
                 Err(EngineError::Parse(
@@ -134,12 +226,12 @@ pub(crate) async fn drive_sse_stream(
         return;
     }
 
-    if !sse_buf.is_empty() {
-        let tail = String::from_utf8_lossy(&sse_buf)
-            .trim_end_matches('\r')
-            .to_owned();
+    if pos < sse_buf.len() {
+        let tail = decode_sse_line(&sse_buf[pos..]);
+        let action =
+            process_sse_line(tail.as_ref(), &mut parser, &mut finish_reason, &cancel, &tx).await;
         sse_buf.clear();
-        match process_sse_line(&tail, &mut parser, &mut finish_reason, &cancel, &tx).await {
+        match action {
             LineAction::Continue => {}
             LineAction::Done | LineAction::Closed => return,
             LineAction::Cancelled => {
@@ -221,9 +313,9 @@ async fn handle_sse_json(
     cancel: &CancellationToken,
     tx: &mpsc::Sender<Result<StreamEvent, EngineError>>,
 ) -> Result<LineAction, EngineError> {
-    let val: Value =
+    let chunk: SseChunk<'_> =
         serde_json::from_str(data).map_err(|e| EngineError::Parse(format!("{e}: {data}")))?;
-    if let Some(err_val) = val.get("error").filter(|v| !v.is_null()) {
+    if let Some(err_val) = chunk.error.as_ref().filter(|v| !v.is_null()) {
         let msg = err_val
             .get("message")
             .and_then(Value::as_str)
@@ -236,15 +328,13 @@ async fn handle_sse_json(
         });
     }
 
-    if let Some(usage) = val.get("usage").filter(|u| !u.is_null()) {
+    if let Some(usage) = chunk.usage {
         let prompt_tokens = usage
-            .get("prompt_tokens")
-            .and_then(Value::as_u64)
+            .prompt_tokens
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or(0);
         let completion_tokens = usage
-            .get("completion_tokens")
-            .and_then(Value::as_u64)
+            .completion_tokens
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or(0);
         match send_cancellable(
@@ -263,23 +353,19 @@ async fn handle_sse_json(
         }
     }
 
-    let Some(choice) = val
-        .get("choices")
-        .and_then(Value::as_array)
-        .and_then(|a| a.first())
-    else {
+    let Some(choice) = chunk.choices else {
         return Ok(LineAction::Continue);
     };
 
-    if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
-        *finish_reason = Some(reason.to_owned());
+    if let Some(reason) = choice.finish_reason {
+        *finish_reason = Some(reason.into_owned());
     }
 
-    if let Some(delta) = choice.get("delta") {
+    if let Some(delta) = choice.delta {
         if let Some(rc) = delta
-            .get("reasoning_content")
-            .or_else(|| delta.get("thinking"))
-            .and_then(Value::as_str)
+            .reasoning_content
+            .as_deref()
+            .or(delta.thinking.as_deref())
             && let Some(ParsedSegment::Reasoning(text)) = parser.push_reasoning_field(rc)
         {
             match send_cancellable(tx, Ok(StreamEvent::ReasoningDelta(text)), cancel).await {
@@ -288,7 +374,7 @@ async fn handle_sse_json(
                 SendStatus::Closed => return Ok(LineAction::Closed),
             }
         }
-        if let Some(content) = delta.get("content").and_then(Value::as_str) {
+        if let Some(content) = delta.content.as_deref() {
             for seg in parser.push_content(content) {
                 match emit_segment(seg, cancel, tx).await {
                     SendStatus::Sent => {}

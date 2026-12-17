@@ -148,82 +148,79 @@ impl EngramMemoryService {
         let (t0, cap) = (std::time::Instant::now(), max_results.max(1));
         let mem_cfg = current_tuning().memory.clone();
         let (p_scope, lib_scope) = (persona_scope(persona_id), library_scope());
-        let (p_empty, lib_empty) = (
-            self.is_scope_empty(&p_scope).await?,
-            self.is_scope_empty(&lib_scope).await?,
+        let (p_empty_res, lib_empty_res) = tokio::join!(
+            self.is_scope_empty(&p_scope),
+            self.is_scope_empty(&lib_scope)
         );
+        let (p_empty, lib_empty) = (p_empty_res?, lib_empty_res?);
         if p_empty && lib_empty {
             global_telemetry().record_recall(t0.elapsed().as_secs_f64() * 1000.0, false, 0);
             return Ok(Vec::new());
         }
-        let p_facts = if p_empty {
-            Vec::new()
-        } else {
-            let q = RecallQuery {
-                query: query.to_owned(),
-                scope: Some(p_scope.clone()),
-                max_results: cap,
-                as_of: None,
-                min_score: Some(mem_cfg.recall_min_score as f32),
-            };
-            self.memory.recall(&q).await?
+        let make_q = |scope: &Scope, min_score: f64| RecallQuery {
+            query: query.to_owned(),
+            scope: Some(scope.clone()),
+            max_results: cap,
+            as_of: None,
+            min_score: Some(min_score as f32),
         };
-        let lib_facts = if lib_empty {
-            Vec::new()
-        } else {
-            let q = RecallQuery {
-                query: query.to_owned(),
-                scope: Some(lib_scope.clone()),
-                max_results: cap,
-                as_of: None,
-                min_score: Some(mem_cfg.library_recall_min_score as f32),
-            };
-            self.memory.recall(&q).await?
+        let mem = &self.memory;
+        let run_q = |q: Option<RecallQuery>| async move {
+            match q {
+                Some(q) => mem.recall(&q).await,
+                None => Ok(Vec::new()),
+            }
         };
+        let (p_facts_res, lib_facts_res) = tokio::join!(
+            run_q((!p_empty).then(|| make_q(&p_scope, mem_cfg.recall_min_score))),
+            run_q((!lib_empty).then(|| make_q(&lib_scope, mem_cfg.library_recall_min_score))),
+        );
+        let (p_facts, lib_facts) = (p_facts_res?, lib_facts_res?);
+        let single_scope_hit = p_facts.is_empty() || lib_facts.is_empty();
 
-        let mut seen = HashSet::new();
-        let mut merged = Vec::new();
+        let (mut seen, mut merged) = (HashSet::new(), Vec::new());
         for f in p_facts.into_iter().chain(lib_facts) {
             if (p_scope.contains(&f.scope) || lib_scope.contains(&f.scope)) && seen.insert(f.id) {
                 merged.push(f);
             }
         }
-
         if merged.is_empty() {
             return Ok(Vec::new());
         }
+        let out = if single_scope_hit {
+            merged.truncate(cap);
+            merged
+        } else {
+            let q_vec = self.embed_single(query).await?;
+            let q_norm = crate::bge_math::dot_f32(&q_vec, &q_vec).sqrt();
+            let inv_q_norm = if q_norm > 0.0 { 1.0 / q_norm } else { 0.0 };
 
-        let mut q_vecs = self.embedder.embed(&[query]).await?;
-        let q_vec = q_vecs
-            .pop()
-            .ok_or_else(|| engram::MemoryError::Embedding("empty query embedding".to_owned()))?;
-
-        let mut scored: Vec<(f32, Fact)> = Vec::with_capacity(merged.len());
-        for f in merged {
-            let score = if f.embedding.len() == q_vec.len() {
-                cosine_vec(&q_vec, &f.embedding)
-            } else if let Some(stored) = self.vector_store.get_embedding(&f.scope, f.id)
-                && stored.len() == q_vec.len()
-            {
-                cosine_vec(&q_vec, &stored)
-            } else {
-                let mut fallback_vecs = self.embedder.embed(&[f.text.as_str()]).await?;
-                let fallback = fallback_vecs.pop().ok_or_else(|| {
-                    engram::MemoryError::Embedding("empty fallback embedding".to_owned())
-                })?;
-                cosine_vec(&q_vec, &fallback)
-            };
-            scored.push((score, f));
-        }
-        scored.sort_by(|a, b| {
-            b.0.partial_cmp(&a.0)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| b.1.created_at.cmp(&a.1.created_at))
-                .then_with(|| a.1.id.cmp(&b.1.id))
-        });
-        scored.truncate(cap);
-        global_telemetry().record_recall(t0.elapsed().as_secs_f64() * 1000.0, true, scored.len());
-        Ok(scored.into_iter().map(|(_, f)| f).collect())
+            let mut scored: Vec<(f32, Fact)> = Vec::with_capacity(merged.len());
+            for f in merged {
+                let score = if f.embedding.len() == q_vec.len() {
+                    cosine_with_q(&q_vec, inv_q_norm, &f.embedding)
+                } else if let Some(s) = self
+                    .vector_store
+                    .cosine_with_stored(&f.scope, f.id, &q_vec, q_norm)
+                {
+                    s
+                } else {
+                    let fallback = self.embed_single(&f.text).await?;
+                    cosine_with_q(&q_vec, inv_q_norm, &fallback)
+                };
+                scored.push((score, f));
+            }
+            scored.sort_by(|a, b| {
+                b.0.partial_cmp(&a.0)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| b.1.created_at.cmp(&a.1.created_at))
+                    .then_with(|| a.1.id.cmp(&b.1.id))
+            });
+            scored.truncate(cap);
+            scored.into_iter().map(|(_, f)| f).collect()
+        };
+        global_telemetry().record_recall(t0.elapsed().as_secs_f64() * 1000.0, true, out.len());
+        Ok(out)
     }
 
     /// Recalls relevant chunks strictly within the shared `~/library` scope.
@@ -334,6 +331,14 @@ impl EngramMemoryService {
         Ok(removed)
     }
 
+    async fn embed_single(&self, text: &str) -> Result<Vec<f32>, MemoryServiceError> {
+        self.embedder
+            .embed(&[text])
+            .await?
+            .pop()
+            .ok_or_else(|| engram::MemoryError::Embedding("empty embedding".to_owned()).into())
+    }
+
     async fn store_scoped_fact(
         &self,
         scope: Scope,
@@ -342,10 +347,7 @@ impl EngramMemoryService {
         category: Option<&str>,
         source: Option<&str>,
     ) -> Result<FactId, MemoryServiceError> {
-        let mut embeddings = self.embedder.embed(&[text]).await?;
-        let embedding = embeddings
-            .pop()
-            .ok_or_else(|| engram::MemoryError::Embedding("empty embedding".to_owned()))?;
+        let embedding = self.embed_single(text).await?;
 
         let mut fact = Fact::new(text, scope.clone());
         fact.tier = tier;
@@ -486,13 +488,11 @@ impl EngramMemoryService {
     }
 }
 
-fn cosine_vec(a: &[f32], b: &[f32]) -> f32 {
-    let (a_norm, b_norm) = (
-        a.iter().map(|x| x * x).sum::<f32>().sqrt(),
-        b.iter().map(|x| x * x).sum::<f32>().sqrt(),
-    );
-    if a_norm == 0.0 || b_norm == 0.0 || a.len() != b.len() {
-        return 0.0;
+fn cosine_with_q(q: &[f32], inv_q_norm: f32, b: &[f32]) -> f32 {
+    let b_norm = crate::bge_math::dot_f32(b, b).sqrt();
+    if inv_q_norm == 0.0 || b_norm == 0.0 || q.len() != b.len() {
+        0.0
+    } else {
+        crate::bge_math::dot_f32(q, b) * inv_q_norm / b_norm
     }
-    a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>() / (a_norm * b_norm)
 }

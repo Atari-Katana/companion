@@ -223,7 +223,7 @@ impl HeartbeatSubscriber for MemoryConsolidationSubscriber {
     }
 
     async fn on_tick(&self, _ctx: HeartbeatContext) -> Result<(), SubscriberError> {
-        let pid = self.persona_mgr.active_snapshot().persona.id;
+        let pid = self.persona_mgr.active_persona_id();
         let llm = DreadnoughtLlmAdapter::new(self.client.clone(), self.preferred_model.clone());
         let llm_ref: Option<&dyn LlmClient> =
             if self.client.health().await.state == EngineHealthState::Healthy {

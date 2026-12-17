@@ -199,7 +199,8 @@ pub(crate) fn fit_to_token_budget(
     let suffix = if max_tokens >= 2 { "..." } else { "" };
     let mut lo = 0_usize;
     let mut hi = text.len();
-    let mut best = String::new();
+    let mut scratch = String::new();
+    let mut best_prefix_len = 0_usize;
     while lo < hi {
         let mid = lo + (hi - lo).div_ceil(2);
         let mut end_idx = mid;
@@ -217,9 +218,11 @@ pub(crate) fn fit_to_token_budget(
         let fits = if prefix.is_empty() {
             true
         } else {
-            let candidate = format!("{prefix}{suffix}");
-            if est.estimate(&candidate) <= max_tokens {
-                best = candidate;
+            scratch.clear();
+            scratch.push_str(prefix);
+            scratch.push_str(suffix);
+            if est.estimate(&scratch) <= max_tokens {
+                best_prefix_len = prefix.len();
                 true
             } else {
                 false
@@ -231,5 +234,34 @@ pub(crate) fn fit_to_token_budget(
             hi = end_idx - 1;
         }
     }
-    best
+    if best_prefix_len == 0 {
+        String::new()
+    } else {
+        scratch.clear();
+        scratch.push_str(&text[..best_prefix_len]);
+        scratch.push_str(suffix);
+        scratch
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use engram::CharTokenEstimator;
+
+    use super::fit_to_token_budget;
+
+    #[test]
+    fn fit_to_token_budget_handles_whitespace_utf8_and_truncation() {
+        let est = CharTokenEstimator;
+        assert_eq!(fit_to_token_budget(&est, "     \n\t  ", 1), "");
+        assert_eq!(fit_to_token_budget(&est, "", 10), "");
+        assert_eq!(fit_to_token_budget(&est, "hello world", 0), "");
+
+        let utf8 = "🦀".repeat(12);
+        let fitted = fit_to_token_budget(&est, &utf8, 4);
+        assert!(fitted.ends_with("..."));
+        assert!(engram::TokenEstimator::estimate(&est, &fitted) <= 4);
+
+        assert_eq!(fit_to_token_budget(&est, "abcdefghij", 1), "abcd");
+    }
 }

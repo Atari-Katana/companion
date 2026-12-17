@@ -76,89 +76,201 @@ const NEGATION_WORDS: &[&str] = &[
     "neither",
 ];
 
-const MEMORY_CUES: &[&str] = &[
-    "remember",
-    "back then",
-    "used to",
-    "last time",
-    "previously",
-    "earlier",
-    "nostalgia",
-];
+const SINGLE_MEMORY_CUES: &[&str] = &["remember", "previously", "earlier", "nostalgia"];
+
+const PAIR_MEMORY_CUES: &[(&str, &str)] = &[("back", "then"), ("used", "to"), ("last", "time")];
+
+const fn alpha_bit(b: u8) -> u32 {
+    1_u32 << ((b.to_ascii_lowercase().wrapping_sub(b'a')) & 31)
+}
+
+const fn word_list_first_mask(words: &[&str]) -> u32 {
+    let mut mask = 0_u32;
+    let mut idx = 0;
+    while idx < words.len() {
+        let bytes = words[idx].as_bytes();
+        if !bytes.is_empty() {
+            mask |= alpha_bit(bytes[0]);
+        }
+        idx += 1;
+    }
+    mask
+}
+
+const fn positive_first_mask() -> u32 {
+    let mut mask = 0_u32;
+    let mut idx = 0;
+    while idx < POSITIVE_WORDS.len() {
+        mask |= alpha_bit(POSITIVE_WORDS[idx].0.as_bytes()[0]);
+        idx += 1;
+    }
+    mask
+}
+
+const fn negative_first_mask() -> u32 {
+    let mut mask = 0_u32;
+    let mut idx = 0;
+    while idx < NEGATIVE_WORDS.len() {
+        mask |= alpha_bit(NEGATIVE_WORDS[idx].0.as_bytes()[0]);
+        idx += 1;
+    }
+    mask
+}
+
+const POSITIVE_FIRST_MASK: u32 = positive_first_mask();
+const NEGATIVE_FIRST_MASK: u32 = negative_first_mask();
+const NEGATION_FIRST_MASK: u32 = word_list_first_mask(NEGATION_WORDS);
+const MEMORY_FIRST_MASK: u32 = word_list_first_mask(SINGLE_MEMORY_CUES);
 
 /// Deterministically maps user text to a PAD delta and [`EmotionDirection`].
 #[must_use]
 pub fn map_text_to_affect(text: &str) -> MappedAffect {
-    let lower = text.to_ascii_lowercase();
-    let tokens: Vec<&str> = lower
-        .split(|c: char| !c.is_ascii_alphabetic() && c != '\'')
-        .map(|tok| tok.trim_matches('\''))
-        .filter(|tok| !tok.is_empty())
-        .collect();
-    let normalized = format!(" {} ", tokens.join(" "));
+    let bytes = text.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
 
     let mut dp = 0.0_f32;
     let mut da = 0.0_f32;
     let mut dd = 0.0_f32;
 
-    for (idx, &tok) in tokens.iter().enumerate() {
-        let start = idx.saturating_sub(2);
-        let negated = tokens[start..idx]
-            .iter()
-            .any(|prev| NEGATION_WORDS.contains(prev));
+    let mut has_bang = false;
+    let mut has_question = false;
+    let mut prev1_negated = false;
+    let mut prev2_negated = false;
+    let mut prev_tok: &[u8] = b"";
 
-        for &(kw, p, a) in POSITIVE_WORDS {
-            if tok == kw {
-                if negated {
-                    dp -= p * 0.75;
-                    da += a.abs() * 0.25;
-                    dd -= 0.04;
-                } else {
-                    dp += p;
-                    da += a;
-                    dd += 0.04;
+    let mut direction = infer_direction(text);
+    let check_direction = direction == EmotionDirection::Neutral;
+    let mut has_user_cue = false;
+    let mut has_self_cue = false;
+    let mut has_memory_cue = direction == EmotionDirection::MemoryDirected;
+
+    while i < len {
+        while i < len {
+            let b = bytes[i];
+            if b.is_ascii_alphabetic() || b == b'\'' {
+                break;
+            }
+            if b == b'!' {
+                has_bang = true;
+            } else if b == b'?' {
+                has_question = true;
+            }
+            i += 1;
+        }
+        if i >= len {
+            break;
+        }
+
+        let mut start = i;
+        while i < len && (bytes[i].is_ascii_alphabetic() || bytes[i] == b'\'') {
+            i += 1;
+        }
+        let mut end = i;
+        while start < end && bytes[start] == b'\'' {
+            start += 1;
+        }
+        while end > start && bytes[end - 1] == b'\'' {
+            end -= 1;
+        }
+        if start >= end {
+            continue;
+        }
+
+        let tok = &bytes[start..end];
+        let first_bit = alpha_bit(tok[0]);
+        let negated = prev1_negated || prev2_negated;
+        let mut matched_affect = false;
+
+        if (POSITIVE_FIRST_MASK & first_bit) != 0 {
+            for &(kw, p, a) in POSITIVE_WORDS {
+                if tok.eq_ignore_ascii_case(kw.as_bytes()) {
+                    if negated {
+                        dp -= p * 0.75;
+                        da += a.abs() * 0.25;
+                        dd -= 0.04;
+                    } else {
+                        dp += p;
+                        da += a;
+                        dd += 0.04;
+                    }
+                    matched_affect = true;
+                    break;
                 }
             }
         }
-        for &(kw, p, a, d) in NEGATIVE_WORDS {
-            if tok == kw {
-                if negated {
-                    dp -= p * 0.35;
-                } else {
-                    dp += p;
-                    da += a;
-                    dd += d;
+
+        if !matched_affect && (NEGATIVE_FIRST_MASK & first_bit) != 0 {
+            for &(kw, p, a, d) in NEGATIVE_WORDS {
+                if tok.eq_ignore_ascii_case(kw.as_bytes()) {
+                    if negated {
+                        dp -= p * 0.35;
+                    } else {
+                        dp += p;
+                        da += a;
+                        dd += d;
+                    }
+                    matched_affect = true;
+                    break;
                 }
             }
         }
+
+        if check_direction {
+            if !has_user_cue
+                && (tok.eq_ignore_ascii_case(b"you")
+                    || tok.eq_ignore_ascii_case(b"thanks")
+                    || tok.eq_ignore_ascii_case(b"thank")
+                    || (tok.eq_ignore_ascii_case(b"me") && prev_tok.eq_ignore_ascii_case(b"help")))
+            {
+                has_user_cue = true;
+            }
+            if !has_self_cue
+                && (tok.eq_ignore_ascii_case(b"my")
+                    || (prev_tok.eq_ignore_ascii_case(b"i")
+                        && (tok.eq_ignore_ascii_case(b"did") || tok.eq_ignore_ascii_case(b"feel"))))
+            {
+                has_self_cue = true;
+            }
+        }
+
+        if !has_memory_cue
+            && (((MEMORY_FIRST_MASK & first_bit) != 0
+                && SINGLE_MEMORY_CUES
+                    .iter()
+                    .any(|kw| tok.eq_ignore_ascii_case(kw.as_bytes())))
+                || PAIR_MEMORY_CUES.iter().any(|&(first, second)| {
+                    tok.eq_ignore_ascii_case(second.as_bytes())
+                        && prev_tok.eq_ignore_ascii_case(first.as_bytes())
+                }))
+        {
+            has_memory_cue = true;
+        }
+
+        let is_neg = !matched_affect
+            && (NEGATION_FIRST_MASK & first_bit) != 0
+            && NEGATION_WORDS
+                .iter()
+                .any(|kw| tok.eq_ignore_ascii_case(kw.as_bytes()));
+        prev2_negated = prev1_negated;
+        prev1_negated = is_neg;
+        prev_tok = tok;
     }
 
-    if text.contains('!') {
+    if has_bang {
         da += 0.08;
     }
-    if text.contains('?') {
+    if has_question {
         da += 0.05;
     }
 
-    let mut direction = infer_direction(text);
-    if direction == EmotionDirection::Neutral {
-        if tokens.contains(&"you")
-            || tokens.contains(&"thanks")
-            || tokens.contains(&"thank")
-            || normalized.contains(" help me ")
-        {
+    if check_direction {
+        if has_user_cue {
             direction = EmotionDirection::UserDirected;
-        } else if normalized.contains(" i did ")
-            || tokens.contains(&"my")
-            || normalized.contains(" i feel ")
-        {
+        } else if has_self_cue {
             direction = EmotionDirection::SelfDirected;
         }
     }
-    let has_memory_cue = MEMORY_CUES
-        .iter()
-        .any(|kw| normalized.contains(&format!(" {kw} ")))
-        || direction == EmotionDirection::MemoryDirected;
 
     MappedAffect {
         delta: EmotionState::new(
@@ -185,5 +297,139 @@ mod tests {
         let neg = map_text_to_affect("This is broken and causes a crash, I am worried.");
         assert!(neg.delta.pleasure < -0.2);
         assert!(neg.delta.arousal > 0.2);
+    }
+
+    fn reference_map_text_to_affect(text: &str) -> MappedAffect {
+        const REF_MEMORY_CUES: &[&str] = &[
+            "remember",
+            "back then",
+            "used to",
+            "last time",
+            "previously",
+            "earlier",
+            "nostalgia",
+        ];
+        let lower = text.to_ascii_lowercase();
+        let tokens: Vec<&str> = lower
+            .split(|c: char| !c.is_ascii_alphabetic() && c != '\'')
+            .map(|tok| tok.trim_matches('\''))
+            .filter(|tok| !tok.is_empty())
+            .collect();
+        let normalized = format!(" {} ", tokens.join(" "));
+
+        let mut dp = 0.0_f32;
+        let mut da = 0.0_f32;
+        let mut dd = 0.0_f32;
+
+        for (idx, &tok) in tokens.iter().enumerate() {
+            let start = idx.saturating_sub(2);
+            let negated = tokens[start..idx]
+                .iter()
+                .any(|prev| NEGATION_WORDS.contains(prev));
+
+            for &(kw, p, a) in POSITIVE_WORDS {
+                if tok == kw {
+                    if negated {
+                        dp -= p * 0.75;
+                        da += a.abs() * 0.25;
+                        dd -= 0.04;
+                    } else {
+                        dp += p;
+                        da += a;
+                        dd += 0.04;
+                    }
+                }
+            }
+            for &(kw, p, a, d) in NEGATIVE_WORDS {
+                if tok == kw {
+                    if negated {
+                        dp -= p * 0.35;
+                    } else {
+                        dp += p;
+                        da += a;
+                        dd += d;
+                    }
+                }
+            }
+        }
+
+        if text.contains('!') {
+            da += 0.08;
+        }
+        if text.contains('?') {
+            da += 0.05;
+        }
+
+        let mut direction = infer_direction(text);
+        if direction == EmotionDirection::Neutral {
+            if tokens.contains(&"you")
+                || tokens.contains(&"thanks")
+                || tokens.contains(&"thank")
+                || normalized.contains(" help me ")
+            {
+                direction = EmotionDirection::UserDirected;
+            } else if normalized.contains(" i did ")
+                || tokens.contains(&"my")
+                || normalized.contains(" i feel ")
+            {
+                direction = EmotionDirection::SelfDirected;
+            }
+        }
+        let has_memory_cue = REF_MEMORY_CUES
+            .iter()
+            .any(|kw| normalized.contains(&format!(" {kw} ")))
+            || direction == EmotionDirection::MemoryDirected;
+
+        MappedAffect {
+            delta: EmotionState::new(
+                dp.clamp(-0.5, 0.5),
+                da.clamp(-0.5, 0.5),
+                dd.clamp(-0.5, 0.5),
+            ),
+            direction,
+            has_memory_cue,
+        }
+    }
+
+    #[test]
+    fn optimized_mapper_is_bit_identical_to_reference() {
+        let cases = [
+            "",
+            "   ''' ! ? ... ",
+            "Thank you, that was awesome and solved it!",
+            "I don't feel happy about this broken crash!",
+            "NOT very happy, couldn't be more frustrated!!??",
+            "Can't really say I am NOT great today",
+            "café THANK's 'happy' ''worried''",
+            "Help ' me with my issue, I did feel sad earlier",
+            "I feel angry, please help me fix it",
+            "Remember back then when we used to chat last time?",
+            "Previously, nostalgia hit me; neither happy nor sad",
+            "RELAXED and CALM 😊 — great job, thanks!",
+            "help''me i''did back''then",
+            "You shouldn't feel unhappy or disappointed!",
+        ];
+
+        for text in cases {
+            let actual = map_text_to_affect(text);
+            let expected = reference_map_text_to_affect(text);
+            assert_eq!(
+                actual.delta.pleasure.to_bits(),
+                expected.delta.pleasure.to_bits(),
+                "{text}"
+            );
+            assert_eq!(
+                actual.delta.arousal.to_bits(),
+                expected.delta.arousal.to_bits(),
+                "{text}"
+            );
+            assert_eq!(
+                actual.delta.dominance.to_bits(),
+                expected.delta.dominance.to_bits(),
+                "{text}"
+            );
+            assert_eq!(actual.direction, expected.direction, "{text}");
+            assert_eq!(actual.has_memory_cue, expected.has_memory_cue, "{text}");
+        }
     }
 }

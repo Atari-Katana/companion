@@ -6,6 +6,8 @@
 //! 4. Dependencies: `sqlx`, `chrono`, `companion-core`, `crate::{error,pool,repo_calendar_codec}`.
 //! 5. Relationships: Called by `crates/calendar`.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use companion_core::{
     CalendarEvent, EventId, EventStatus, ReminderRecord, RoutineId, RoutineRecord, TaskId,
@@ -43,13 +45,26 @@ impl CalendarRepository {
 
     /// Lists all calendar events ordered by `starts_at ASC`.
     pub async fn list_events(&self) -> Result<Vec<CalendarEvent>, StorageError> {
-        let rows = sqlx::query(
+        self.fetch_events(
             "SELECT id, title, description, starts_at, ends_at, timezone, rrule, status,
                     linked_task_id, routine_id, created_at, updated_at
              FROM calendar_events ORDER BY starts_at ASC",
         )
-        .fetch_all(self.db.pool())
-        .await?;
+        .await
+    }
+
+    /// Lists scheduled calendar events (`status = 'scheduled'`) ordered by `starts_at ASC`.
+    pub async fn list_scheduled_events(&self) -> Result<Vec<CalendarEvent>, StorageError> {
+        self.fetch_events(
+            "SELECT id, title, description, starts_at, ends_at, timezone, rrule, status,
+                    linked_task_id, routine_id, created_at, updated_at
+             FROM calendar_events WHERE status = 'scheduled' ORDER BY starts_at ASC",
+        )
+        .await
+    }
+
+    async fn fetch_events(&self, sql: &str) -> Result<Vec<CalendarEvent>, StorageError> {
+        let rows = sqlx::query(sql).fetch_all(self.db.pool()).await?;
         rows.iter().map(decode_event_row).collect()
     }
 
@@ -139,14 +154,44 @@ impl CalendarRepository {
         )
         .fetch_all(self.db.pool())
         .await?;
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let dep_rows = sqlx::query("SELECT task_id, depends_on_task_id FROM task_dependencies")
+            .fetch_all(self.db.pool())
+            .await?;
+        let mut deps_map: HashMap<TaskId, Vec<TaskId>> = HashMap::new();
+        for dr in dep_rows {
+            let tid_str: String = dr.try_get(0)?;
+            let dep_str: String = dr.try_get(1)?;
+            let tid = parse_id::<TaskId>("task_dependencies.task_id", &tid_str)?;
+            let dep_id = parse_id::<TaskId>("task_dependencies.depends_on_task_id", &dep_str)?;
+            deps_map.entry(tid).or_default().push(dep_id);
+        }
         let mut out = Vec::with_capacity(rows.len());
         for r in &rows {
             let tid_str: String = r.try_get("id")?;
             let tid = parse_id::<TaskId>("tasks.id", &tid_str)?;
-            let deps = self.list_dependencies(tid).await?;
+            let deps = deps_map.remove(&tid).unwrap_or_default();
             out.push(decode_task_row(r, deps)?);
         }
         Ok(out)
+    }
+
+    /// Lists open tasks (`status NOT IN ('done', 'cancelled')`) without querying `task_dependencies`.
+    pub async fn list_open_tasks_shallow(&self) -> Result<Vec<TaskRecord>, StorageError> {
+        let rows = sqlx::query(
+            "SELECT id, title, description, priority, due_at, status, parent_task_id,
+                    linked_event_id, routine_id, completed_at, created_at, updated_at
+             FROM tasks
+             WHERE status NOT IN ('done', 'cancelled')
+             ORDER BY COALESCE(due_at, '9999-12-31T23:59:59Z') ASC, created_at ASC",
+        )
+        .fetch_all(self.db.pool())
+        .await?;
+        rows.iter()
+            .map(|r| decode_task_row(r, Vec::new()))
+            .collect()
     }
 
     /// Lists dependency IDs that `task_id` blocks on.

@@ -105,6 +105,26 @@ impl ScopedSqliteVectorStore {
         }
     }
 
+    /// Computes cosine similarity between `query` (with precomputed L2 norm `q_norm`) and the stored
+    /// embedding for `id` within `scope`, returning `None` if missing or dimension-mismatched.
+    #[must_use]
+    pub fn cosine_with_stored(
+        &self,
+        scope: &Scope,
+        id: FactId,
+        query: &[f32],
+        q_norm: f32,
+    ) -> Option<f32> {
+        let key = scope_partition_key(scope);
+        let guard = self.partitions.read().ok()?;
+        let entry = guard.get(&key)?.get(&id)?;
+        if entry.embedding.len() != query.len() {
+            return None;
+        }
+        let inv_q_norm = if q_norm > 0.0 { 1.0 / q_norm } else { 0.0 };
+        Some(cosine_with_precomputed_q(query, inv_q_norm, entry))
+    }
+
     /// Returns a cloned copy of the stored embedding vector for `id` within `scope`, if present.
     #[must_use]
     pub fn get_embedding(&self, scope: &Scope, id: FactId) -> Option<Vec<f32>> {
@@ -241,15 +261,33 @@ fn decode_f32_blob(blob: &[u8]) -> Vec<f32> {
 }
 
 fn compute_norm(v: &[f32]) -> f32 {
-    v.iter().map(|x| x * x).sum::<f32>().sqrt()
+    crate::bge_math::dot_f32(v, v).sqrt()
 }
 
-fn cosine_similarity(a: &[f32], a_norm: f32, b: &[f32], b_norm: f32) -> f32 {
-    if a_norm == 0.0 || b_norm == 0.0 {
+#[inline]
+fn cosine_with_precomputed_q(query: &[f32], inv_q_norm: f32, entry: &StoredVector) -> f32 {
+    if inv_q_norm == 0.0 || entry.norm == 0.0 || entry.embedding.len() != query.len() {
         return 0.0;
     }
-    let dot: f32 = a.iter().zip(b.iter()).map(|(x, y)| x * y).sum();
-    dot / (a_norm * b_norm)
+    crate::bge_math::dot_f32(query, &entry.embedding) * inv_q_norm / entry.norm
+}
+
+fn scan_bucket<'a>(
+    bucket: &'a HashMap<FactId, StoredVector>,
+    query: &[f32],
+    inv_q_norm: f32,
+    min_score: f32,
+    out: &mut Vec<(f32, &'a StoredVector)>,
+) {
+    for entry in bucket.values() {
+        if entry.embedding.len() != query.len() {
+            continue;
+        }
+        let score = cosine_with_precomputed_q(query, inv_q_norm, entry);
+        if score >= min_score {
+            out.push((score, entry));
+        }
+    }
 }
 
 #[async_trait]
@@ -332,7 +370,11 @@ impl VectorStore for ScopedSqliteVectorStore {
                 query.len()
             )));
         }
+        if top_k == 0 {
+            return Ok(Vec::new());
+        }
         let q_norm = compute_norm(query);
+        let inv_q_norm = if q_norm > 0.0 { 1.0 / q_norm } else { 0.0 };
         let min_score = filter.min_score.unwrap_or(f32::NEG_INFINITY);
 
         let guard = self
@@ -340,51 +382,47 @@ impl VectorStore for ScopedSqliteVectorStore {
             .read()
             .map_err(|e| MemoryError::Database(format!("vector lock poisoned: {e}")))?;
 
-        let mut matches = Vec::new();
-        let scan_bucket = |bucket: &HashMap<FactId, StoredVector>, out: &mut Vec<VectorMatch>| {
-            for entry in bucket.values() {
-                if entry.embedding.len() != query.len() {
-                    continue;
-                }
-                let score = cosine_similarity(query, q_norm, &entry.embedding, entry.norm);
-                if score >= min_score {
-                    out.push(VectorMatch {
-                        id: entry.id,
-                        score,
-                        metadata: entry.metadata.clone(),
-                    });
-                }
-            }
-        };
-
+        let mut candidates: Vec<(f32, &StoredVector)> = Vec::new();
         if let Some(scope) = &filter.scope {
             if scope.user_id.is_some() {
                 let key = scope_partition_key(scope);
                 if let Some(bucket) = guard.get(&key) {
-                    scan_bucket(bucket, &mut matches);
+                    candidates.reserve(bucket.len());
+                    scan_bucket(bucket, query, inv_q_norm, min_score, &mut candidates);
                 }
             } else {
                 let org_prefix = format!("{}:", scope.org_id);
                 for (k, bucket) in guard.iter() {
                     if k.starts_with(&org_prefix) {
-                        scan_bucket(bucket, &mut matches);
+                        scan_bucket(bucket, query, inv_q_norm, min_score, &mut candidates);
                     }
                 }
             }
         } else {
             for bucket in guard.values() {
-                scan_bucket(bucket, &mut matches);
+                scan_bucket(bucket, query, inv_q_norm, min_score, &mut candidates);
             }
         }
 
-        matches.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
+        let cmp = |a: &(f32, &StoredVector), b: &(f32, &StoredVector)| {
+            b.0.partial_cmp(&a.0)
                 .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.id.cmp(&b.id))
-        });
-        matches.truncate(top_k);
-        Ok(matches)
+                .then_with(|| a.1.id.cmp(&b.1.id))
+        };
+        if candidates.len() > top_k {
+            candidates.select_nth_unstable_by(top_k, cmp);
+            candidates.truncate(top_k);
+        }
+        candidates.sort_by(cmp);
+
+        Ok(candidates
+            .into_iter()
+            .map(|(score, entry)| VectorMatch {
+                id: entry.id,
+                score,
+                metadata: entry.metadata.clone(),
+            })
+            .collect())
     }
 
     async fn delete(&self, id: FactId) -> Result<(), MemoryError> {
@@ -435,3 +473,7 @@ impl VectorStore for ScopedSqliteVectorStore {
         Ok(res.rows_affected())
     }
 }
+
+#[cfg(test)]
+#[path = "vector_store_tests.rs"]
+mod tests;

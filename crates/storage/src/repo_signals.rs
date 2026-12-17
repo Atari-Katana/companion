@@ -7,23 +7,25 @@
 //! 5. Relationships: Owned by `SignalService` in `crates/signals`.
 
 use chrono::{DateTime, Utc};
-use companion_core::{PersonaId, Signal, SignalEvent, SignalId, SignalRule, SignalScope};
+use companion_core::{PersonaId, Signal, SignalId, SignalScope};
 use sqlx::Row;
 
 use crate::error::StorageError;
 use crate::pool::Database;
-use crate::repo_signals_codec::{
-    decode_event_row, decode_rule_row, decode_signal_row, encode_json, parse_dt,
-};
+use crate::repo_signals_codec::{decode_signal_row, encode_json, parse_dt};
 
-const SELECT_SIGNAL_COLS: &str = "id, scope_key, kind_key, kind_json, severity, state_kind, state_json, \
-     salience, dedup_key, title, summary, source_ref_json, created_at, updated_at, expires_at, \
-     escalation_count, inject_into_context";
+macro_rules! select_signal_cols {
+    () => {
+        "id, scope_key, kind_key, kind_json, severity, state_kind, state_json, \
+         salience, dedup_key, title, summary, source_ref_json, created_at, updated_at, expires_at, \
+         escalation_count, inject_into_context"
+    };
+}
 
 /// SQLite repository managing `signals`, `signal_events`, and `signal_rules`.
 #[derive(Debug, Clone)]
 pub struct SignalRepository {
-    db: Database,
+    pub(crate) db: Database,
 }
 
 impl SignalRepository {
@@ -192,8 +194,12 @@ impl SignalRepository {
 
     /// Loads one signal by ID.
     pub async fn get_signal(&self, id: SignalId) -> Result<Option<Signal>, StorageError> {
-        let sql = format!("SELECT {SELECT_SIGNAL_COLS} FROM signals WHERE id = ?1");
-        let row = sqlx::query(&sql)
+        const SQL: &str = concat!(
+            "SELECT ",
+            select_signal_cols!(),
+            " FROM signals WHERE id = ?1"
+        );
+        let row = sqlx::query(SQL)
             .bind(id.to_string())
             .fetch_optional(self.db.pool())
             .await?;
@@ -205,12 +211,14 @@ impl SignalRepository {
         &self,
         dedup_key: &str,
     ) -> Result<Option<Signal>, StorageError> {
-        let sql = format!(
-            "SELECT {SELECT_SIGNAL_COLS} FROM signals
+        const SQL: &str = concat!(
+            "SELECT ",
+            select_signal_cols!(),
+            " FROM signals
              WHERE dedup_key = ?1 AND state_kind IN ('active', 'acknowledged', 'snoozed')
              LIMIT 1"
         );
-        let row = sqlx::query(&sql)
+        let row = sqlx::query(SQL)
             .bind(dedup_key)
             .fetch_optional(self.db.pool())
             .await?;
@@ -223,13 +231,15 @@ impl SignalRepository {
         scope: SignalScope,
         dedup_key: &str,
     ) -> Result<Option<Signal>, StorageError> {
-        let sql = format!(
-            "SELECT {SELECT_SIGNAL_COLS} FROM signals
+        const SQL: &str = concat!(
+            "SELECT ",
+            select_signal_cols!(),
+            " FROM signals
              WHERE scope_key = ?1 AND dedup_key = ?2
                AND state_kind IN ('active', 'acknowledged', 'snoozed')
              LIMIT 1"
         );
-        let row = sqlx::query(&sql)
+        let row = sqlx::query(SQL)
             .bind(scope.scope_key())
             .bind(dedup_key)
             .fetch_optional(self.db.pool())
@@ -243,27 +253,45 @@ impl SignalRepository {
         persona_id: Option<PersonaId>,
         include_terminal: bool,
     ) -> Result<Vec<Signal>, StorageError> {
-        let scope_clause = if persona_id.is_some() {
-            "(scope_key = 'global' OR scope_key = ?1)"
-        } else {
-            "scope_key = 'global'"
+        const SQL_PERSONA_ALL: &str = concat!(
+            "SELECT ",
+            select_signal_cols!(),
+            " FROM signals
+             WHERE (scope_key = 'global' OR scope_key = ?1)
+             ORDER BY salience DESC, updated_at DESC
+             LIMIT 200"
+        );
+        const SQL_GLOBAL_ALL: &str = concat!(
+            "SELECT ",
+            select_signal_cols!(),
+            " FROM signals
+             WHERE scope_key = 'global'
+             ORDER BY salience DESC, updated_at DESC
+             LIMIT 200"
+        );
+        const SQL_PERSONA_OPEN: &str = concat!(
+            "SELECT ",
+            select_signal_cols!(),
+            " FROM signals
+             WHERE state_kind IN ('active', 'acknowledged', 'snoozed')
+               AND (scope_key = 'global' OR scope_key = ?1)
+             ORDER BY salience DESC, updated_at DESC"
+        );
+        const SQL_GLOBAL_OPEN: &str = concat!(
+            "SELECT ",
+            select_signal_cols!(),
+            " FROM signals
+             WHERE state_kind IN ('active', 'acknowledged', 'snoozed')
+               AND scope_key = 'global'
+             ORDER BY salience DESC, updated_at DESC"
+        );
+        let sql = match (persona_id.is_some(), include_terminal) {
+            (true, true) => SQL_PERSONA_ALL,
+            (false, true) => SQL_GLOBAL_ALL,
+            (true, false) => SQL_PERSONA_OPEN,
+            (false, false) => SQL_GLOBAL_OPEN,
         };
-        let sql = if include_terminal {
-            format!(
-                "SELECT {SELECT_SIGNAL_COLS} FROM signals
-                 WHERE {scope_clause}
-                 ORDER BY salience DESC, updated_at DESC
-                 LIMIT 200"
-            )
-        } else {
-            format!(
-                "SELECT {SELECT_SIGNAL_COLS} FROM signals
-                 WHERE state_kind IN ('active', 'acknowledged', 'snoozed')
-                   AND {scope_clause}
-                 ORDER BY salience DESC, updated_at DESC"
-            )
-        };
-        let mut query = sqlx::query(&sql);
+        let mut query = sqlx::query(sql);
         if let Some(pid) = persona_id {
             query = query.bind(format!("persona:{pid}"));
         }
@@ -271,29 +299,45 @@ impl SignalRepository {
         rows.iter().map(decode_signal_row).collect()
     }
 
-    /// Lists all non-terminal signals across all scopes (for heartbeat maintenance & startup reconciliation).
-    pub async fn list_open_all(&self) -> Result<Vec<Signal>, StorageError> {
-        let sql = format!(
-            "SELECT {SELECT_SIGNAL_COLS} FROM signals
-             WHERE state_kind IN ('active', 'acknowledged', 'snoozed')
-             ORDER BY updated_at ASC"
+    /// Lists context-eligible active signals visible to `persona_id` above `min_salience`, capped at `limit`.
+    pub async fn list_context_active_for_scope(
+        &self,
+        persona_id: PersonaId,
+        min_salience: f32,
+        limit: usize,
+    ) -> Result<Vec<Signal>, StorageError> {
+        const SQL: &str = concat!(
+            "SELECT ",
+            select_signal_cols!(),
+            " FROM signals
+             WHERE state_kind = 'active'
+               AND inject_into_context = 1
+               AND salience >= ?1
+               AND (scope_key = 'global' OR scope_key = ?2)
+             ORDER BY salience DESC, updated_at DESC
+             LIMIT ?3"
         );
-        let rows = sqlx::query(&sql).fetch_all(self.db.pool()).await?;
+        let limit_i64 = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = sqlx::query(SQL)
+            .bind(f64::from(min_salience))
+            .bind(format!("persona:{persona_id}"))
+            .bind(limit_i64)
+            .fetch_all(self.db.pool())
+            .await?;
         rows.iter().map(decode_signal_row).collect()
     }
 
-    /// Returns chronological audit log events for `signal_id`.
-    pub async fn list_events(&self, signal_id: SignalId) -> Result<Vec<SignalEvent>, StorageError> {
-        let rows = sqlx::query(
-            "SELECT event_id, signal_id, from_state, to_state, actor, reason, timestamp
-             FROM signal_events
-             WHERE signal_id = ?1
-             ORDER BY timestamp ASC, rowid ASC",
-        )
-        .bind(signal_id.to_string())
-        .fetch_all(self.db.pool())
-        .await?;
-        rows.iter().map(decode_event_row).collect()
+    /// Lists all non-terminal signals across all scopes (for heartbeat maintenance & startup reconciliation).
+    pub async fn list_open_all(&self) -> Result<Vec<Signal>, StorageError> {
+        const SQL: &str = concat!(
+            "SELECT ",
+            select_signal_cols!(),
+            " FROM signals
+             WHERE state_kind IN ('active', 'acknowledged', 'snoozed')
+             ORDER BY updated_at ASC"
+        );
+        let rows = sqlx::query(SQL).fetch_all(self.db.pool()).await?;
+        rows.iter().map(decode_signal_row).collect()
     }
 
     /// Returns the most recent `updated_at` timestamp among terminal signals of `kind_key` (for cooldown gating).
@@ -348,14 +392,16 @@ impl SignalRepository {
         scope: SignalScope,
         dedup_key: &str,
     ) -> Result<Option<Signal>, StorageError> {
-        let sql = format!(
-            "SELECT {SELECT_SIGNAL_COLS} FROM signals
+        const SQL: &str = concat!(
+            "SELECT ",
+            select_signal_cols!(),
+            " FROM signals
              WHERE scope_key = ?1 AND dedup_key = ?2
                AND state_kind IN ('resolved', 'dismissed', 'expired')
              ORDER BY updated_at DESC
              LIMIT 1"
         );
-        let row = sqlx::query(&sql)
+        let row = sqlx::query(SQL)
             .bind(scope.scope_key())
             .bind(dedup_key)
             .fetch_optional(self.db.pool())
@@ -382,52 +428,5 @@ impl SignalRepository {
             return Ok(0.0);
         }
         Ok((dismissed as f32 / total as f32).clamp(0.0, 1.0))
-    }
-
-    /// Fetches all persisted per-kind rules.
-    pub async fn list_rules(&self) -> Result<Vec<SignalRule>, StorageError> {
-        let rows = sqlx::query(
-            "SELECT kind_key, enabled, min_severity, cooldown_secs, quiet_hours_bypass, inject_into_context
-             FROM signal_rules
-             ORDER BY kind_key ASC",
-        )
-        .fetch_all(self.db.pool())
-        .await?;
-        rows.iter().map(decode_rule_row).collect()
-    }
-
-    /// Loads rule for `kind_key` or returns `SignalRule::default_for_kind(kind_key)`.
-    pub async fn load_or_default_rule(&self, kind_key: &str) -> Result<SignalRule, StorageError> {
-        let row = sqlx::query(
-            "SELECT kind_key, enabled, min_severity, cooldown_secs, quiet_hours_bypass, inject_into_context
-             FROM signal_rules
-             WHERE kind_key = ?1",
-        )
-        .bind(kind_key)
-        .fetch_optional(self.db.pool())
-        .await?;
-
-        match row {
-            Some(ref r) => decode_rule_row(r),
-            None => Ok(SignalRule::default_for_kind(kind_key)),
-        }
-    }
-
-    /// Inserts or updates a per-kind signal rule.
-    pub async fn upsert_rule(&self, rule: &SignalRule) -> Result<(), StorageError> {
-        sqlx::query(
-            "INSERT OR REPLACE INTO signal_rules (
-                kind_key, enabled, min_severity, cooldown_secs, quiet_hours_bypass, inject_into_context
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        )
-        .bind(&rule.kind_key)
-        .bind(i64::from(rule.enabled))
-        .bind(rule.min_severity.as_i64())
-        .bind(rule.cooldown_secs)
-        .bind(i64::from(rule.quiet_hours_bypass))
-        .bind(i64::from(rule.inject_into_context))
-        .execute(self.db.pool())
-        .await?;
-        Ok(())
     }
 }

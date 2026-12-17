@@ -85,7 +85,11 @@ impl Database {
             .journal_mode(SqliteJournalMode::Wal)
             .synchronous(SqliteSynchronous::Normal)
             .foreign_keys(true)
-            .busy_timeout(Duration::from_millis(busy_timeout_ms.max(500)));
+            .busy_timeout(Duration::from_millis(busy_timeout_ms.max(500)))
+            .pragma("cache_size", "-4096")
+            .pragma("temp_store", "MEMORY")
+            .pragma("mmap_size", "67108864")
+            .pragma("wal_autocheckpoint", "1000");
 
         let pool = SqlitePoolOptions::new()
             .max_connections(8)
@@ -99,7 +103,8 @@ impl Database {
     pub async fn open_in_memory() -> Result<Self, StorageError> {
         let opts = SqliteConnectOptions::from_str("sqlite::memory:")?
             .foreign_keys(true)
-            .synchronous(SqliteSynchronous::Normal);
+            .synchronous(SqliteSynchronous::Normal)
+            .pragma("temp_store", "MEMORY");
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(opts)

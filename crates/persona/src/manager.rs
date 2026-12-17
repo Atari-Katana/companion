@@ -103,6 +103,38 @@ impl PersonaManager {
         snapshot_from_session(&guard)
     }
 
+    /// Returns the ID of the currently active persona without cloning the session snapshot.
+    #[must_use]
+    pub fn active_persona_id(&self) -> PersonaId {
+        self.active
+            .read()
+            .expect("active persona lock poisoned")
+            .persona
+            .id
+    }
+
+    /// Returns the system prompt of the currently active persona without cloning the session snapshot.
+    #[must_use]
+    pub fn active_system_prompt(&self) -> String {
+        self.active
+            .read()
+            .expect("active persona lock poisoned")
+            .persona
+            .system_prompt
+            .clone()
+    }
+
+    /// Returns the title of `conversation_id` if present in the active persona's conversation list.
+    #[must_use]
+    pub fn active_conversation_title(&self, conversation_id: ConversationId) -> Option<String> {
+        let guard = self.active.read().expect("active persona lock poisoned");
+        guard
+            .conversations
+            .iter()
+            .find(|c| c.id == conversation_id)
+            .map(|c| c.title.clone())
+    }
+
     /// Lists all personas in storage.
     pub async fn list_personas(&self) -> Result<Vec<PersonaRecord>, PersonaError> {
         Ok(self.persona_repo.list_personas().await?)

@@ -83,7 +83,11 @@ impl HeartbeatSubscriber for AutotuneHeartbeatSubscriber {
             return Ok(());
         }
 
-        let report = self.tuner.run_cycle(ctx.tick_seq);
+        let tuner = Arc::clone(&self.tuner);
+        let seq = ctx.tick_seq;
+        let report = tokio::task::spawn_blocking(move || tuner.run_cycle(seq))
+            .await
+            .map_err(|e| SubscriberError::Failed(e.to_string()))?;
         let tuned_key = report
             .next_trial_key
             .clone()

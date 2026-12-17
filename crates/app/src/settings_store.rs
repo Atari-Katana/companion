@@ -119,6 +119,11 @@ pub(crate) async fn maybe_auto_rename_conversation(
     user_text: &str,
     ctx: &CommandContext,
 ) {
+    if let Some(title) = ctx.persona_mgr.active_conversation_title(conversation_id)
+        && !matches!(title.as_str(), "General" | "New Chat")
+    {
+        return;
+    }
     let Ok(convs) = ctx.repo.list_conversations(persona_id).await else {
         return;
     };
