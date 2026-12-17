@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use companion_calendar::CalendarService;
 use companion_context::{CalibratedTokenCounter, PersistenceClassifier};
+use companion_core::perf::PerfRecorder;
 use companion_core::{ConversationId, TypographyConfig, VoiceMetadata};
 use companion_engine::DreadnoughtClient;
 use companion_library::LibraryService;
@@ -61,6 +62,7 @@ pub(crate) struct CommandContext {
     pub pinned_max_context: Option<usize>,
     pub effective_max_context: Arc<AtomicUsize>,
     pub token_counter: CalibratedTokenCounter,
+    pub perf_recorder: Arc<PerfRecorder>,
     pub shutdown: CancellationToken,
 }
 

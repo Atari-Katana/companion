@@ -12,11 +12,14 @@ pub mod client;
 pub mod error;
 pub mod reasoning_parser;
 mod sse;
+mod sse_wire;
+pub mod timing;
 pub mod types;
 
 pub use client::{DreadnoughtClient, default_chat_stop_sequences, normalize_root_url};
 pub use error::EngineError;
 pub use reasoning_parser::{ParsedSegment, ReasoningStreamParser};
+pub use timing::{StreamTimingSink, StreamTimingSnapshot};
 pub use types::{
     ChatCompletion, ChatPromptMessage, ChatRequest, EngineHealthReport, ModelInfo, StreamEvent,
 };

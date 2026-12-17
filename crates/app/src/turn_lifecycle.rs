@@ -6,16 +6,20 @@
 //! 4. Dependencies: `tokio`, `tokio-util`, `tracing`, `companion-{core,context,storage,ui}`.
 //! 5. Relationships: Shared by `turn_runner.rs`, `agent_runner.rs`, `verify_runner.rs`, and `turn_coordinator.rs`.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use companion_context::ClassificationDecision;
+use companion_core::perf::PerfRecorder;
 use companion_core::{ConversationId, MessageId, MessageStatus, PersonaId, TurnId};
+use companion_engine::StreamTimingSink;
 use companion_storage::ChatRepository;
 use companion_ui::UiEvent;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::emotion_appraisal::record_turn_telemetry;
+use crate::turn_perf::{TurnPerfTracker, TurnTraceMeta};
 
 const TERMINAL_UI_SEND_TIMEOUT: Duration = Duration::from_millis(500);
 
@@ -60,6 +64,9 @@ pub(crate) struct TurnOutcome {
 
 /// Approved background post-turn work emitted only after successful DB finalization.
 pub(crate) struct PostTurnRequest {
+    pub turn_id: TurnId,
+    pub perf_t0: Instant,
+    pub perf_recorder: Option<Arc<PerfRecorder>>,
     pub conversation_id: ConversationId,
     pub persona_id: PersonaId,
     pub affect_epoch: u64,
@@ -85,11 +92,19 @@ pub(crate) struct TurnFinalizer {
     pub model_pref: Option<String>,
     pub turn_t0: Instant,
     pub first_ms: Option<f64>,
+    pub first_delivered_at: Option<Instant>,
     pub repo: ChatRepository,
     pub event_tx: mpsc::Sender<UiEvent>,
     pub cancel: CancellationToken,
     pub shutdown: CancellationToken,
     pub bg_cancel: CancellationToken,
+    perf_recorder: Option<Arc<PerfRecorder>>,
+    perf_tracker: Option<TurnPerfTracker>,
+    stream_timing: Option<Arc<StreamTimingSink>>,
+    recalled_facts: usize,
+    history_loaded: usize,
+    history_retained: usize,
+    prompt_tokens: Option<u32>,
     finalized: bool,
 }
 
@@ -125,13 +140,44 @@ impl TurnFinalizer {
             model_pref,
             turn_t0,
             first_ms: None,
+            first_delivered_at: None,
             repo,
             event_tx,
             cancel,
             shutdown,
             bg_cancel,
+            perf_recorder: None,
+            perf_tracker: None,
+            stream_timing: None,
+            recalled_facts: 0,
+            history_loaded: 0,
+            history_retained: 0,
+            prompt_tokens: None,
             finalized: false,
         }
+    }
+
+    pub(crate) fn attach_perf(
+        &mut self,
+        recorder: Arc<PerfRecorder>,
+        tracker: TurnPerfTracker,
+        recalled_facts: usize,
+        history_loaded: usize,
+        history_retained: usize,
+    ) {
+        self.perf_recorder = Some(recorder);
+        self.perf_tracker = Some(tracker);
+        self.recalled_facts = recalled_facts;
+        self.history_loaded = history_loaded;
+        self.history_retained = history_retained;
+    }
+
+    pub(crate) fn set_stream_timing(&mut self, sink: Arc<StreamTimingSink>) {
+        self.stream_timing = Some(sink);
+    }
+
+    pub(crate) fn set_prompt_tokens(&mut self, prompt_tokens: u32) {
+        self.prompt_tokens = Some(prompt_tokens);
     }
 
     pub(crate) async fn emit_content_delta(&mut self, delta: String) -> bool {
@@ -141,7 +187,7 @@ impl TurnFinalizer {
         self.state = TurnLifecycleState::Streaming;
         self.first_ms
             .get_or_insert_with(|| self.turn_t0.elapsed().as_secs_f64() * 1000.0);
-        send_cancellable_ui(
+        let sent = send_cancellable_ui(
             &self.event_tx,
             UiEvent::StreamContentDelta {
                 conversation_id: self.conversation_id,
@@ -152,7 +198,11 @@ impl TurnFinalizer {
             &self.cancel,
             &self.shutdown,
         )
-        .await
+        .await;
+        if sent && self.first_delivered_at.is_none() {
+            self.first_delivered_at = Some(Instant::now());
+        }
+        sent
     }
 
     pub(crate) async fn emit_reasoning_delta(&mut self, delta: String) -> bool {
@@ -162,7 +212,7 @@ impl TurnFinalizer {
         self.state = TurnLifecycleState::Streaming;
         self.first_ms
             .get_or_insert_with(|| self.turn_t0.elapsed().as_secs_f64() * 1000.0);
-        send_cancellable_ui(
+        let sent = send_cancellable_ui(
             &self.event_tx,
             UiEvent::StreamReasoningDelta {
                 conversation_id: self.conversation_id,
@@ -173,11 +223,16 @@ impl TurnFinalizer {
             &self.cancel,
             &self.shutdown,
         )
-        .await
+        .await;
+        if sent && self.first_delivered_at.is_none() {
+            self.first_delivered_at = Some(Instant::now());
+        }
+        sent
     }
 
     /// Persists the authoritative terminal message state to SQLite and notifies the UI exactly once.
     pub(crate) async fn finalize(mut self, outcome: TurnOutcome) -> Option<PostTurnRequest> {
+        let finalize_start = Instant::now();
         self.state = TurnLifecycleState::Finalizing;
         self.finalized = true;
 
@@ -309,9 +364,40 @@ impl TurnFinalizer {
             }
         };
         send_terminal_ui(&self.event_tx, ev, &self.shutdown).await;
+        let finalize_end = Instant::now();
+        let perf_t0 = self.perf_tracker.as_ref().map_or(self.turn_t0, |t| t.t0);
+        if let (Some(recorder), Some(tracker)) =
+            (self.perf_recorder.as_ref(), self.perf_tracker.take())
+        {
+            let mode_str = match self.mode {
+                TurnMode::Standard => "standard",
+                TurnMode::Agent => "agent",
+                TurnMode::Verified => "verified",
+            };
+            tracker.finish_and_record(
+                recorder,
+                self.stream_timing.as_deref(),
+                self.first_delivered_at,
+                finalize_start,
+                finalize_end,
+                TurnTraceMeta {
+                    mode: mode_str,
+                    ok: db_status == MessageStatus::Completed,
+                    cancelled: db_status == MessageStatus::Cancelled,
+                    prompt_tokens: self.prompt_tokens,
+                    completion_tokens: tok_for_db,
+                    recalled_facts: self.recalled_facts,
+                    history_loaded: self.history_loaded,
+                    history_retained: self.history_retained,
+                },
+            );
+        }
 
         if need_post_turn && !self.cancel.is_cancelled() && !self.shutdown.is_cancelled() {
             Some(PostTurnRequest {
+                turn_id: self.turn_id,
+                perf_t0,
+                perf_recorder: self.perf_recorder.clone(),
                 conversation_id: self.conversation_id,
                 persona_id: self.persona_id,
                 affect_epoch: self.affect_epoch,

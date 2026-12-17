@@ -7,7 +7,7 @@
 //! 5. Relationships: Dispatched from `crates/app/src/turn_runner.rs` when `tools_enabled` is ON.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use companion_agents::{
     AgentDefinition, AgentError, AgentExecutionService, AgentServices, to_rig_history_from_prompt,
@@ -16,8 +16,9 @@ use companion_calendar::CalendarService;
 use companion_context::{
     ClassificationDecision, classify_with_dreadnought_async, disambiguate_with_dreadnought,
 };
+use companion_core::perf::PerfRecorder;
 use companion_core::tuning::{current_tuning, global_telemetry};
-use companion_core::{PersonaId, ToolExecutionRecord, ToolExecutionStatus};
+use companion_core::{PersonaId, ToolExecutionRecord, ToolExecutionStatus, TurnId};
 use companion_engine::{ChatPromptMessage, DreadnoughtClient};
 use companion_library::LibraryService;
 use companion_memory::EngramMemoryService;
@@ -36,6 +37,7 @@ use crate::emotion_appraisal::run_llm_emotion_appraisal;
 use crate::turn_lifecycle::{
     PostTurnRequest, TurnFinalizer, TurnOutcome, TurnTerminalStatus, send_cancellable_ui,
 };
+use crate::turn_perf::record_memory_persistence;
 
 /// Arguments passed to [`run_agent_turn`].
 pub(crate) struct AgentTurnArgs {
@@ -202,6 +204,9 @@ pub(crate) async fn run_agent_turn(mut args: AgentTurnArgs) -> Option<PostTurnRe
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn spawn_post_turn_pipeline(
+    turn_id: TurnId,
+    perf_t0: Instant,
+    perf_recorder: Option<Arc<PerfRecorder>>,
     mem: EngramMemoryService,
     cli: DreadnoughtClient,
     persona_mgr: Arc<PersonaManager>,
@@ -215,14 +220,24 @@ pub(crate) fn spawn_post_turn_pipeline(
     bg_cancel: CancellationToken,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
+        let post_start = Instant::now();
+        let record_post = |ok: bool, cancelled: bool, op: &str| {
+            if let Some(ref rec) = perf_recorder {
+                record_memory_persistence(rec, turn_id, perf_t0, post_start, Instant::now(), ok, cancelled, op);
+            }
+        };
         let pipe = current_tuning().pipeline.clone();
         if bg_cancel.is_cancelled() {
+            record_post(false, true, "cancelled_before_start");
             return;
         }
         if pipe.post_turn_settle_ms > 0 {
             tokio::select! {
                 biased;
-                _ = bg_cancel.cancelled() => return,
+                _ = bg_cancel.cancelled() => {
+                    record_post(false, true, "cancelled_settle");
+                    return;
+                }
                 _ = tokio::time::sleep(Duration::from_millis(pipe.post_turn_settle_ms)) => {}
             }
         }
@@ -231,7 +246,10 @@ pub(crate) fn spawn_post_turn_pipeline(
         } else {
             tokio::select! {
                 biased;
-                _ = bg_cancel.cancelled() => return,
+                _ = bg_cancel.cancelled() => {
+                    record_post(false, true, "cancelled_classify");
+                    return;
+                }
                 res = async {
                     if pipe.classify_only_when_uncertain {
                         disambiguate_with_dreadnought(&cli, m_id.clone(), &u_txt, initial).await
@@ -242,6 +260,7 @@ pub(crate) fn spawn_post_turn_pipeline(
             }
         };
         if bg_cancel.is_cancelled() {
+            record_post(false, true, "cancelled_after_classify");
             return;
         }
         run_llm_emotion_appraisal(
@@ -257,12 +276,16 @@ pub(crate) fn spawn_post_turn_pipeline(
         )
         .await;
         if bg_cancel.is_cancelled() || !pipe.post_turn_extract_enabled {
+            record_post(!bg_cancel.is_cancelled(), bg_cancel.is_cancelled(), "extract_disabled_or_cancelled");
             return;
         }
         if final_class.category.should_extract_to_engram() {
             let extract_res = tokio::select! {
                 biased;
-                _ = bg_cancel.cancelled() => return,
+                _ = bg_cancel.cancelled() => {
+                    record_post(false, true, "cancelled_extract");
+                    return;
+                }
                 res = mem.extract_turn_facts(pid, &u_txt, &a_txt, &cli, m_id) => res,
             };
             match extract_res {
@@ -276,10 +299,12 @@ pub(crate) fn spawn_post_turn_pipeline(
                             })
                             .await;
                     }
+                    record_post(true, false, "extract_ok");
                 }
                 Err(err) => {
                     global_telemetry().record_extract(false);
                     tracing::debug!(%err, %pid, "Post-turn Engram extraction skipped");
+                    record_post(false, false, "extract_err");
                 }
             }
         } else {
@@ -287,6 +312,7 @@ pub(crate) fn spawn_post_turn_pipeline(
                 category = ?final_class.category,
                 "Skipping Engram extraction for non-persistent category"
             );
+            record_post(true, false, "skipped_non_persistent");
         }
     })
 }

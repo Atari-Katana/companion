@@ -35,5 +35,6 @@ tracing-subscriber = { workspace = true }
 [dev-dependencies]
 axum = { workspace = true }
 futures = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }

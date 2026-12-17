@@ -1,0 +1,5 @@
+concurrency,succeeded,failed,agg_e2e_tok_s,per_conv_decode_tok_s,ttft_mean_ms,ttft_p95_ms,itl_p50_ms,itl_p95_ms,queue_wait_mean_ms,post_turn_survived,post_turn_cancelled,rss_after_kib
+1,4,0,36.89,50.67,161.23,221.44,19.15,20.44,0.0,1,3,154572
+2,8,0,35.53,49.84,567.72,785.03,19.1,20.14,0.01,2,6,157576
+4,16,0,35.12,49.33,1379.13,1784.01,19.14,20.15,0.01,4,12,158144
+8,32,0,35.14,49.11,3001.36,3773.82,19.13,20.56,0.01,8,24,159232

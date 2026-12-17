@@ -15,6 +15,7 @@ pub mod error;
 pub mod events;
 pub mod ids;
 pub mod library;
+pub mod perf;
 pub mod persona;
 pub mod signal_rules;
 pub mod signals;
@@ -43,6 +44,7 @@ pub use ids::{
     TaskId, ToolExecutionId, TurnId,
 };
 pub use library::{LibraryFileRecord, LibraryFileStatus};
+pub use perf::{LifecycleReport, LifecycleStage, PerfRecorder, StageStats, StageTiming, TurnLifecycleTrace};
 pub use persona::{PersonaRecord, VoiceMetadata};
 pub use tools::{ToolExecutionRecord, ToolExecutionStatus};
 pub use tuning::{

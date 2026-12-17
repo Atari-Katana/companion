@@ -1,0 +1,16 @@
+git_commit=497721151018592e6ff4b0f3bf43c75a6ec3d3b7
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+cargo 1.99.1 (5f94df478 2026-08-27)
+Linux BEATRICE 7.3.6-200.fc44.x86_64 #1 SMP PREEMPT_DYNAMIC Mon Nov 23 20:01:19 UTC 2026 x86_64 GNU/Linux
+CPU(s):                                  24
+On-line CPU(s) list:                     0-23
+Model name:                              AMD Ryzen 9 5900X 12-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      12
+CPU(s) scaling MHz:                      79%
+NUMA node0 CPU(s):                       0-23
+               total        used        free      shared  buff/cache   available
+Mem:            31Gi        13Gi       807Mi       126Mi        17Gi        17Gi
+Swap:          8.0Gi       2.3Gi       5.7Gi
+name, driver_version, memory.total [MiB]
+NVIDIA GeForce RTX 5060 Ti, 620.73.04, 16311 MiB

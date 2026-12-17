@@ -6,6 +6,7 @@
 //! 4. Dependencies: `reqwest`, `tokio`, `tokio-util`, `futures`, `serde_json`, `tracing`, `companion-core`.
 //! 5. Relationships: Wired into `crates/app` runtime and tested against the `axum` contract test server.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
@@ -19,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 use crate::error::EngineError;
 use crate::reasoning_parser::{ParsedSegment, ReasoningStreamParser};
 use crate::sse::drive_sse_stream;
+use crate::timing::StreamTimingSink;
 use crate::types::{
     ChatCompletion, ChatPromptMessage, ChatRequest, EngineHealthReport, ModelInfo, StreamEvent,
 };
@@ -28,6 +30,7 @@ use crate::types::{
 pub struct DreadnoughtClient {
     http: reqwest::Client,
     config: Arc<RwLock<EngineConfig>>,
+    warm_pool: Arc<AtomicBool>,
 }
 
 impl DreadnoughtClient {
@@ -45,6 +48,7 @@ impl DreadnoughtClient {
         Ok(Self {
             http,
             config: Arc::new(RwLock::new(config)),
+            warm_pool: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -53,6 +57,7 @@ impl DreadnoughtClient {
         if let Ok(mut guard) = self.config.write() {
             *guard = config;
         }
+        self.warm_pool.store(false, Ordering::Release);
     }
 
     /// Returns a snapshot of the current [`EngineConfig`].
@@ -229,10 +234,29 @@ impl DreadnoughtClient {
         req: ChatRequest,
         cancel: CancellationToken,
     ) -> Result<mpsc::Receiver<Result<StreamEvent, EngineError>>, EngineError> {
+        self.chat_stream_with_timing(req, cancel, None).await
+    }
+
+    /// Starts a streaming `POST /v1/chat/completions` SSE session while capturing transport and SSE timings.
+    pub async fn chat_stream_with_timing(
+        &self,
+        req: ChatRequest,
+        cancel: CancellationToken,
+        timing: Option<Arc<StreamTimingSink>>,
+    ) -> Result<mpsc::Receiver<Result<StreamEvent, EngineError>>, EngineError> {
         let cfg = self.config();
         let url = format!("{}/v1/chat/completions", normalize_root_url(&cfg.base_url));
+        let ser_start = Instant::now();
         let payload = build_wire_chat_body(&req, &cfg, true);
+        let body_bytes =
+            serde_json::to_vec(&payload).map_err(|e| EngineError::InvalidRequest(e.to_string()))?;
+        let ser_end = Instant::now();
+        if let Some(ref sink) = timing {
+            sink.record_serialization(ser_start, ser_end);
+        }
 
+        let reused_hint = self.warm_pool.load(Ordering::Acquire);
+        let disp_start = Instant::now();
         let resp = tokio::select! {
             biased;
             _ = cancel.cancelled() => return Err(EngineError::Cancelled),
@@ -241,9 +265,14 @@ impl DreadnoughtClient {
                 .post(&url)
                 .headers(auth_headers(cfg.api_key.as_deref())?)
                 .timeout(Duration::from_secs(cfg.request_timeout_secs.max(5)))
-                .json(&payload)
+                .body(body_bytes)
                 .send() => res?,
         };
+        let hdr_recv = Instant::now();
+        self.warm_pool.store(true, Ordering::Release);
+        if let Some(ref sink) = timing {
+            sink.record_dispatch(disp_start, hdr_recv, reused_hint);
+        }
 
         if !resp.status().is_success() {
             let err = tokio::select! {
@@ -264,7 +293,7 @@ impl DreadnoughtClient {
         let (tx, rx) = mpsc::channel(cap);
         let idle_secs = cfg.stream_idle_timeout_secs.max(5);
         tokio::spawn(async move {
-            drive_sse_stream(resp, idle_secs, cancel, tx).await;
+            drive_sse_stream(resp, idle_secs, cancel, tx, timing).await;
         });
         Ok(rx)
     }

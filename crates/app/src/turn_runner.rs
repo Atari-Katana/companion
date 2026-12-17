@@ -14,21 +14,22 @@ use chrono::Utc;
 use companion_context::{
     ContextAssembler, ContextBudgetConfig, ContextInputs, build_prior_history_messages,
 };
+use companion_core::perf::LifecycleStage;
 use companion_core::tuning::{current_tuning, global_telemetry};
 use companion_core::{MessageId, MessageRecord, MessageRole, MessageStatus};
-use companion_engine::{ChatRequest, EngineError, StreamEvent};
+use companion_engine::StreamTimingSink;
 use companion_ui::UiEvent;
 
 use crate::agent_runner::{AgentTurnArgs, run_agent_turn, spawn_post_turn_pipeline};
 use crate::commands::CommandContext;
 use crate::emotion_appraisal::{
-    build_streaming_chat_request, extract_system_preamble, recover_empty_content_from_reasoning,
+    build_streaming_chat_request, extract_system_preamble,
 };
 use crate::settings_store::maybe_auto_rename_conversation;
 use crate::turn_coordinator::QueuedTurn;
-use crate::turn_lifecycle::{
-    PostTurnRequest, TurnFinalizer, TurnMode, TurnOutcome, TurnTerminalStatus, send_terminal_ui,
-};
+use crate::turn_lifecycle::{TurnFinalizer, TurnMode, send_terminal_ui};
+use crate::turn_perf::{CountingTokenEstimator, TurnPerfTracker, gather_pre_context};
+use crate::turn_stream::run_streaming_turn;
 use crate::verify_runner::{VerifiedAgentContext, VerifyTurnArgs, run_verified_turn};
 
 /// Executes a single queued conversational turn sequentially inside its conversation lane.
@@ -40,6 +41,13 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
     let conversation_id = queued.conversation_id;
     let persona_id = queued.persona_id;
     let turn_id = queued.turn_id;
+    let mut perf = TurnPerfTracker::new(
+        &ctx.perf_recorder,
+        turn_id,
+        conversation_id,
+        persona_id,
+        queued.enqueue_at,
+    );
     let text = queued.text;
 
     let user_msg = MessageRecord {
@@ -53,6 +61,7 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         token_count: None,
         created_at: Utc::now(),
     };
+    let user_ins_s = Instant::now();
     if let Err(err) = ctx.repo.insert_message(&user_msg).await {
         let err_str = err.to_string();
         if !ctx.shutdown.is_cancelled() && !err_str.contains("not found") {
@@ -72,6 +81,7 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         }
         return;
     }
+    perf.add_session_span(user_ins_s, Instant::now());
     send_terminal_ui(
         &ctx.event_tx,
         UiEvent::MessageAdded(user_msg),
@@ -79,10 +89,21 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
     )
     .await;
 
+    let emo_s = Instant::now();
     let affect_opt = ctx
         .persona_mgr
         .apply_user_affect_for_persona(persona_id, &text);
+    perf.record_stage(
+        LifecycleStage::EmotionalAppraisal,
+        emo_s,
+        Instant::now(),
+        affect_opt.is_some(),
+        false,
+        "user_affect",
+    );
+    let ren_s = Instant::now();
     maybe_auto_rename_conversation(conversation_id, persona_id, &text, ctx).await;
+    perf.add_session_span(ren_s, Instant::now());
 
     if queued.superseded || queued.cancel.is_cancelled() || ctx.shutdown.is_cancelled() {
         if let Some((_, _, emotion_view)) = affect_opt {
@@ -109,18 +130,16 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
 
     let tuning = current_tuning();
     let recall_cap = (tuning.memory.recall_max_results as usize).clamp(1, 32);
-    let (history_res, recall_res, schedule_res, signals_res) = tokio::join!(
-        ctx.repo.list_messages(conversation_id),
-        ctx.memory.recall_for_turn(persona_id, &text, recall_cap),
-        ctx.calendar.format_upcoming_schedule(
-            Utc::now(),
-            tuning.operations.calendar_lookahead_hours as i64,
-        ),
-        ctx.signals.format_context_block(
-            persona_id,
-            tuning.operations.signals_context_token_budget as usize,
-        ),
-    );
+    let (history_res, recall_res, schedule_block, signals_block) = gather_pre_context(
+        ctx,
+        conversation_id,
+        persona_id,
+        &text,
+        recall_cap,
+        &tuning,
+        &mut perf,
+    )
+    .await;
     let history = match history_res {
         Ok(msgs) => msgs,
         Err(err) => {
@@ -141,7 +160,16 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         }
     };
 
+    let pl_s = Instant::now();
     let system_prompt = ctx.persona_mgr.active_system_prompt();
+    perf.record_stage(
+        LifecycleStage::PersonaLoading,
+        pl_s,
+        Instant::now(),
+        true,
+        false,
+        "active_system_prompt",
+    );
     let initial_class = ctx.classifier.classify(&text);
     let recalled_facts = match recall_res {
         Ok(facts) => facts,
@@ -150,8 +178,6 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
             Vec::new()
         }
     };
-    let schedule_block = schedule_res.unwrap_or_default();
-    let signals_block = signals_res.unwrap_or_default();
 
     let eff_max = ctx.effective_max_context.load(Ordering::Relaxed);
     let budget_cfg = ContextBudgetConfig {
@@ -160,6 +186,8 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         operational_pct: tuning.context.operational_pct as usize,
         memory_pct: tuning.context.memory_pct as usize,
     };
+    let ctx_s = Instant::now();
+    let counting_est = CountingTokenEstimator::new(&ctx.token_counter, perf.t0);
     let assembled = ContextAssembler::new(budget_cfg)
         .with_max_context_tokens(eff_max)
         .assemble_with_estimator(
@@ -172,8 +200,9 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
                 history: &history,
             },
             &ctx.memory,
-            &ctx.token_counter,
+            &counting_est,
         );
+    perf.record_context_and_tokens(ctx_s, Instant::now(), &counting_est);
     global_telemetry().record_context(history.len(), assembled.retained_history_turns);
     let prompt_chars: usize = assembled.messages.iter().map(|m| m.content.len()).sum();
 
@@ -240,7 +269,8 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
     };
 
     let bg_cancel = ctx.shutdown.child_token();
-    let finalizer = TurnFinalizer::new(
+    let perf_t0 = perf.t0;
+    let mut finalizer = TurnFinalizer::new(
         turn_id,
         conversation_id,
         asst_id,
@@ -257,8 +287,12 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         ctx.shutdown.clone(),
         bg_cancel,
     );
+    let recalled_n = recalled_facts.len();
+    let hist_n = history.len();
+    let retained_n = assembled.retained_history_turns;
 
     let post_req = if verify_on {
+        finalizer.attach_perf(Arc::clone(&ctx.perf_recorder), perf, recalled_n, hist_n, retained_n);
         let app_data_evidence = [signals_block.trim(), schedule_block.trim()]
             .into_iter()
             .filter(|s| !s.is_empty())
@@ -287,6 +321,7 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         })
         .await
     } else if tools_on {
+        finalizer.attach_perf(Arc::clone(&ctx.perf_recorder), perf, recalled_n, hist_n, retained_n);
         run_agent_turn(AgentTurnArgs {
             client: ctx.client.clone(),
             tool_repo: ctx.tool_repo.clone(),
@@ -302,6 +337,7 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         })
         .await
     } else {
+        let pc_s = Instant::now();
         let req = build_streaming_chat_request(
             assembled.messages,
             ctx.model_pref.clone(),
@@ -309,13 +345,20 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
             assembled.estimated_tokens,
             &tuning,
         );
-        run_streaming_turn(ctx, prompt_chars, req, finalizer).await
+        perf.record_stage(LifecycleStage::PromptConstruction, pc_s, Instant::now(), true, false, "build_chat_req");
+        finalizer.attach_perf(Arc::clone(&ctx.perf_recorder), perf, recalled_n, hist_n, retained_n);
+        let sink = Arc::new(StreamTimingSink::new(perf_t0));
+        finalizer.set_stream_timing(Arc::clone(&sink));
+        run_streaming_turn(ctx, prompt_chars, req, finalizer, sink).await
     };
 
     if let Some(req) = post_req {
         let bg_cancel_reg = req.bg_cancel.clone();
         let bg_conv = req.conversation_id;
         let handle = spawn_post_turn_pipeline(
+            req.turn_id,
+            req.perf_t0,
+            req.perf_recorder,
             ctx.memory.clone(),
             ctx.client.clone(),
             Arc::clone(&ctx.persona_mgr),
@@ -331,158 +374,4 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         ctx.coordinator
             .register_bg_task(bg_conv, bg_cancel_reg, handle);
     }
-}
-
-async fn run_streaming_turn(
-    ctx: &CommandContext,
-    prompt_chars: usize,
-    req: ChatRequest,
-    mut finalizer: TurnFinalizer,
-) -> Option<PostTurnRequest> {
-    let cancel = finalizer.cancel.clone();
-    let shutdown = finalizer.shutdown.clone();
-    let recovery_model = req.model.clone();
-    let recovery_user_prompt = req
-        .messages
-        .iter()
-        .rfind(|m| m.role == "user")
-        .map(|m| m.content.clone());
-
-    let open_res = tokio::select! {
-        biased;
-        _ = cancel.cancelled() => Err(EngineError::Cancelled),
-        _ = shutdown.cancelled() => Err(EngineError::Cancelled),
-        res = ctx.client.chat_stream(req, cancel.clone()) => res,
-    };
-    let mut rx = match open_res {
-        Ok(rx) => rx,
-        Err(err) => {
-            let status = if matches!(err, EngineError::Cancelled)
-                || cancel.is_cancelled()
-                || shutdown.is_cancelled()
-            {
-                TurnTerminalStatus::Cancelled
-            } else {
-                TurnTerminalStatus::Failed(err.to_string())
-            };
-            return finalizer
-                .finalize(TurnOutcome {
-                    content: String::new(),
-                    reasoning: None,
-                    token_count: None,
-                    status,
-                })
-                .await;
-        }
-    };
-
-    let (mut content, mut reasoning) = (String::with_capacity(512), String::with_capacity(256));
-    let mut tok_count: Option<u32> = None;
-    let mut explicit_status: Option<TurnTerminalStatus> = None;
-
-    loop {
-        let next = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => {
-                explicit_status = Some(TurnTerminalStatus::Cancelled);
-                break;
-            }
-            _ = shutdown.cancelled() => {
-                explicit_status = Some(TurnTerminalStatus::Cancelled);
-                break;
-            }
-            item = rx.recv() => item,
-        };
-        let Some(item) = next else {
-            break;
-        };
-        match item {
-            Ok(StreamEvent::ContentDelta(delta)) => {
-                let clean = if content.is_empty() {
-                    delta.trim_start_matches('\n').to_owned()
-                } else {
-                    delta
-                };
-                if clean.is_empty() {
-                    continue;
-                }
-                content.push_str(&clean);
-                let _ = finalizer.emit_content_delta(clean).await;
-            }
-            Ok(StreamEvent::ReasoningDelta(delta)) => {
-                reasoning.push_str(&delta);
-                let _ = finalizer.emit_reasoning_delta(delta).await;
-            }
-            Ok(StreamEvent::Usage {
-                prompt_tokens,
-                completion_tokens,
-            }) => {
-                ctx.token_counter
-                    .record_observed_ratio(prompt_chars, prompt_tokens as usize);
-                tok_count = Some(completion_tokens);
-            }
-            Ok(StreamEvent::Finished { .. }) => {
-                explicit_status = Some(TurnTerminalStatus::Completed);
-                break;
-            }
-            Ok(StreamEvent::Cancelled) => {
-                explicit_status = Some(TurnTerminalStatus::Cancelled);
-                break;
-            }
-            Err(err) => {
-                explicit_status = Some(TurnTerminalStatus::Failed(err.to_string()));
-                break;
-            }
-        }
-    }
-
-    let mut status = match explicit_status {
-        Some(s) => s,
-        None => {
-            if cancel.is_cancelled() || shutdown.is_cancelled() {
-                TurnTerminalStatus::Cancelled
-            } else {
-                TurnTerminalStatus::Failed("stream closed unexpectedly".to_owned())
-            }
-        }
-    };
-
-    if matches!(status, TurnTerminalStatus::Completed)
-        && content.trim().is_empty()
-        && !reasoning.trim().is_empty()
-        && !cancel.is_cancelled()
-        && !shutdown.is_cancelled()
-    {
-        if let Some((rec, extra)) = recover_empty_content_from_reasoning(
-            &ctx.client,
-            recovery_model,
-            recovery_user_prompt
-                .as_deref()
-                .unwrap_or("Answer concisely."),
-            &reasoning,
-            &cancel,
-        )
-        .await
-        {
-            content = rec.clone();
-            tok_count = Some(tok_count.unwrap_or(0).saturating_add(extra));
-            let _ = finalizer.emit_content_delta(rec).await;
-        } else if cancel.is_cancelled() || shutdown.is_cancelled() {
-            status = TurnTerminalStatus::Cancelled;
-        } else {
-            status = TurnTerminalStatus::Failed(
-                "Model exhausted its token budget inside internal reasoning without producing a visible reply."
-                    .to_owned(),
-            );
-        }
-    }
-
-    finalizer
-        .finalize(TurnOutcome {
-            content,
-            reasoning: (!reasoning.trim().is_empty()).then_some(reasoning),
-            token_count: tok_count,
-            status,
-        })
-        .await
 }

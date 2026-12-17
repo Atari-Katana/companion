@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use companion_core::tuning::current_tuning;
 use companion_core::{ConversationId, PersonaId, TurnId};
@@ -27,6 +27,7 @@ pub(crate) struct QueuedTurn {
     pub conversation_id: ConversationId,
     pub persona_id: PersonaId,
     pub text: String,
+    pub enqueue_at: Instant,
     pub cancel: CancellationToken,
     pub superseded: bool,
 }
@@ -136,6 +137,7 @@ impl ConversationCoordinator {
             conversation_id,
             persona_id,
             text,
+            enqueue_at: Instant::now(),
             cancel: self.shutdown.child_token(),
             superseded: false,
         };

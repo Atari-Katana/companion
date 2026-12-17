@@ -14,6 +14,7 @@ use std::time::Duration;
 use companion_autotune::CompanionAutotuner;
 use companion_calendar::CalendarService;
 use companion_context::{CalibratedTokenCounter, PersistenceClassifier};
+use companion_core::perf::PerfRecorder;
 use companion_core::tuning::install_tuning;
 use companion_core::{AppConfig, EventBus};
 use companion_engine::DreadnoughtClient;
@@ -55,6 +56,7 @@ pub struct AppRuntime {
     signals: SignalService,
     persona_mgr: Arc<PersonaManager>,
     autotuner: Arc<CompanionAutotuner>,
+    perf_recorder: Arc<PerfRecorder>,
     db: Option<Database>,
     config: AppConfig,
 }
@@ -180,6 +182,7 @@ impl AppRuntime {
             pinned_max_context.unwrap_or(8192).clamp(512, 131_072),
         ));
         let token_counter = CalibratedTokenCounter::new();
+        let perf_recorder = Arc::new(PerfRecorder::default());
         let tts = crate::tts::TtsService::new(config.engine.tts_base_url.clone());
 
         let autotuner = Arc::new(CompanionAutotuner::new());
@@ -262,6 +265,7 @@ impl AppRuntime {
                 pinned_max_context,
                 effective_max_context,
                 token_counter,
+                perf_recorder: Arc::clone(&perf_recorder),
                 shutdown: shutdown.clone(),
             };
             let shutdown_c = shutdown.clone();
@@ -306,6 +310,7 @@ impl AppRuntime {
                 signals,
                 persona_mgr,
                 autotuner,
+                perf_recorder,
                 db: Some(db),
                 config,
             },
@@ -389,6 +394,12 @@ impl AppRuntime {
     #[must_use]
     pub fn autotuner(&self) -> Arc<CompanionAutotuner> {
         Arc::clone(&self.autotuner)
+    }
+
+    /// Returns the shared [`PerfRecorder`] capturing 17-stage request lifecycle traces.
+    #[must_use]
+    pub fn perf_recorder(&self) -> Arc<PerfRecorder> {
+        Arc::clone(&self.perf_recorder)
     }
 
     /// Executes an async future on the managed Tokio runtime (useful for integration verification).

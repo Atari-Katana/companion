@@ -1,0 +1,225 @@
+=== companion-engine::stream_bench ===
+    Finished `bench` profile [optimized] target(s) in 0.90s
+     Running benches/stream_bench.rs (target/release/deps/stream_bench-7eb8de1b3f3d913a)
+Gnuplot not found, using plotters backend
+Benchmarking reasoning_stream_parser_turn
+Benchmarking reasoning_stream_parser_turn: Warming up for 1.0000 s
+Benchmarking reasoning_stream_parser_turn: Collecting 20 samples in estimated 2.0000 s (7.3M iterations)
+Benchmarking reasoning_stream_parser_turn: Analyzing
+reasoning_stream_parser_turn
+                        time:   [271.00 ns 272.06 ns 273.45 ns]
+                        change: [-50.305% -49.982% -49.636%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 2 outliers among 20 measurements (10.00%)
+  2 (10.00%) high mild
+
+=== companion-storage::sqlite_bench ===
+   Compiling companion-core v0.1.0 (/home/davidjackson/companion/crates/core)
+   Compiling companion-storage v0.1.0 (/home/davidjackson/companion/crates/storage)
+    Finished `bench` profile [optimized] target(s) in 9.61s
+     Running benches/sqlite_bench.rs (target/release/deps/sqlite_bench-fb39fe51f9a8a149)
+Gnuplot not found, using plotters backend
+Benchmarking sqlite_wal_insert_message
+Benchmarking sqlite_wal_insert_message: Warming up for 1.0000 s
+Benchmarking sqlite_wal_insert_message: Collecting 20 samples in estimated 2.0214 s (19k iterations)
+Benchmarking sqlite_wal_insert_message: Analyzing
+sqlite_wal_insert_message
+                        time:   [107.77 µs 109.75 µs 111.55 µs]
+                        change: [+18.300% +21.137% +23.924%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+
+Benchmarking sqlite_wal_list_messages
+Benchmarking sqlite_wal_list_messages: Warming up for 1.0000 s
+Benchmarking sqlite_wal_list_messages: Collecting 20 samples in estimated 3.7824 s (40 iterations)
+Benchmarking sqlite_wal_list_messages: Analyzing
+sqlite_wal_list_messages
+                        time:   [81.980 ms 82.891 ms 83.873 ms]
+                        change: [-17.556% -16.537% -15.548%] (p = 0.00 < 0.05)
+                        Performance has improved.
+
+=== companion-memory::vector_bench ===
+   Compiling companion-engine v0.1.0 (/home/davidjackson/companion/crates/engine)
+   Compiling companion-storage v0.1.0 (/home/davidjackson/companion/crates/storage)
+   Compiling companion-memory v0.1.0 (/home/davidjackson/companion/crates/memory)
+    Finished `bench` profile [optimized] target(s) in 8.61s
+     Running benches/vector_bench.rs (target/release/deps/vector_bench-d9a13d7d7834c58b)
+Gnuplot not found, using plotters backend
+Benchmarking engram_scoped_vector_recall_1k
+Benchmarking engram_scoped_vector_recall_1k: Warming up for 1.0000 s
+Benchmarking engram_scoped_vector_recall_1k: Collecting 20 samples in estimated 2.0192 s (3570 iterations)
+Benchmarking engram_scoped_vector_recall_1k: Analyzing
+engram_scoped_vector_recall_1k
+                        time:   [551.30 µs 566.27 µs 580.99 µs]
+                        change: [-35.387% -33.386% -31.497%] (p = 0.00 < 0.05)
+                        Performance has improved.
+
+=== companion-context::context_bench ===
+   Compiling companion-engine v0.1.0 (/home/davidjackson/companion/crates/engine)
+   Compiling companion-storage v0.1.0 (/home/davidjackson/companion/crates/storage)
+   Compiling companion-memory v0.1.0 (/home/davidjackson/companion/crates/memory)
+   Compiling companion-context v0.1.0 (/home/davidjackson/companion/crates/context)
+    Finished `bench` profile [optimized] target(s) in 4.82s
+     Running benches/context_bench.rs (target/release/deps/context_bench-6d06ed1095da7144)
+Gnuplot not found, using plotters backend
+Benchmarking context_classify_turn
+Benchmarking context_classify_turn: Warming up for 1.0000 s
+Benchmarking context_classify_turn: Collecting 20 samples in estimated 2.0000 s (14M iterations)
+Benchmarking context_classify_turn: Analyzing
+context_classify_turn   time:   [145.96 ns 146.27 ns 146.82 ns]
+                        change: [+10.793% +11.608% +12.576%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 3 outliers among 20 measurements (15.00%)
+  3 (15.00%) high mild
+
+Benchmarking context_assemble_40_turns
+Benchmarking context_assemble_40_turns: Warming up for 1.0000 s
+Benchmarking context_assemble_40_turns: Collecting 20 samples in estimated 2.0005 s (770k iterations)
+Benchmarking context_assemble_40_turns: Analyzing
+context_assemble_40_turns
+                        time:   [2.6126 µs 2.6497 µs 2.6859 µs]
+                        change: [-0.2859% +0.6522% +1.6451%] (p = 0.14 > 0.05)
+                        No change in performance detected.
+Found 2 outliers among 20 measurements (10.00%)
+  2 (10.00%) high mild
+
+=== companion-emotion::emotion_bench ===
+   Compiling companion-core v0.1.0 (/home/davidjackson/companion/crates/core)
+   Compiling companion-emotion v0.1.0 (/home/davidjackson/companion/crates/emotion)
+    Finished `bench` profile [optimized] target(s) in 5.73s
+     Running benches/emotion_bench.rs (target/release/deps/emotion_bench-bf35a88d9239fc99)
+Gnuplot not found, using plotters backend
+Benchmarking emotion_tick
+Benchmarking emotion_tick: Warming up for 1.0000 s
+Benchmarking emotion_tick: Collecting 20 samples in estimated 2.0000 s (1.5M iterations)
+Benchmarking emotion_tick: Analyzing
+emotion_tick            time:   [1.3033 µs 1.3149 µs 1.3283 µs]
+                        change: [-18.116% -16.920% -15.656%] (p = 0.00 < 0.05)
+                        Performance has improved.
+
+Benchmarking emotion_snapshot_serialize
+Benchmarking emotion_snapshot_serialize: Warming up for 1.0000 s
+Benchmarking emotion_snapshot_serialize: Collecting 20 samples in estimated 2.0007 s (80k iterations)
+Benchmarking emotion_snapshot_serialize: Analyzing
+emotion_snapshot_serialize
+                        time:   [24.625 µs 24.681 µs 24.747 µs]
+                        change: [-5.1453% -3.4859% -1.9541%] (p = 0.00 < 0.05)
+                        Performance has improved.
+
+=== companion-calendar::calendar_bench ===
+   Compiling companion-calendar v0.1.0 (/home/davidjackson/companion/crates/calendar)
+    Finished `bench` profile [optimized] target(s) in 2.43s
+     Running benches/calendar_bench.rs (target/release/deps/calendar_bench-d7584bcd0d36cc85)
+Gnuplot not found, using plotters backend
+Benchmarking calendar_rrule_expand_30_days
+Benchmarking calendar_rrule_expand_30_days: Warming up for 1.0000 s
+Benchmarking calendar_rrule_expand_30_days: Collecting 20 samples in estimated 2.0002 s (297k iterations)
+Benchmarking calendar_rrule_expand_30_days: Analyzing
+calendar_rrule_expand_30_days
+                        time:   [6.6674 µs 6.7127 µs 6.7836 µs]
+                        change: [-2.3641% -0.9207% +0.4372%] (p = 0.22 > 0.05)
+                        No change in performance detected.
+
+Benchmarking calendar_format_upcoming_schedule
+Benchmarking calendar_format_upcoming_schedule: Warming up for 1.0000 s
+Benchmarking calendar_format_upcoming_schedule: Collecting 20 samples in estimated 2.0221 s (17k iterations)
+Benchmarking calendar_format_upcoming_schedule: Analyzing
+calendar_format_upcoming_schedule
+                        time:   [119.55 µs 122.10 µs 124.42 µs]
+                        change: [-11.887% -7.1618% -3.2140%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 1 outliers among 20 measurements (5.00%)
+  1 (5.00%) high mild
+
+=== companion-signals::signals_bench ===
+   Compiling companion-signals v0.1.0 (/home/davidjackson/companion/crates/signals)
+    Finished `bench` profile [optimized] target(s) in 1.42s
+     Running benches/signals_bench.rs (target/release/deps/signals_bench-ef7d6805ce18b458)
+Gnuplot not found, using plotters backend
+Benchmarking signals_compute_salience
+Benchmarking signals_compute_salience: Warming up for 1.0000 s
+Benchmarking signals_compute_salience: Collecting 20 samples in estimated 2.0000 s (124M iterations)
+Benchmarking signals_compute_salience: Analyzing
+signals_compute_salience
+                        time:   [16.073 ns 16.166 ns 16.265 ns]
+
+=== companion-heartbeat::heartbeat_bench ===
+   Compiling companion-core v0.1.0 (/home/davidjackson/companion/crates/core)
+   Compiling companion-heartbeat v0.1.0 (/home/davidjackson/companion/crates/heartbeat)
+    Finished `bench` profile [optimized] target(s) in 3.64s
+     Running benches/heartbeat_bench.rs (target/release/deps/heartbeat_bench-bf0d15f6610499c5)
+Gnuplot not found, using plotters backend
+Benchmarking heartbeat_diagnostics_snapshot_read
+Benchmarking heartbeat_diagnostics_snapshot_read: Warming up for 1.0000 s
+Benchmarking heartbeat_diagnostics_snapshot_read: Collecting 20 samples in estimated 2.0000 s (15M iterations)
+Benchmarking heartbeat_diagnostics_snapshot_read: Analyzing
+heartbeat_diagnostics_snapshot_read
+                        time:   [129.94 ns 130.43 ns 131.07 ns]
+                        change: [-3.2377% -2.5252% -1.7850%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 1 outliers among 20 measurements (5.00%)
+  1 (5.00%) high mild
+
+=== companion-library::library_bench ===
+   Compiling companion-core v0.1.0 (/home/davidjackson/companion/crates/core)
+   Compiling companion-storage v0.1.0 (/home/davidjackson/companion/crates/storage)
+   Compiling companion-engine v0.1.0 (/home/davidjackson/companion/crates/engine)
+   Compiling companion-progress v0.1.0 (/home/davidjackson/companion/crates/progress)
+   Compiling companion-memory v0.1.0 (/home/davidjackson/companion/crates/memory)
+   Compiling companion-library v0.1.0 (/home/davidjackson/companion/crates/library)
+    Finished `bench` profile [optimized] target(s) in 7.38s
+     Running benches/library_bench.rs (target/release/deps/library_bench-5709d8bad6230872)
+Gnuplot not found, using plotters backend
+Benchmarking library_metadata_scan_50_files
+Benchmarking library_metadata_scan_50_files: Warming up for 1.0000 s
+Benchmarking library_metadata_scan_50_files: Collecting 20 samples in estimated 2.3925 s (1260 iterations)
+Benchmarking library_metadata_scan_50_files: Analyzing
+library_metadata_scan_50_files
+                        time:   [1.8378 ms 1.8636 ms 1.8933 ms]
+                        change: [-14.840% -11.213% -7.4903%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 1 outliers among 20 measurements (5.00%)
+  1 (5.00%) high mild
+
+Benchmarking library_chunk_10k_chars
+Benchmarking library_chunk_10k_chars: Warming up for 1.0000 s
+Benchmarking library_chunk_10k_chars: Collecting 20 samples in estimated 2.0003 s (114k iterations)
+Benchmarking library_chunk_10k_chars: Analyzing
+library_chunk_10k_chars time:   [17.453 µs 17.490 µs 17.521 µs]
+                        change: [-3.7353% -2.6513% -1.7434%] (p = 0.00 < 0.05)
+                        Performance has improved.
+
+=== companion-agents::agents_bench ===
+   Compiling companion-core v0.1.0 (/home/davidjackson/companion/crates/core)
+   Compiling companion-storage v0.1.0 (/home/davidjackson/companion/crates/storage)
+   Compiling companion-engine v0.1.0 (/home/davidjackson/companion/crates/engine)
+   Compiling companion-progress v0.1.0 (/home/davidjackson/companion/crates/progress)
+   Compiling companion-memory v0.1.0 (/home/davidjackson/companion/crates/memory)
+   Compiling companion-calendar v0.1.0 (/home/davidjackson/companion/crates/calendar)
+   Compiling companion-signals v0.1.0 (/home/davidjackson/companion/crates/signals)
+   Compiling companion-library v0.1.0 (/home/davidjackson/companion/crates/library)
+   Compiling companion-agents v0.1.0 (/home/davidjackson/companion/crates/agents)
+    Finished `bench` profile [optimized] target(s) in 13.21s
+     Running benches/agents_bench.rs (target/release/deps/agents_bench-39c933fe5bf03937)
+Gnuplot not found, using plotters backend
+Benchmarking agents_sanitize_args_json
+Benchmarking agents_sanitize_args_json: Warming up for 1.0000 s
+Benchmarking agents_sanitize_args_json: Collecting 20 samples in estimated 2.0001 s (1.6M iterations)
+Benchmarking agents_sanitize_args_json: Analyzing
+agents_sanitize_args_json
+                        time:   [1.2112 µs 1.2179 µs 1.2277 µs]
+                        change: [-1.0479% +0.6982% +2.3386%] (p = 0.53 > 0.05)
+                        No change in performance detected.
+Found 3 outliers among 20 measurements (15.00%)
+  3 (15.00%) high severe
+
+Benchmarking agents_tool_schema_generate
+Benchmarking agents_tool_schema_generate: Warming up for 1.0000 s
+Benchmarking agents_tool_schema_generate: Collecting 20 samples in estimated 2.0004 s (549k iterations)
+Benchmarking agents_tool_schema_generate: Analyzing
+agents_tool_schema_generate
+                        time:   [3.6259 µs 3.6387 µs 3.6526 µs]
+                        change: [-2.9687% -1.9529% -0.9734%] (p = 0.00 < 0.05)
+                        Change within noise threshold.
+Found 1 outliers among 20 measurements (5.00%)
+  1 (5.00%) high mild
+

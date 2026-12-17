@@ -1262,6 +1262,7 @@ dependencies = [
  "gpui",
  "jamjet-engram",
  "reqwest",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",

@@ -1,0 +1,64 @@
+# Companion Performance Engineering Worklist (Baseline `4977211`)
+
+## Baseline & Target Summary
+
+Measured on Ryzen 9 5900X (12C/24T), 31 GiB RAM, RTX 5060 Ti 16 GiB, Linux `7.3.6-200.fc44.x86_64`, `rustc 1.99.1`, `Qwen3.5-9B-nvfp4`:
+
+| Metric | Baseline (`4977211`) | Target | Status / Hypothesis |
+|---|---:|---:|---|
+| Direct Dreadnought decode (`15 iter`) | `70.83 tok/s` | `>= 70.0` | Preserve |
+| Companion Clean E2E decode (`30 iter`) | `50.00 tok/s` | `>= 55.0` | Server CPU sampling from `presence_penalty: 0.15` (isolate in Phase 4) |
+| Companion E2E throughput (`30 iter`) | `42.31 tok/s` | `>= 47.0` | Improves as pre-inference TTFT drops |
+| Companion TTFT (`30 iter`) | `292.1 ms` (`p50=299.3`, `p95=532.2`, `min=113.1`) | `<= 200.0` | `+224.9 ms` overhead over `67.3 ms` Direct TTFT |
+| Decode retention | `70.6%` | `>= 77.0%` | Quantify server penalty sampling vs client overhead |
+| `sqlite_wal_list_messages` (Criterion) | `82.891 ms` | `< 1.0 ms` (bounded) | Unbounded full-history fetch |
+| `engram_scoped_vector_recall_1k` (Criterion) | `566.27 µs` | `< 200 µs` | AoS `Vec<f32>` + candidate `Vec` |
+
+## Protected Invariants & Hard Constraints
+
+All items below are strictly preserved across every change (`docs` + `crates/*/tests/`):
+- **Sampling & Pipeline Defaults (`crates/autotune/src/engine.rs:304-324`)**: `chat_temperature == 0.7`, `chat_top_p == 0.9`, `chat_presence_penalty == 0.15`, `chat_frequency_penalty == 0.0`, `post_turn_extract_enabled == true`, `appraisal_enabled == true`, `preempt_background_on_send == true`, `profile_version == 2`.
+- **Outbound `ChatRequest` Contracts (`e2e_lifecycle.rs:195-211`)**: streaming turns send `temperature > 0.0`, `presence_penalty > 0.0`, `max_completion_tokens >= 1024`, `stop` includes `"<|im_end|>"`; helper LLM calls omit `response_format`.
+- **Context Contracts (`crates/context/tests/`)**: `messages[0]` holds `"system"` prompt (or user if empty), P1 persona+emotion > P2 signals/schedule > P3 memory > P4 newest-first history; `estimated_tokens == sum(est.estimate(m.content) + 4)`; `Cancelled`/`Error` & separated reasoning excluded; control tokens neutralized.
+- **Verification Gates (`scripts/verify.sh`)**: `#![forbid(unsafe_code)]`, `#![deny(missing_docs)]`, `<= 500` lines/file for `.rs/.md/.toml/.sh`, zero `todo!`/`unimplemented!`/`TODO`/`FIXME` before `#[cfg(test)]`.
+
+---
+
+## Prioritized Engineering Worklist
+
+Ranking weights: `(Measured Impact × Frequency × UX Impact)` vs `(Implementation Risk + Regression Risk + Effort)`.
+
+### P0 — Request Lifecycle Instrumentation & Methodology Isolation (Phase 3 / Stage 3)
+
+| ID | Subsystem | Problem & Evidence | Correction | Verification |
+|---|---|---|---|---|
+| **W0** | `core`, `engine`, `app` | No permanent per-stage timing across the 17 lifecycle stages; cannot isolate Companion pre-HTTP overhead vs Dreadnought prefill vs server CPU penalty sampling (`+5.63ms/tok`). | Add `companion_core::perf` (17 `LifecycleStage`s, monotonic `u64` ns offsets, inclusive/exclusive math, PII-free `tracing`, `StreamTimingSink` in `sse.rs`/`client.rs`, `turn_perf.rs` in `app`). Add Direct-Matched-Sampling control in `perf_suite`. | Dedicated instrumentation tests (17 stages present, monotonic, zero PII) + live `perf_suite lifecycle` breakdown. |
+
+### P1 — Critical-Path TTFT, BGE Contention & Populated-Memory Scaling
+
+| ID | Subsystem & Files | Root Cause & Profiling Evidence | Proposed Correction | Risk & Verification |
+|---|---|---|---|---|
+| **W1** | `memory` (`bge_pool.rs:145,171`, `bge_embedder.rs:351-358`, `embedder.rs:170-198,304`) | `72× Arc::from(x)` buffer copies per `embed_one`; global `BGE_POOL.inner` mutex serializes concurrent embedders; 9 scratch `Vec<f32>` zero-fills (~2.16 MB); `O(C)` `VecDeque` LRU + full key clones. | Reuse pooled input `Arc<Vec<f32>>` (or scoped reusable buffer) in `BgeMatmulPool`; add reusable thread-local/pooled `BgeScratch`; upgrade `HybridEmbedder` LRU to `O(1)` `Arc<[f32]>` cache with zero-alloc `&str` lookup. | Low risk (`bge_embedder_tests`, cosine parity <= `1e-5`, Criterion + populated-memory embed latency). |
+| **W2** | `memory` (`service.rs:130-224`, `jamjet-engram`) | `recall_for_turn` runs 2 concurrent `memory.recall()` calls that race on cache miss (2× BGE pass), embeds a **3rd time** on dual-scope hits, runs N+1 sequential `get_fact` SELECTs + up to `16` synchronous autocommit `UPDATE facts` (`record_access`) writes pre-TTFT, and runs `list_facts` per turn on empty `lib_scope`. | Embed query once up front via single-flight/direct embedding; carry cosine scores from `vector_store` to avoid 3rd embed + re-scoring; batch `SELECT facts WHERE id IN (...)`; move `record_access` to post-dispatch async batched `UPDATE` inside writer TX; cache/fast-check empty `lib_scope`. | Medium risk (preserve exact `score DESC, created_at DESC, id ASC` ranking and `access_count` durability). Test with `e2e_phase2_persona`, `autotune_runtime_tests`, `memory` bench. |
+| **W3** | `memory` (`service.rs:308-321,405-477`, `vector_store.rs:137-178,275-425`) | `list_persona_facts` (`O(N²)` 200-row `OFFSET` scans) called only for `.len()` after every extraction (`agent_runner.rs:271`), `emit_persona_state`, `subscribers`; `reconcile_missing_vectors` scans all facts `O(N²)` at boot; `ScopedSqliteVectorStore` uses AoS `HashMap<FactId, StoredVector>` + collects up to 100% vectors (`min_score=0.05`) + decodes unused `metadata_json`. | Add SQL `COUNT(*)` (`count_persona_facts`) and `LIKE` SQL query for `list_library_chunk_ids`; rewrite `reconcile_missing_vectors` as single `LEFT JOIN engram_vectors` SQL anti-join; convert `ScopedSqliteVectorStore` to contiguous SoA unit-normalized slab + zero-alloc `(&str, Option<&str>)` partition key + bounded `top_k` min-heap + offload large scans (`>2k`) via `spawn_blocking`. | Medium risk (preserve exact top-k ties `score DESC, id ASC` and scope isolation). Verify at `0, 1k, 10k, 50k, 100k` memories. |
+| **W4** | `storage` (`repo_chat.rs`, `pool.rs`, migrations), `app` (`turn_runner.rs:113`) | `list_messages` in `turn_runner.rs:113` has no `LIMIT` (`82.891 ms` on 46k rows), ignoring `StorageTuning::list_messages_limit`; loads full `reasoning_content` TEXT only for boolean check; single `8`-conn `SqlitePool` causes write-lock `SQLITE_BUSY` contention; `001`–`007` miss key composite/partial indexes; `save_emotion_snapshot` & `set_app_state` always `SELECT` before `UPSERT`. | Add `list_recent_completed_messages` (`ORDER BY created_at DESC, rowid DESC LIMIT`, reversing in Rust, returning `has_separated_reasoning` bool without `reasoning_content` blob, scaling `limit` safely with `eff_max`); wire `StorageTuning` + split file-DB `Database` into 1-conn writer (`BEGIN IMMEDIATE`) + multi-conn reader pools; add `008_perf_indexes.sql`; add unconditional `upsert_emotion_snapshot` for dirty flushes. | Medium risk (keep `open_in_memory` single pool; preserve context packing ordering & cascade FK constraints). Verify all storage/context/long-session tests. |
+
+### P2 — Turn Pipeline Concurrency, Persona Locks & Background Interference
+
+| ID | Subsystem & Files | Root Cause & Profiling Evidence | Proposed Correction | Risk & Verification |
+|---|---|---|---|---|
+| **W5** | `app` (`turn_coordinator.rs:84-98`, `runtime.rs:78-92`, `commands.rs`), `persona` (`manager_emotion.rs:31-67`) | **Concurrency bugs at 2/4/8 convs**: (a) `submit_turn` cancels `bg.cancel` across **all** lanes instead of only `conversation_id`; (b) single global `affect_epoch` drops 7/8 concurrent post-turn emotion appraisals; (c) `.worker_threads(4)` and `128`/`512`/`256` channel caps ignore `PipelineTuning`. | Scope `preempt_background_on_send` strictly to target `conversation_id` lane; track `affect_epoch` / sequence safely or per-persona-conversation guard without dropping valid appraisals; wire `PipelineTuning` (`tokio_worker_threads`, channel capacities) in `runtime.rs`; stop offloading/blocking `cmd_loop` on slow admin ops. | Low-medium risk (`chat_remediation_concurrency`, live 1/2/4/8-way concurrency bench). |
+| **W6** | `persona` (`manager.rs:101,341`, `manager_conv.rs`), `emotion` (`session.rs`, `mapper.rs:142`), `app` (`turn_runner.rs:56-230`, `settings_store.rs`, `agent_runner.rs:222-267`, `subscribers.rs`) | `active_snapshot()` clones full `conversations` + all `messages` every 5s (`SignalEvaluatorSubscriber`), on every `DomainEvent` (`commands_signals.rs`), and in `agent_runner`; `maybe_auto_rename_conversation` runs before `tokio::join!` holding `switch_lock`; `insert_message(&user_msg)` & sequential UI sends block `tokio::join!`; `EmotionEngine` runs triple label/compound classification + `to_lowercase()` in `mapper.rs:142` + 1Hz dirty flag even at steady state; `AutotuneHeartbeatSubscriber` lowers `bge_max_threads` via 60s CPU microbenchmarks. | Add lightweight accessors (`active_persona_id`, `active_persona_pad`, `active_voice_config`, `active_persona_and_emotion`); move `maybe_auto_rename_conversation` off TTFT critical path and parallelize pre-inference DB reads/writes safely; compute emotion label/compound once per update & ASCII/UTF-8 case-fold in `mapper.rs`; only mark `tick()` dirty when PAD/longing crosses delta threshold; run `appraisal` concurrently with `classify` post-turn; prevent `Autotune` CPU probes from starving live turns / dropping `bge_max_threads` detrimentally. | Medium risk (preserve `UiEvent` ordering `MessageAdded`/`TurnStarted` before first token, and protect all `autotuner_tests` / `e2e_phase2_persona`). |
+
+### P3 — Inference Client, Streaming Loop & Context/UI Overhead
+
+| ID | Subsystem & Files | Root Cause & Profiling Evidence | Proposed Correction | Risk & Verification |
+|---|---|---|---|---|
+| **W7** | `engine` (`client.rs`, `sse.rs`, `reasoning_parser.rs`), `app` (`turn_runner.rs:345-487`), `context` (`assembler.rs`, `classifier.rs`, `token_counter.rs`), `ui` (`chat/view.rs`) | `client.rs:243` `.timeout(...)` bounds entire stream lifetime instead of header/TTFT; `EngineConfig` cloned + `HeaderMap` rebuilt per request + untyped `Value` in `chat_complete`; `sse.rs:402-414` lacks `try_send` fast path & `sse_buf` starts empty; `ReasoningStreamParser` allocates `Vec`+`String` per token; `turn_runner.rs:401` allocates even without leading `\n`; `ContextAssembler` converts/estimates `latest_user` twice & re-hashes `sys_content`; `classifier.rs` allocates `to_ascii_lowercase()`; `ui/chat/view.rs` triggers `cx.notify()` per single `UiEvent`. | Move `chat_stream` request timeout to header `.send()` via `tokio::time::timeout`; cache normalized URL + `HeaderMap` on `DreadnoughtClient`; type `chat_complete`/`list_models` responses; add `try_send` + `Vec::with_capacity(4096)` in `sse.rs` + zero-`Vec` `push_content_with` in `ReasoningStreamParser`; conditional `\n` trim + reuse `user_text` in `turn_runner`; single-pass `latest_user` wire conversion + pre-sized buffers + zero-alloc ASCII check in `classifier`; batch `try_recv()` drain in `ui/chat/view.rs`. | Low risk (`chat_transport_tests`, `repro_wave2_engine`, `stream_bench`, `context_bench`, `category2_classifier_tests`). |
+| **W8** | `signals` (`evaluator.rs:45-88`, `engine.rs:170`), `library` (`scanner.rs:93-110`), `progress` (`service.rs:69`), `calendar` (`catchup.rs`) | N+1 SQLite `get_task`/`get_event`/`load_or_default_rule` on 5s signal tick and `get_by_rel_path` on 10s library scan; `ProgressService` wakes at 20 Hz when idle; `CalendarProcessorSubscriber` double-queries `list_tasks`; `op_dedup` re-embeds facts every 300s (`consolidation.rs`). | Batch rule/target lookups and cache rules in `SignalService`; reuse `list_all()` map in `LibraryScanner`; wake `ProgressService` on demand (`Notify`) when active=0; eliminate double `list_tasks`; reuse stored vectors in `op_dedup`. | Low risk (`e2e_phase6_signals`, `signals_bench`, `calendar_bench`, `library_bench`). |
+
+### P4 — KV Prefix Cache & Dreadnought Decode Alignment Evaluation (Gated on Stage 4 Proof)
+
+| ID | Subsystem & Files | Hypothesis & Profiling Evidence Needed | Experiment & Acceptance Gate |
+|---|---|---|---|
+| **W9** | `context` (`assembler.rs`), `app` (`turn_runner.rs`) | Mutating `messages[0]` (`emotion_prose`, signals, schedule, memory) forces full prefill (`~458-533ms` at turn 5 vs `~113ms` turn 1), AND `Dreadnought` `PrefixCacheIndex` only snapshots at `Endpoint` (`a.full_hist`). Meanwhile `presence_penalty: 0.15` forces Dreadnought server-side CPU sampling (`70.8 -> 50.0 tok/s`). | First run `perf_suite lifecycle` + `Direct-Matched-Sampling` to quantify exact Dreadnought prefill ms and server CPU penalty ITL ms. Evaluate placing static persona prompt in `messages[0]` vs moving dynamic sections / stabilizing volatile formatting **only** if `crates/context/tests/*` stay intact and live TTFT/decode measurably improves; document Dreadnought server penalty limit if decode ceiling is server-bound under protected `presence_penalty: 0.15`. |
