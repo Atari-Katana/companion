@@ -412,3 +412,42 @@ async fn migration_007_preserves_legacy_beacon_rows_as_signals() {
     assert_eq!(rule.cooldown_secs, 120);
     db.close().await;
 }
+
+#[tokio::test]
+async fn ensure_default_persona_seeds_clara_v3_and_preserves_custom_persona() {
+    let db = Database::open_in_memory().await.expect("open db");
+    let chat = ChatRepository::new(db.clone());
+    let personas = PersonaRepository::new(db.clone());
+
+    let default_id = chat.ensure_default_persona().await.expect("seed default");
+    let clara = personas
+        .get_persona(default_id)
+        .await
+        .expect("get")
+        .expect("exists");
+    assert_eq!(clara.name, companion_core::DEFAULT_PERSONA_NAME);
+    assert_eq!(
+        clara.system_prompt,
+        companion_core::CLARA_CANONICAL_PERSONA_KERNEL
+    );
+    // Repeated startup calls stay idempotent without overwriting or duplicating.
+    assert_eq!(chat.ensure_default_persona().await.unwrap(), default_id);
+
+    // Custom persona remains isolated when active on another fresh DB.
+    let db_custom = Database::open_in_memory().await.expect("open custom db");
+    let p_repo2 = PersonaRepository::new(db_custom.clone());
+    let c_repo2 = ChatRepository::new(db_custom.clone());
+    let custom = p_repo2
+        .create_persona(
+            "Custom Archivist".into(),
+            "Custom system prompt".into(),
+            None,
+            VoiceMetadata::default(),
+            [0.0; 3],
+            0.05,
+        )
+        .await
+        .expect("create custom");
+    assert_eq!(c_repo2.ensure_default_persona().await.unwrap(), custom.id);
+    assert_eq!(p_repo2.list_personas().await.unwrap().len(), 1);
+}

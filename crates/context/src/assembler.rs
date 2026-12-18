@@ -155,23 +155,60 @@ impl ContextAssembler {
             .saturating_sub(latest_user_reserve);
         let mut sys_content = String::new();
 
-        // Priority 1: Persona system prompt + natural-language emotion state + epistemic grounding rules.
+        // Precompute Priority 2 & Priority 3 blocks + reserves so rich personas never starve them.
+        let has_memory = !inputs.recalled_facts.is_empty()
+            || inputs.evidence_bundle.is_some_and(|b| {
+                !b.current.is_empty() || !b.historical.is_empty() || !b.open_conflicts.is_empty()
+            });
         let grounding_rule = if !inputs.persona_system_prompt.trim().is_empty()
-            && (total_budget >= 512
-                || !inputs.recalled_facts.is_empty()
-                || inputs.evidence_bundle.is_some())
+            && (total_budget >= 512 || has_memory)
         {
             EPISTEMIC_GROUNDING_INSTRUCTIONS
         } else {
             ""
         };
-        for piece in [
-            inputs.persona_system_prompt,
-            inputs.emotion_prose,
-            grounding_rule,
+        let op_cap = (total_budget * self.config.operational_pct) / 100;
+        let op_block = build_operational_block(inputs, op_cap, est);
+        let op_res = if op_block.is_empty() {
+            0
+        } else {
+            est.estimate(&op_block) + 4
+        };
+        let mem_cap = (total_budget * self.config.memory_pct) / 100;
+        let mem_block = build_memory_block(inputs, memory, mem_cap, est);
+        let mem_res = if mem_block.trim().is_empty() {
+            0
+        } else {
+            est.estimate(&mem_block) + 4
+        };
+        let emo_trimmed = neutralize_control_tokens(inputs.emotion_prose.trim());
+        let emo_res = if emo_trimmed.is_empty() {
+            0
+        } else {
+            (est.estimate(emo_trimmed.as_ref()) + 4).min(sys_text_budget / 5)
+        };
+        let ground_res = if grounding_rule.is_empty() {
+            0
+        } else {
+            (est.estimate(grounding_rule) + 4).min(sys_text_budget / 3)
+        };
+        let hist_res = estimate_prior_history_reserve(&filtered_history, total_budget, policy, est);
+
+        // Priority 1: Persona system prompt (bounded when secondary sections need headroom), emotion, grounding.
+        let persona_trimmed = neutralize_control_tokens(inputs.persona_system_prompt.trim());
+        let persona_floor = est
+            .estimate(persona_trimmed.as_ref())
+            .min(sys_text_budget / 5);
+        let other_reserves = emo_res + ground_res + op_res + mem_res + hist_res;
+        let persona_budget = sys_text_budget
+            .saturating_sub(other_reserves)
+            .max(persona_floor)
+            .min(sys_text_budget);
+        for (piece_cap, trimmed) in [
+            (persona_budget, persona_trimmed.as_ref()),
+            (emo_res.saturating_sub(2), emo_trimmed.as_ref()),
+            (ground_res.saturating_sub(2), grounding_rule.trim()),
         ] {
-            let trimmed = neutralize_control_tokens(piece.trim());
-            let trimmed = trimmed.as_ref();
             if trimmed.is_empty() {
                 continue;
             }
@@ -180,7 +217,7 @@ impl ContextAssembler {
             if used + sep_len >= sys_text_budget {
                 break;
             }
-            let avail = sys_text_budget - used - sep_len;
+            let avail = (sys_text_budget - used - sep_len).min(piece_cap);
             let fitted = fit_to_token_budget(est, trimmed, avail);
             if !fitted.is_empty() {
                 if !sys_content.is_empty() {
@@ -190,52 +227,8 @@ impl ContextAssembler {
             }
         }
 
-        // Priority 2: Always-injected operational context (signals + schedule), capped cleanly.
-        let remaining_after_p1 = sys_text_budget.saturating_sub(est.estimate(&sys_content));
-        let op_budget = ((total_budget * self.config.operational_pct) / 100)
-            .min(remaining_after_p1.saturating_sub(2));
-        let mut op_block = String::new();
-        for piece in [inputs.operational_signals, inputs.operational_schedule] {
-            let t = neutralize_control_tokens(piece.trim());
-            let t = t.as_ref();
-            if t.is_empty() {
-                continue;
-            }
-            if op_block.is_empty() {
-                if est.estimate(t) <= op_budget {
-                    op_block.push_str(t);
-                } else if op_budget >= 4 {
-                    op_block = fit_to_token_budget(est, t, op_budget);
-                }
-            } else {
-                append_system_section(est, &mut op_block, t, op_budget);
-            }
-        }
+        // Priority 2 & Priority 3: Append bounded operational and recalled memory/library sections.
         append_system_section(est, &mut sys_content, &op_block, sys_text_budget);
-
-        // Priority 3: Budgeted Engram & Library facts with epistemic classification and provenance.
-        let remaining_after_p2 = sys_text_budget.saturating_sub(est.estimate(&sys_content));
-        let mem_budget = ((total_budget * self.config.memory_pct) / 100)
-            .min(remaining_after_p2.saturating_sub(2));
-        let mem_block_raw = if let Some(bundle) = inputs.evidence_bundle {
-            format_evidence_bundle(bundle, mem_budget, est)
-        } else if !inputs.recalled_facts.is_empty() {
-            let formatted =
-                format_recalled_facts_with_epistemic(inputs.recalled_facts, mem_budget, est);
-            if formatted.is_empty() {
-                memory.format_recalled_context(inputs.recalled_facts, mem_budget)
-            } else {
-                formatted
-            }
-        } else {
-            String::new()
-        };
-        let mem_block = neutralize_control_tokens(&mem_block_raw);
-        let mem_block = if est.estimate(mem_block.as_ref()) <= mem_budget {
-            mem_block.into_owned()
-        } else {
-            fit_to_token_budget(est, mem_block.as_ref(), mem_budget)
-        };
         append_system_section(est, &mut sys_content, &mem_block, sys_text_budget);
         if mem_block.trim().is_empty() && sys_content.contains("reflective of shared past context")
         {
@@ -387,6 +380,81 @@ fn append_system_section(
     if est.estimate(sys_content) > sys_text_budget {
         sys_content.truncate(prev_len);
     }
+}
+
+fn build_operational_block(
+    inputs: &ContextInputs<'_>,
+    op_budget: usize,
+    est: &dyn TokenEstimator,
+) -> String {
+    let mut op_block = String::new();
+    if op_budget < 4 {
+        return op_block;
+    }
+    for piece in [inputs.operational_signals, inputs.operational_schedule] {
+        let t = neutralize_control_tokens(piece.trim());
+        let t = t.as_ref();
+        if t.is_empty() {
+            continue;
+        }
+        if op_block.is_empty() {
+            if est.estimate(t) <= op_budget {
+                op_block.push_str(t);
+            } else {
+                op_block = fit_to_token_budget(est, t, op_budget);
+            }
+        } else {
+            append_system_section(est, &mut op_block, t, op_budget);
+        }
+    }
+    op_block
+}
+
+fn build_memory_block(
+    inputs: &ContextInputs<'_>,
+    memory: &EngramMemoryService,
+    mem_budget: usize,
+    est: &dyn TokenEstimator,
+) -> String {
+    if mem_budget == 0 {
+        return String::new();
+    }
+    let raw = if let Some(bundle) = inputs.evidence_bundle {
+        format_evidence_bundle(bundle, mem_budget, est)
+    } else if !inputs.recalled_facts.is_empty() {
+        let formatted =
+            format_recalled_facts_with_epistemic(inputs.recalled_facts, mem_budget, est);
+        if formatted.is_empty() {
+            memory.format_recalled_context(inputs.recalled_facts, mem_budget)
+        } else {
+            formatted
+        }
+    } else {
+        String::new()
+    };
+    let neutralized = neutralize_control_tokens(&raw);
+    if est.estimate(neutralized.as_ref()) <= mem_budget {
+        neutralized.into_owned()
+    } else {
+        fit_to_token_budget(est, neutralized.as_ref(), mem_budget)
+    }
+}
+
+fn estimate_prior_history_reserve(
+    history: &[&MessageRecord],
+    total_budget: usize,
+    policy: HistoryPolicy,
+    est: &dyn TokenEstimator,
+) -> usize {
+    if history.len() <= 1 || total_budget < 32 {
+        return 0;
+    }
+    let prior_sum: usize = history[..history.len() - 1]
+        .iter()
+        .filter_map(|m| to_wire_history_message(m, policy))
+        .map(|w| est.estimate(&w.content) + 4)
+        .sum();
+    prior_sum.min(total_budget / 3)
 }
 
 #[cfg(test)]

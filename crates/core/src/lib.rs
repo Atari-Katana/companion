@@ -19,6 +19,7 @@ pub mod ids;
 pub mod library;
 pub mod perf;
 pub mod persona;
+pub mod persona_kernel;
 pub mod signal_rules;
 pub mod signals;
 pub mod tools;
@@ -59,6 +60,9 @@ pub use perf::{
     LifecycleReport, LifecycleStage, PerfRecorder, StageStats, StageTiming, TurnLifecycleTrace,
 };
 pub use persona::{PersonaRecord, VoiceMetadata};
+pub use persona_kernel::{
+    CLARA_CANONICAL_PERSONA_KERNEL, CLARA_PERSONA_KERNEL_VERSION, DEFAULT_PERSONA_NAME,
+};
 pub use tools::{ToolExecutionRecord, ToolExecutionStatus};
 pub use tuning::{
     TunableBounds, TunableDescriptor, TunableValue, TuningConfig, TuningDomain, TuningObjective,

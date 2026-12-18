@@ -70,8 +70,8 @@ impl ChatRepository {
              VALUES (?1, 1, ?2, ?3, NULL, '{}', ?4, ?4);",
         )
         .bind(pid.to_string())
-        .bind("Companion")
-        .bind("You are Companion, a concise, accurate, local-first AI assistant.")
+        .bind(companion_core::DEFAULT_PERSONA_NAME)
+        .bind(companion_core::CLARA_CANONICAL_PERSONA_KERNEL)
         .bind(&now)
         .execute(&mut *tx)
         .await?;
