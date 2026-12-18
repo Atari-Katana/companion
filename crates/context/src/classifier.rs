@@ -79,10 +79,7 @@ impl PersistenceCategory {
     pub const fn should_extract_to_engram(self) -> bool {
         matches!(
             self,
-            Self::LongTermSemantic
-                | Self::EpisodicMemory
-                | Self::RelationshipHistory
-                | Self::ActiveTaskContext
+            Self::LongTermSemantic | Self::EpisodicMemory | Self::RelationshipHistory
         )
     }
 }
@@ -142,9 +139,43 @@ fn classify_rules(trimmed: &str, lower: &str, word_count: usize) -> Classificati
         );
     }
 
+    // Transient scratch / hypothetical markers must override durable declarative patterns.
     if contains_any(
         lower,
         &[
+            "temporary",
+            "scratch",
+            "for just one minute",
+            "for a minute",
+            "repeat back",
+            "for now",
+            "just for this",
+            "hypothetically",
+            "what if",
+            "suppose ",
+        ],
+    ) {
+        return make_decision(
+            PersistenceCategory::TemporaryContext,
+            0.78,
+            "explicitly temporary, scratch, or hypothetical prompt",
+        );
+    }
+
+    if contains_any(
+        lower,
+        &[
+            "always remember",
+            "permanent constraint",
+            "standing rule",
+            "my preference",
+            "remember:",
+            "note that ",
+            "correction:",
+            "update:",
+            "instead of",
+            "now has",
+            "no longer",
             "my name is",
             "i prefer",
             "always use",
@@ -153,6 +184,12 @@ fn classify_rules(trimmed: &str, lower: &str, word_count: usize) -> Classificati
             "i live in",
             "my favorite",
             "i am allergic",
+            "allergy",
+            "allergic",
+            "intolerant",
+            "intolerance",
+            "dietary restriction",
+            "cannot eat",
             "my primary",
             "remember that i",
         ],
@@ -160,7 +197,7 @@ fn classify_rules(trimmed: &str, lower: &str, word_count: usize) -> Classificati
         return make_decision(
             PersistenceCategory::LongTermSemantic,
             0.88,
-            "durable identity, preference, or standing truth marker",
+            "durable identity, preference, constraint, or standing truth marker",
         );
     }
 
@@ -174,12 +211,20 @@ fn classify_rules(trimmed: &str, lower: &str, word_count: usize) -> Classificati
             "engine health",
             "signal alert",
             "system notice:",
+            "calendar reminder",
+            "set a reminder",
+            "urgent alarm",
+            "set an alarm",
+            "remind me at",
+            "remind me tomorrow",
+            "schedule a meeting",
+            "schedule an event",
         ],
     ) {
         return make_decision(
             PersistenceCategory::AlwaysInjectedOperational,
             0.90,
-            "live operational alert or signal directive",
+            "live operational alert, reminder, or signal directive",
         );
     }
 
@@ -209,7 +254,16 @@ fn classify_rules(trimmed: &str, lower: &str, word_count: usize) -> Classificati
             "right now",
             "fix this error",
             "debug this",
+            "debug ",
+            "let us debug",
+            "let's debug",
             "compile error",
+            "compiler error",
+            "step by step",
+            "stack trace",
+            "failing test",
+            "cargo test",
+            "cargo clippy",
             "step 2",
             "currently working on",
             "implement this",
@@ -221,6 +275,14 @@ fn classify_rules(trimmed: &str, lower: &str, word_count: usize) -> Classificati
             PersistenceCategory::ActiveTaskContext,
             0.78,
             "active multi-step problem or engineering task marker",
+        );
+    }
+
+    if looks_like_durable_declarative_fact(trimmed, lower, word_count) {
+        return make_decision(
+            PersistenceCategory::LongTermSemantic,
+            0.76,
+            "declarative domain or personal statement without fragile trigger phrase",
         );
     }
 
@@ -255,33 +317,82 @@ fn contains_any(haystack: &str, needles: &[&str]) -> bool {
     needles.iter().any(|n| haystack.contains(n))
 }
 
+fn looks_like_durable_declarative_fact(trimmed: &str, lower: &str, word_count: usize) -> bool {
+    if word_count < 5 || trimmed.ends_with('?') {
+        return false;
+    }
+    const NON_ASSERTIVE_STARTS: &[&str] = &[
+        "can you",
+        "could you",
+        "would you",
+        "will you",
+        "explain ",
+        "what ",
+        "how ",
+        "why ",
+        "where ",
+        "when ",
+        "who ",
+        "tell me",
+        "compare ",
+        "please repeat",
+        "summarize ",
+    ];
+    if NON_ASSERTIVE_STARTS.iter().any(|p| lower.starts_with(p)) {
+        return false;
+    }
+    const FACT_PREDICATES: &[&str] = &[
+        " has a ",
+        " has two ",
+        " has three ",
+        " has four ",
+        " built in ",
+        " founded in ",
+        " located in ",
+        " consists of ",
+        " uses ",
+        " is made of ",
+        " lives in ",
+        " works at ",
+        " leads ",
+        " owns ",
+        " runs on ",
+        " serves ",
+        " serving ",
+        " set in ",
+        " is called ",
+        " named ",
+    ];
+    if contains_any(lower, FACT_PREDICATES) {
+        return true;
+    }
+    let has_non_initial_proper_noun = trimmed
+        .split_whitespace()
+        .skip(1)
+        .any(|w| w.chars().next().is_some_and(char::is_uppercase));
+    let has_number_or_year = lower.chars().any(|c| c.is_ascii_digit());
+    has_non_initial_proper_noun && has_number_or_year
+}
+
 fn is_ephemeral_utterance(lower: &str, word_count: usize) -> bool {
     const FILLERS: &[&str] = &[
-        "ok",
-        "okay",
-        "k",
-        "thanks",
-        "thank you",
-        "thx",
-        "lol",
-        "haha",
-        "nice",
-        "cool",
-        "hi",
-        "hello",
-        "hey",
-        "bye",
-        "got it",
-        "sounds good",
-        "sure",
-        "yes",
-        "no",
-        "yep",
-        "nope",
+        "ok", "okay", "k", "thanks", "thank", "you", "thx", "lol", "haha", "nice", "cool", "hi",
+        "hello", "hey", "bye", "got", "it", "sounds", "good", "sure", "yes", "no", "yep", "nope",
+        "alright", "great", "cheers", "np",
     ];
-    if word_count <= 3 {
-        let stripped = lower.trim_matches(|c: char| c.is_ascii_punctuation() || c.is_whitespace());
-        return FILLERS.contains(&stripped);
+    if word_count > 0 && word_count <= 4 {
+        let mut saw_token = false;
+        for w in lower.split_whitespace() {
+            let clean = w.trim_matches(|c: char| c.is_ascii_punctuation());
+            if clean.is_empty() {
+                continue;
+            }
+            saw_token = true;
+            if !FILLERS.contains(&clean) {
+                return false;
+            }
+        }
+        return saw_token;
     }
     false
 }

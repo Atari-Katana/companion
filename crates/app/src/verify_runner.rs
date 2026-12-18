@@ -13,7 +13,9 @@ use companion_agents::{
     AgentDefinition, AgentError, AgentExecutionService, AgentServices, to_rig_history_from_prompt,
 };
 use companion_calendar::CalendarService;
-use companion_core::{MessageRecord, ToolExecutionRecord, ToolExecutionStatus};
+use companion_core::{
+    MessageRecord, ToolExecutionRecord, ToolExecutionStatus, VerificationReport, VerificationStatus,
+};
 use companion_engine::{ChatPromptMessage, DreadnoughtClient};
 use companion_library::LibraryService;
 use companion_memory::EngramMemoryService;
@@ -281,23 +283,43 @@ pub(crate) async fn run_verified_turn(mut args: VerifyTurnArgs) -> Option<PostTu
             token_count: None,
             status: TurnTerminalStatus::Cancelled,
         },
-        Err(err) => TurnOutcome {
-            content: String::new(),
-            reasoning: None,
-            token_count: None,
-            status: TurnTerminalStatus::Failed(err.to_string()),
-        },
+        Err(err) => {
+            if !cancel.is_cancelled() && !shutdown.is_cancelled() {
+                let failed_report = VerificationReport {
+                    message_id,
+                    qa_items: Vec::new(),
+                    discrepancies: Vec::new(),
+                    was_revised: false,
+                    status: VerificationStatus::FailedSafeQualified,
+                    claim_verdicts: Vec::new(),
+                    created_at: chrono::Utc::now(),
+                };
+                if let Err(save_err) = args.verify_repo.save_report(&failed_report).await {
+                    tracing::warn!(%save_err, %message_id, "Failed to persist failed VerificationReport");
+                }
+            }
+            TurnOutcome {
+                content: String::new(),
+                reasoning: None,
+                token_count: None,
+                status: TurnTerminalStatus::Failed(err.to_string()),
+            }
+        }
     };
 
     args.finalizer.finalize(turn_outcome).await
 }
 
 fn format_tool_evidence(records: &[ToolExecutionRecord]) -> String {
-    if records.is_empty() {
+    let eligible: Vec<&ToolExecutionRecord> = records
+        .iter()
+        .filter(|rec| rec.tool_name != "memory_store")
+        .collect();
+    if eligible.is_empty() {
         return String::new();
     }
     let mut lines = vec!["[EXECUTED TOOL EVIDENCE]".to_owned()];
-    for rec in records {
+    for rec in eligible {
         let outcome = rec
             .result_summary
             .as_deref()

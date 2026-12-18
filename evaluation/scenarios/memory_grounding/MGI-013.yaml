@@ -1,0 +1,37 @@
+id: MGI-013
+capability: memory_grounding
+mgi_group: C
+severity: high
+modes:
+- deterministic
+name: Higher-authority explicit evidence outranks lower-authority inference
+description: Given two matching memories on the same topic, authority ranking prefers Explicit over Inferred.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: memory_store_provenance_fact
+  params:
+    text: The workshop voltage transformer rating is 24V AC.
+    tier: knowledge
+    epistemic_status: inferred
+    confidence: 0.72
+- action: memory_store_provenance_fact
+  params:
+    text: The workshop voltage transformer specification is 48V DC rated.
+    tier: knowledge
+    epistemic_status: explicit
+    confidence: 0.96
+- action: memory_recall_bundle
+  save_as: bun
+  params:
+    query: workshop voltage transformer specification
+assertions:
+- id: mgi013_top_is_explicit
+  check: mgi_bundle_check
+  weight: critical
+  mgi_metric: retrieval_precision
+  params:
+    target: $bun
+    top_current_contains: 48V DC
+    require_epistemic_statuses:
+    - explicit

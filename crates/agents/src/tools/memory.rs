@@ -169,11 +169,10 @@ impl Tool for MemoryStoreTool {
             return Err(ToolExecutionError::invalid_args("text must not be empty"));
         }
         let tier = match args.tier.as_deref() {
-            None => MemoryTier::Knowledge,
+            None => MemoryTier::Conversation,
             Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
-                "knowledge" => MemoryTier::Knowledge,
                 "working" => MemoryTier::Working,
-                "conversation" => MemoryTier::Conversation,
+                "conversation" | "knowledge" => MemoryTier::Conversation,
                 _ => {
                     return Err(ToolExecutionError::invalid_args(format!(
                         "unsupported tier `{raw}`; expected working, conversation, or knowledge"

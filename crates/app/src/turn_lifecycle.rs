@@ -9,6 +9,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use chrono::{DateTime, Utc};
 use companion_context::ClassificationDecision;
 use companion_core::perf::PerfRecorder;
 use companion_core::{ConversationId, MessageId, MessageStatus, PersonaId, TurnId};
@@ -68,6 +69,9 @@ pub(crate) struct PostTurnRequest {
     pub perf_t0: Instant,
     pub perf_recorder: Option<Arc<PerfRecorder>>,
     pub conversation_id: ConversationId,
+    pub user_message_id: MessageId,
+    pub assistant_message_id: MessageId,
+    pub user_timestamp: DateTime<Utc>,
     pub persona_id: PersonaId,
     pub affect_epoch: u64,
     pub user_text: String,
@@ -83,6 +87,8 @@ pub(crate) struct TurnFinalizer {
     pub turn_id: TurnId,
     pub conversation_id: ConversationId,
     pub message_id: MessageId,
+    pub user_message_id: MessageId,
+    pub user_timestamp: DateTime<Utc>,
     pub persona_id: PersonaId,
     pub affect_epoch: u64,
     pub mode: TurnMode,
@@ -114,6 +120,8 @@ impl TurnFinalizer {
         turn_id: TurnId,
         conversation_id: ConversationId,
         message_id: MessageId,
+        user_message_id: MessageId,
+        user_timestamp: DateTime<Utc>,
         persona_id: PersonaId,
         affect_epoch: u64,
         mode: TurnMode,
@@ -131,6 +139,8 @@ impl TurnFinalizer {
             turn_id,
             conversation_id,
             message_id,
+            user_message_id,
+            user_timestamp,
             persona_id,
             affect_epoch,
             mode,
@@ -399,6 +409,9 @@ impl TurnFinalizer {
                 perf_t0,
                 perf_recorder: self.perf_recorder.clone(),
                 conversation_id: self.conversation_id,
+                user_message_id: self.user_message_id,
+                assistant_message_id: self.message_id,
+                user_timestamp: self.user_timestamp,
                 persona_id: self.persona_id,
                 affect_epoch: self.affect_epoch,
                 user_text: std::mem::take(&mut self.user_text),

@@ -152,6 +152,7 @@ pub(crate) fn build_blind_evidence(
     facts: Vec<(String, Option<String>)>,
     app_data_evidence: &str,
     recent_history: &[MessageRecord],
+    current_user_text: &str,
 ) -> (Vec<String>, Vec<String>) {
     let cap = cap.clamp(1, 10);
     let mut snippets = Vec::with_capacity(cap);
@@ -163,10 +164,16 @@ pub(crate) fn build_blind_evidence(
         snippets.push(app_trimmed.to_owned());
     }
 
+    let cur_trimmed = current_user_text.trim();
     let completed_hist: Vec<&MessageRecord> = recent_history
         .iter()
         .rev()
-        .filter(|m| m.status == MessageStatus::Completed && !m.content.trim().is_empty())
+        .filter(|m| {
+            m.status == MessageStatus::Completed
+                && m.role == companion_core::MessageRole::User
+                && !m.content.trim().is_empty()
+                && (cur_trimmed.is_empty() || m.content.trim() != cur_trimmed)
+        })
         .take(2)
         .collect();
     let reserve_hist = usize::from(cap >= 3 && !completed_hist.is_empty());

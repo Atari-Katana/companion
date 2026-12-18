@@ -53,10 +53,8 @@ async fn streaming_deltas_separate_reasoning_and_preserve_cancelled_partial(
     let (view, vcx) =
         cx.add_window_view(|_, cx| ChatWorkspaceView::new(bridge, None, "Test".to_owned(), cx));
 
-    let pid = PersonaId::new();
-    let cid = ConversationId::new();
-    let msg_id = MessageId::new();
-    let turn_id = TurnId::new();
+    let (pid, cid) = (PersonaId::new(), ConversationId::new());
+    let (msg_id, turn_id) = (MessageId::new(), TurnId::new());
 
     view.update(vcx, |view, cx| {
         view.apply_ui_event(UiEvent::Hydrated {
@@ -205,19 +203,8 @@ async fn persona_switch_and_emotion_events_update_workspace_state(cx: &mut TestA
 
     view.update(vcx, |view, cx| {
         view.apply_ui_event(UiEvent::PersonasUpdated {
-            personas: vec![persona_a, persona_b],
-            active_persona: Box::new(PersonaRecord {
-                id: pid_b,
-                name: "Sora".to_owned(),
-                schema_version: 1,
-                system_prompt: "You are Sora.".to_owned(),
-                portrait_path: None,
-                voice_config: VoiceMetadata::default(),
-                baseline_pad: [0.0, 0.0, 0.0],
-                decay_rate: 0.05,
-                created_at: now,
-                updated_at: now,
-            }),
+            personas: vec![persona_a, persona_b.clone()],
+            active_persona: Box::new(persona_b),
             emotion: emotion_b,
             fact_count: 1,
         });
@@ -273,25 +260,31 @@ async fn library_prompt_and_verification_panel_state_update_cleanly(cx: &mut Tes
             evidence_refs: vec!["library:guide.md#chunk:0".to_owned()],
         }],
         was_revised: true,
+        status: Default::default(),
+        claim_verdicts: vec![],
         created_at: Utc::now(),
     };
 
     view.update(vcx, |view, cx| {
-        view.apply_ui_event(UiEvent::LibraryFilesUpdated(vec![file_new]));
+        view.toggle_verification_panel(msg_id);
         view.apply_ui_event(UiEvent::VerificationSettingChanged(true));
-        view.apply_ui_event(UiEvent::VerificationProgress {
-            conversation_id: cid,
-            message_id: msg_id,
-            turn_id,
-            stage: VerifyStage::CrossChecking,
-        });
+        let (s, e) = (
+            UiEvent::LibraryFilesUpdated(vec![file_new]),
+            UiEvent::VerificationProgress {
+                conversation_id: cid,
+                message_id: msg_id,
+                turn_id,
+                stage: VerifyStage::CrossChecking,
+            },
+        );
+        view.apply_ui_event(s);
+        view.apply_ui_event(e);
         view.apply_ui_event(UiEvent::VerificationReportReady {
             conversation_id: cid,
             message_id: msg_id,
             turn_id: Some(turn_id),
             report: Box::new(report),
         });
-        view.toggle_verification_panel(msg_id);
         cx.notify();
     });
 
@@ -492,8 +485,8 @@ async fn signals_rail_drawer_tabs_toast_and_persona_filter_work(cx: &mut TestApp
     view.read_with(vcx, |view, _| {
         assert_eq!(view.active_signals().len(), 1);
         assert_eq!(view.signal_tab(), SignalFilterTab::ActionablePlus);
-        assert!(view.show_signals());
-        assert!(view.quiet_config().focus_mode);
-        assert!(view.toast_signal().is_none());
+        assert!(
+            view.show_signals() && view.quiet_config().focus_mode && view.toast_signal().is_none()
+        );
     });
 }

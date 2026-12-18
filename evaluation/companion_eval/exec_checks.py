@@ -6,6 +6,12 @@ import re
 from typing import Any
 
 from .assertions import interpolate_value, make_result, resolve_var_path
+from .mgi_checks import (
+    check_mgi_bundle,
+    check_mgi_conflicts,
+    check_mgi_links,
+    check_mgi_provenance,
+)
 from .mock_dreadnought import RecordedRequest
 
 
@@ -90,6 +96,18 @@ def evaluate_assertion(
 
     if check == "cove_improvement_compare":
         return _check_cove_compare(assertion, params, variables)
+
+    if check == "mgi_bundle_check":
+        return check_mgi_bundle(assertion, params, _get_target(params, variables))
+
+    if check == "mgi_provenance_check":
+        return check_mgi_provenance(assertion, params, _get_target(params, variables))
+
+    if check == "mgi_conflicts_check":
+        return check_mgi_conflicts(assertion, params, _get_target(params, variables))
+
+    if check == "mgi_links_check":
+        return check_mgi_links(assertion, params, _get_target(params, variables))
 
     return make_result(assertion, "INCONCLUSIVE", f"unknown check '{check}'")
 
@@ -223,7 +241,17 @@ def _check_verify_report(assertion: dict[str, Any], params: dict[str, Any], vari
         sevs = [d.get("severity") for d in rep.get("discrepancies", [])]
         if params["discrepancy_severity"] not in sevs:
             return make_result(assertion, "FAIL", f"expected severity {params['discrepancy_severity']} not in {sevs}")
-    return make_result(assertion, "PASS", f"reports={len(reports)}, qa={len(rep.get('qa_items', []))}, discrepancies={len(rep.get('discrepancies', []))}")
+    if params.get("verification_status") and rep.get("status") != params["verification_status"]:
+        return make_result(assertion, "FAIL", f"status={rep.get('status')} != {params['verification_status']}")
+    verdicts = rep.get("claim_verdicts", [])
+    if params.get("min_claim_verdicts") is not None and len(verdicts) < int(params["min_claim_verdicts"]):
+        return make_result(assertion, "FAIL", f"claim_verdicts={len(verdicts)} < {params['min_claim_verdicts']}")
+    if params.get("require_claim_outcomes"):
+        outcomes = {str(v.get("outcome", "")) for v in verdicts}
+        missing_out = [o for o in params["require_claim_outcomes"] if o not in outcomes]
+        if missing_out:
+            return make_result(assertion, "FAIL", f"missing claim outcomes {missing_out} in {outcomes}")
+    return make_result(assertion, "PASS", f"reports={len(reports)}, qa={len(rep.get('qa_items', []))}, discrepancies={len(rep.get('discrepancies', []))}, status={rep.get('status')}")
 
 
 def _check_http_requests(assertion: dict[str, Any], params: dict[str, Any], http_records: list[RecordedRequest]) -> dict[str, Any]:

@@ -36,17 +36,16 @@ fn make_test_bridge() -> (
     let (_event_tx, event_rx) = mpsc::channel(32);
     let (progress_tx, progress_rx) = watch::channel(ProgressSnapshot::default());
     let (_hb_tx, hb_rx) = watch::channel(HeartbeatDiagnostics::default());
-    let typo = TypographyConfig {
-        fonts_dir: std::env::temp_dir().join("companion-acceptance-w4-fonts"),
-        ..Default::default()
-    };
     (
         UiBridge {
             cmd_tx,
             event_rx: Some(event_rx),
             progress_rx,
             heartbeat_rx: hb_rx,
-            typography: typo,
+            typography: TypographyConfig {
+                fonts_dir: std::env::temp_dir().join("companion-acceptance-w4-fonts"),
+                ..Default::default()
+            },
         },
         cmd_rx,
         progress_tx,
@@ -349,6 +348,8 @@ async fn iss029_state_isolation_conversations_updated_streaming_and_signals(
                 }],
                 discrepancies: vec![],
                 was_revised: false,
+                status: Default::default(),
+                claim_verdicts: vec![],
                 created_at: Utc::now(),
             }),
         });

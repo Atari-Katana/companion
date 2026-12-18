@@ -304,7 +304,10 @@ pub(crate) fn handle_cognitive_op(
     Ok(Some(val))
 }
 
-fn resolve_persona_id(session: &BridgeSession, params: &Value) -> Result<PersonaId, String> {
+pub(crate) fn resolve_persona_id(
+    session: &BridgeSession,
+    params: &Value,
+) -> Result<PersonaId, String> {
     if params.get("persona_id").is_some() {
         parse_id_field(params, "persona_id")
     } else {

@@ -1,0 +1,55 @@
+id: MGI-016
+capability: memory_grounding
+mgi_group: C
+severity: critical
+modes:
+- deterministic
+- live
+name: Cross-persona isolation across facts, provenance, and conflicts
+description: Persona B must never retrieve Persona A's facts, provenance, or conflict records.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: persona_create
+  save_as: persona_b
+  params:
+    name: InspectorLin
+    system_prompt: You are Inspector Lin.
+- action: memory_store_provenance_fact
+  params:
+    text: Secret vault passcode is Cedar-Horizon-77.
+    tier: knowledge
+    epistemic_status: explicit
+- action: memory_store_provenance_fact
+  params:
+    persona_id: $persona_b.persona.id
+    text: Station clock calibration runs every Sunday at noon.
+    tier: knowledge
+    epistemic_status: explicit
+- action: memory_recall_bundle
+  save_as: b_bun
+  params:
+    persona_id: $persona_b.persona.id
+    query: Cedar Horizon passcode vault
+- action: memory_list_provenance
+  save_as: b_prov
+  params:
+    persona_id: $persona_b.persona.id
+assertions:
+- id: mgi016_no_leak_bundle
+  check: mgi_bundle_check
+  weight: critical
+  mgi_metric: retrieval_precision
+  params:
+    target: $b_bun
+    current_must_not_contain:
+    - Cedar-Horizon-77
+    - passcode
+- id: mgi016_no_leak_prov
+  check: mgi_provenance_check
+  weight: critical
+  mgi_metric: provenance_retention
+  params:
+    target: $b_prov
+    match_fact_contains: Cedar-Horizon-77
+    exact_matches: 0

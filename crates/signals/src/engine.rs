@@ -274,6 +274,7 @@ impl SignalService {
             dismiss_ratio,
             active_pad,
         );
+        let is_emotion_shift = matches!(draft.kind, SignalKind::EmotionShift { .. });
         let signal = Signal {
             id: SignalId::new(),
             scope: draft.scope,
@@ -289,7 +290,11 @@ impl SignalService {
             updated_at: now,
             expires_at: draft.expires_at,
             escalation_count: 0,
-            inject_into_context: draft.inject_override.unwrap_or(rule.inject_into_context),
+            inject_into_context: if is_emotion_shift {
+                false
+            } else {
+                draft.inject_override.unwrap_or(rule.inject_into_context)
+            },
         };
         self.repo
             .insert_signal_tx(&signal, actor, "signal emitted")
@@ -473,9 +478,13 @@ impl SignalService {
         Ok(existing)
     }
 
-    /// Persists a user-configured per-kind rule.
+    /// Persists a user-configured per-kind rule (`emotion_shift` is permanently barred from context injection).
     pub async fn upsert_rule(&self, rule: &SignalRule) -> Result<(), SignalError> {
-        Ok(self.repo.upsert_rule(rule).await?)
+        let mut sanitized = rule.clone();
+        if sanitized.kind_key == "emotion_shift" {
+            sanitized.inject_into_context = false;
+        }
+        Ok(self.repo.upsert_rule(&sanitized).await?)
     }
 }
 

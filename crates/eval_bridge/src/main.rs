@@ -11,6 +11,7 @@
 mod handlers_cognitive;
 mod handlers_conv;
 mod handlers_extra;
+mod handlers_mgi;
 mod protocol;
 
 use std::io::{self, BufRead, Write};
@@ -20,6 +21,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::handlers_cognitive::handle_cognitive_op;
 use crate::handlers_conv::{BridgeSession, handle_conv_op};
+use crate::handlers_mgi::handle_mgi_op;
 use crate::protocol::{RpcRequest, RpcResponse, StartParams};
 
 fn write_reply(stdout: &mut io::Stdout, resp: &RpcResponse) {
@@ -60,6 +62,12 @@ fn dispatch_line(session: &mut Option<BridgeSession>, req: RpcRequest) -> RpcRes
     };
 
     match handle_conv_op(active, &req.op, &req.params) {
+        Ok(Some(data)) => return RpcResponse::success(id, data),
+        Ok(None) => {}
+        Err(e) => return RpcResponse::failure(id, e),
+    }
+
+    match handle_mgi_op(active, &req.op, &req.params) {
         Ok(Some(data)) => return RpcResponse::success(id, data),
         Ok(None) => {}
         Err(e) => return RpcResponse::failure(id, e),

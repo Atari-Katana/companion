@@ -62,6 +62,7 @@ fn bench_context(c: &mut Criterion) {
                     operational_signals: "[ACTIVE SIGNALS]\n- Engine healthy",
                     operational_schedule: "",
                     recalled_facts: &[],
+                    evidence_bundle: None,
                     history: &history,
                 },
                 &mem,

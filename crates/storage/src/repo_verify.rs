@@ -6,8 +6,12 @@
 //! 4. Dependencies: `sqlx`, `serde_json`, `companion-core`, `crate::{error,pool}`.
 //! 5. Relationships: Written in `crates/app` after CoV finishes; loaded on thread hydration.
 
-use companion_core::{ConversationId, MessageId, VerificationReport};
+use companion_core::{
+    ClaimVerificationOutcome, ConversationId, DiscrepancySeverity, MessageId, VerificationReport,
+    VerificationStatus,
+};
 use sqlx::Row;
+use uuid::Uuid;
 
 use crate::error::StorageError;
 use crate::pool::Database;
@@ -53,11 +57,28 @@ impl VerifyRepository {
             details: e.to_string(),
         })?;
 
+        let (verdict, grounded_n, unverified_n, contra_n) = compute_verdict_summary(report);
+        let created_str = report.created_at.to_rfc3339();
+        let mut tx = self.db.pool().begin().await?;
         sqlx::query(
-            "INSERT OR REPLACE INTO message_verifications (
+            "INSERT INTO message_verifications (
                 message_id, questions_json, evidence_json, discrepancies_json,
-                revised, report_json, created_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                revised, report_json, created_at,
+                schema_version, epistemic_verdict, grounded_claim_count,
+                unverified_claim_count, contradiction_count
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11)
+            ON CONFLICT(message_id) DO UPDATE SET
+                questions_json = excluded.questions_json,
+                evidence_json = excluded.evidence_json,
+                discrepancies_json = excluded.discrepancies_json,
+                revised = excluded.revised,
+                report_json = excluded.report_json,
+                created_at = excluded.created_at,
+                schema_version = excluded.schema_version,
+                epistemic_verdict = excluded.epistemic_verdict,
+                grounded_claim_count = excluded.grounded_claim_count,
+                unverified_claim_count = excluded.unverified_claim_count,
+                contradiction_count = excluded.contradiction_count",
         )
         .bind(report.message_id.to_string())
         .bind(questions_json)
@@ -65,9 +86,44 @@ impl VerifyRepository {
         .bind(discrepancies_json)
         .bind(i64::from(report.was_revised))
         .bind(report_json)
-        .bind(report.created_at.to_rfc3339())
-        .execute(self.db.pool())
+        .bind(&created_str)
+        .bind(verdict)
+        .bind(grounded_n)
+        .bind(unverified_n)
+        .bind(contra_n)
+        .execute(&mut *tx)
         .await?;
+        sqlx::query("DELETE FROM verification_claim_links WHERE message_id = ?1")
+            .bind(report.message_id.to_string())
+            .execute(&mut *tx)
+            .await?;
+        for (idx, v) in report.claim_verdicts.iter().enumerate() {
+            let outcome_str = match v.outcome {
+                ClaimVerificationOutcome::Supported => "supported",
+                ClaimVerificationOutcome::PartiallySupported => "partially_supported",
+                ClaimVerificationOutcome::Unsupported => "unsupported",
+                ClaimVerificationOutcome::Contradicted => "contradicted",
+                ClaimVerificationOutcome::HistoricalNotCurrent => "historical_not_current",
+                ClaimVerificationOutcome::InsufficientEvidence => "insufficient_evidence",
+            };
+            let ev_ref = v.evidence_refs.first().cloned();
+            sqlx::query(
+                "INSERT INTO verification_claim_links (
+                    id, message_id, claim_index, claim_text, claim_verdict,
+                    fact_id, conflict_id, evidence_ref, created_at
+                ) VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL, ?6, ?7)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(report.message_id.to_string())
+            .bind(idx as i64)
+            .bind(&v.claim)
+            .bind(outcome_str)
+            .bind(ev_ref)
+            .bind(&created_str)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 
@@ -134,4 +190,44 @@ impl VerifyRepository {
             })
             .collect()
     }
+}
+
+fn compute_verdict_summary(report: &VerificationReport) -> (&'static str, i64, i64, i64) {
+    let mut grounded = 0_i64;
+    let mut unverified = 0_i64;
+    let mut contradicted = 0_i64;
+    if !report.claim_verdicts.is_empty() {
+        for v in &report.claim_verdicts {
+            match v.outcome {
+                ClaimVerificationOutcome::Supported
+                | ClaimVerificationOutcome::PartiallySupported => grounded += 1,
+                ClaimVerificationOutcome::Unsupported
+                | ClaimVerificationOutcome::InsufficientEvidence => unverified += 1,
+                ClaimVerificationOutcome::Contradicted
+                | ClaimVerificationOutcome::HistoricalNotCurrent => contradicted += 1,
+            }
+        }
+    } else {
+        for d in &report.discrepancies {
+            match d.severity {
+                DiscrepancySeverity::Contradiction => contradicted += 1,
+                DiscrepancySeverity::Unsupported | DiscrepancySeverity::Minor => unverified += 1,
+            }
+        }
+    }
+    let verdict = match report.status {
+        VerificationStatus::FailedSafeQualified => "failed_safe_qualified",
+        VerificationStatus::SkippedNoClaims => "skipped_no_claims",
+        VerificationStatus::Cancelled => "cancelled",
+        VerificationStatus::Completed => {
+            if contradicted > 0 {
+                "contradicted"
+            } else if unverified > 0 {
+                "unsupported"
+            } else {
+                "grounded"
+            }
+        }
+    };
+    (verdict, grounded, unverified, contradicted)
 }

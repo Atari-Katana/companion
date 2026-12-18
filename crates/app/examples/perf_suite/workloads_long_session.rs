@@ -110,7 +110,12 @@ pub(crate) fn run_long_session(
             window_proc = sample_proc();
             window_t0 = Instant::now();
         }
-        match app.block_on(execute_companion_turn(&bridge.cmd_tx, &mut conv_rx, cid, &prompt)) {
+        match app.block_on(execute_companion_turn(
+            &bridge.cmd_tx,
+            &mut conv_rx,
+            cid,
+            &prompt,
+        )) {
             Ok(s) => window_samples.push(s),
             Err(_) => failed_turns += 1,
         }

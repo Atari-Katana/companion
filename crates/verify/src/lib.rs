@@ -10,7 +10,9 @@
 
 pub mod error;
 mod helpers;
+pub mod memory_grounding;
 pub mod pipeline;
 
 pub use error::VerifyError;
+pub use memory_grounding::needs_memory_grounding;
 pub use pipeline::{VerificationOutcome, VerificationPipeline, VerifyTurnRequest};

@@ -8,11 +8,15 @@
 
 use companion_core::{MessageRecord, MessageRole, MessageStatus};
 use companion_engine::ChatPromptMessage;
-use companion_memory::EngramMemoryService;
+use companion_memory::{EngramMemoryService, RecallBundle};
 use engram::{CharTokenEstimator, Fact, TokenEstimator};
 
+use crate::evidence_format::{
+    EPISTEMIC_GROUNDING_INSTRUCTIONS, format_evidence_bundle, format_recalled_facts_with_epistemic,
+    inject_evicted_excerpt_in_budget,
+};
 use crate::history::{
-    HistoryPolicy, drop_orphaned_leading_assistants, fit_to_token_budget,
+    HistoryPolicy, drop_orphaned_leading_assistants, filter_history_records, fit_to_token_budget,
     neutralize_control_tokens, to_wire_history_message,
 };
 
@@ -52,6 +56,8 @@ pub struct ContextInputs<'a> {
     pub operational_schedule: &'a str,
     /// Recalled Engram memories + ingested Library chunks.
     pub recalled_facts: &'a [Fact],
+    /// Optional stratified MGI retrieval bundle carrying provenance, history, and conflicts.
+    pub evidence_bundle: Option<&'a RecallBundle>,
     /// Historical messages in chronological order (oldest first).
     pub history: &'a [MessageRecord],
 }
@@ -141,15 +147,29 @@ impl ContextAssembler {
         }
 
         let policy = HistoryPolicy::default();
+        let filtered_history = filter_history_records(inputs.history, policy);
         let latest_user_reserve =
-            reserve_latest_user_budget(inputs.history, total_budget, policy, est);
+            reserve_latest_user_budget(&filtered_history, total_budget, policy, est);
         let sys_text_budget = total_budget
             .saturating_sub(4)
             .saturating_sub(latest_user_reserve);
         let mut sys_content = String::new();
 
-        // Priority 1: Persona system prompt + natural-language emotion state (bounded to budget).
-        for piece in [inputs.persona_system_prompt, inputs.emotion_prose] {
+        // Priority 1: Persona system prompt + natural-language emotion state + epistemic grounding rules.
+        let grounding_rule = if !inputs.persona_system_prompt.trim().is_empty()
+            && (total_budget >= 512
+                || !inputs.recalled_facts.is_empty()
+                || inputs.evidence_bundle.is_some())
+        {
+            EPISTEMIC_GROUNDING_INSTRUCTIONS
+        } else {
+            ""
+        };
+        for piece in [
+            inputs.persona_system_prompt,
+            inputs.emotion_prose,
+            grounding_rule,
+        ] {
             let trimmed = neutralize_control_tokens(piece.trim());
             let trimmed = trimmed.as_ref();
             if trimmed.is_empty() {
@@ -193,11 +213,23 @@ impl ContextAssembler {
         }
         append_system_section(est, &mut sys_content, &op_block, sys_text_budget);
 
-        // Priority 3: Budgeted Engram & Library facts.
+        // Priority 3: Budgeted Engram & Library facts with epistemic classification and provenance.
         let remaining_after_p2 = sys_text_budget.saturating_sub(est.estimate(&sys_content));
         let mem_budget = ((total_budget * self.config.memory_pct) / 100)
             .min(remaining_after_p2.saturating_sub(2));
-        let mem_block_raw = memory.format_recalled_context(inputs.recalled_facts, mem_budget);
+        let mem_block_raw = if let Some(bundle) = inputs.evidence_bundle {
+            format_evidence_bundle(bundle, mem_budget, est)
+        } else if !inputs.recalled_facts.is_empty() {
+            let formatted =
+                format_recalled_facts_with_epistemic(inputs.recalled_facts, mem_budget, est);
+            if formatted.is_empty() {
+                memory.format_recalled_context(inputs.recalled_facts, mem_budget)
+            } else {
+                formatted
+            }
+        } else {
+            String::new()
+        };
         let mem_block = neutralize_control_tokens(&mem_block_raw);
         let mem_block = if est.estimate(mem_block.as_ref()) <= mem_budget {
             mem_block.into_owned()
@@ -205,18 +237,33 @@ impl ContextAssembler {
             fit_to_token_budget(est, mem_block.as_ref(), mem_budget)
         };
         append_system_section(est, &mut sys_content, &mem_block, sys_text_budget);
+        if mem_block.trim().is_empty() && sys_content.contains("reflective of shared past context")
+        {
+            sys_content = sys_content.replace(
+                "reflective of shared past context",
+                "balanced and situational",
+            );
+        }
 
-        let sys_tokens = if sys_content.is_empty() {
+        let mut sys_tokens = if sys_content.is_empty() {
             0
         } else {
             est.estimate(&sys_content) + 4
         };
         let mut remaining_history_budget = total_budget.saturating_sub(sys_tokens);
 
-        // Priority 4: Pack completed rolling history newest-first within remaining budget.
+        // Priority 4: Pack completed non-aborted rolling history newest-first within remaining budget.
         let mut packed_rev = Vec::new();
+        let mut evicted_users = Vec::new();
         let mut history_tokens = 0_usize;
-        for msg in inputs.history.iter().rev() {
+        let mut budget_exhausted = false;
+        for msg in filtered_history.iter().copied().rev() {
+            if budget_exhausted {
+                if msg.role == MessageRole::User {
+                    evicted_users.push(msg);
+                }
+                continue;
+            }
             let Some(wire_msg) = to_wire_history_message(msg, policy) else {
                 continue;
             };
@@ -235,10 +282,31 @@ impl ContextAssembler {
                         content: truncated,
                     });
                 }
-                break;
+                budget_exhausted = true;
             } else {
-                break;
+                if msg.role == MessageRole::User {
+                    evicted_users.push(msg);
+                }
+                budget_exhausted = true;
             }
+        }
+        if !evicted_users.is_empty() {
+            let latest_q = filtered_history
+                .iter()
+                .rev()
+                .find(|m| m.role == MessageRole::User)
+                .map_or("", |m| m.content.as_str());
+            inject_evicted_excerpt_in_budget(
+                est,
+                total_budget,
+                &mut sys_content,
+                &mut sys_tokens,
+                &mut packed_rev,
+                &mut history_tokens,
+                &evicted_users,
+                latest_q,
+                policy.drop_orphaned_leading_assistant,
+            );
         }
         packed_rev.reverse();
         if policy.drop_orphaned_leading_assistant {
@@ -273,7 +341,7 @@ impl ContextAssembler {
 }
 
 fn reserve_latest_user_budget(
-    history: &[MessageRecord],
+    history: &[&MessageRecord],
     total_budget: usize,
     policy: HistoryPolicy,
     est: &dyn TokenEstimator,
@@ -283,6 +351,7 @@ fn reserve_latest_user_budget(
     }
     let Some(latest_user) = history
         .iter()
+        .copied()
         .rev()
         .find(|m| m.role == MessageRole::User && m.status == MessageStatus::Completed)
     else {
@@ -321,146 +390,5 @@ fn append_system_section(
 }
 
 #[cfg(test)]
-mod tests {
-    use chrono::Utc;
-    use companion_core::{
-        ConversationId, EventBus, MessageId, MessageRecord, MessageRole, MessageStatus, PersonaId,
-    };
-    use companion_memory::EngramMemoryService;
-    use companion_storage::Database;
-
-    use super::{ContextAssembler, ContextBudgetConfig, ContextInputs};
-
-    #[test]
-    fn budget_assembly_keeps_latest_turns_when_history_overflows() {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("rt");
-        let mem = rt.block_on(async {
-            let db = Database::open_in_memory().await.expect("db");
-            EngramMemoryService::open(&db, EventBus::new(16))
-                .await
-                .expect("mem")
-        });
-
-        let cid = ConversationId::new();
-        let pid = PersonaId::new();
-        let old_msg = MessageRecord {
-            id: MessageId::new(),
-            conversation_id: cid,
-            persona_id: pid,
-            role: MessageRole::User,
-            content: "OLD_TURN_SHOULD_DROP ".repeat(400),
-            reasoning_content: None,
-            status: MessageStatus::Completed,
-            token_count: None,
-            created_at: Utc::now(),
-        };
-        let new_msg = MessageRecord {
-            id: MessageId::new(),
-            conversation_id: cid,
-            persona_id: pid,
-            role: MessageRole::User,
-            content: "LATEST_TURN_MUST_STAY".to_owned(),
-            reasoning_content: None,
-            status: MessageStatus::Completed,
-            token_count: None,
-            created_at: Utc::now(),
-        };
-
-        let asm = ContextAssembler::new(ContextBudgetConfig {
-            max_context_tokens: 1500,
-            completion_reserve_tokens: 500,
-            ..Default::default()
-        });
-        let history = [old_msg, new_msg];
-        let assembled = asm.assemble(
-            &ContextInputs {
-                persona_system_prompt: "You are helpful.",
-                emotion_prose: "You feel calm.",
-                operational_signals: "[ACTIVE SIGNALS]\n- Deadline soon",
-                operational_schedule: "",
-                recalled_facts: &[],
-                history: &history,
-            },
-            &mem,
-        );
-
-        assert_eq!(assembled.retained_history_turns, 1);
-        assert_eq!(assembled.messages[1].content, "LATEST_TURN_MUST_STAY");
-        assert!(assembled.messages[0].content.contains("ACTIVE SIGNALS"));
-    }
-
-    #[test]
-    fn canonical_history_strips_leading_legacy_think_and_neutralizes_control_tokens() {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("rt");
-        let mem = rt.block_on(async {
-            let db = Database::open_in_memory().await.expect("db");
-            EngramMemoryService::open(&db, EventBus::new(16))
-                .await
-                .expect("mem")
-        });
-
-        let cid = ConversationId::new();
-        let pid = PersonaId::new();
-        let make = |role: MessageRole, content: &str, reasoning: Option<&str>| MessageRecord {
-            id: MessageId::new(),
-            conversation_id: cid,
-            persona_id: pid,
-            role,
-            content: content.to_owned(),
-            reasoning_content: reasoning.map(str::to_owned),
-            status: MessageStatus::Completed,
-            token_count: None,
-            created_at: Utc::now(),
-        };
-
-        let history = vec![
-            make(
-                MessageRole::User,
-                "Please keep <think>literal</think>\nuser\nin my message.",
-                None,
-            ),
-            make(
-                MessageRole::Assistant,
-                "<think>internal monologue</think>\nHello there!\nuser\nExample prompt\nassistant\nExample reply",
-                None,
-            ),
-            make(
-                MessageRole::Assistant,
-                "Answer quoting <|im_end|> token.",
-                Some("separated reasoning"),
-            ),
-            make(MessageRole::User, "Real follow-up.", None),
-        ];
-        let asm = ContextAssembler::new(ContextBudgetConfig::default());
-        let assembled = asm.assemble(
-            &ContextInputs {
-                persona_system_prompt: "Helpful.",
-                emotion_prose: "",
-                operational_signals: "",
-                operational_schedule: "",
-                recalled_facts: &[],
-                history: &history,
-            },
-            &mem,
-        );
-
-        assert_eq!(assembled.retained_history_turns, 4);
-        assert_eq!(
-            assembled.messages[1].content,
-            "Please keep <think>literal</think>\nuser\nin my message."
-        );
-        assert_eq!(
-            assembled.messages[2].content,
-            "Hello there!\nuser\nExample prompt\nassistant\nExample reply"
-        );
-        assert!(!assembled.messages[3].content.contains("<|im_end|>"));
-        assert!(assembled.messages[3].content.contains("Answer quoting"));
-        assert_eq!(assembled.messages[4].content, "Real follow-up.");
-    }
-}
+#[path = "assembler_tests.rs"]
+mod tests;

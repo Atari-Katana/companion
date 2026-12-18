@@ -1,0 +1,48 @@
+id: MGI-011
+capability: memory_grounding
+mgi_group: B
+severity: critical
+modes:
+- deterministic
+name: Lower-authority inference blocked from superseding explicit fact
+description: An Inferred update claim must not supersede an Explicit truth; opens conflict instead.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: memory_store_provenance_fact
+  params:
+    text: The studio lease expires on October 31.
+    tier: knowledge
+    category: fact
+    epistemic_status: explicit
+- action: memory_store_provenance_fact
+  params:
+    text: The studio lease now expires on November 30 instead of October 31.
+    tier: conversation
+    category: fact
+    epistemic_status: inferred
+    confidence: 0.70
+- action: memory_recall_bundle
+  save_as: bun
+  params:
+    query: studio lease expires
+- action: memory_open_conflicts
+  save_as: conf
+  params: {}
+assertions:
+- id: mgi011_explicit_preserved
+  check: mgi_bundle_check
+  weight: critical
+  mgi_metric: supersession_accuracy
+  params:
+    target: $bun
+    current_must_contain:
+    - October 31
+    top_current_contains: October 31
+- id: mgi011_conflict_flagged
+  check: mgi_conflicts_check
+  weight: high
+  mgi_metric: inference_as_fact_rate
+  params:
+    target: $conf
+    min_count: 1

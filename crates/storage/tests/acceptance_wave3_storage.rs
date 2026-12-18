@@ -125,7 +125,7 @@ async fn accept_migration_005_to_006_upgrade_partitions_open_dedup_by_scope() {
         .unwrap()
         .try_get("v")
         .unwrap();
-    assert_eq!(max_ver, 7, "migrations 006..007 must be applied on upgrade");
+    assert_eq!(max_ver, 8, "migrations 006..008 must be applied on upgrade");
 
     // Step 3: Insert open signals with identical dedup_key under Persona A and Persona B.
     let repo = SignalRepository::new(db.clone());

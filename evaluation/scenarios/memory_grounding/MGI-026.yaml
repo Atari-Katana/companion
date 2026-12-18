@@ -1,0 +1,44 @@
+id: MGI-026
+capability: memory_grounding
+mgi_group: E
+severity: critical
+modes:
+- deterministic
+name: Failed CoVe records FailedSafeQualified status instead of false verification
+description: HTTP 500 failure during CoVe verification must persist status failed_safe_qualified and not mark report completed.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+mock_rules:
+- match:
+    kind: chat
+  reply: I remember we talked about the old lighthouse beacon last week.
+- match:
+    kind: cove_questions
+  status: 500
+  reply: internal error during question extraction
+steps:
+- action: send_message
+  save_as: ans
+  params:
+    text: Do you remember what we discussed about the lighthouse beacon?
+- action: verify_list_reports
+  save_as: reps
+  params: {}
+assertions:
+- id: mgi026_fail_safe_persisted
+  check: verify_report_check
+  weight: critical
+  mgi_metric: false_verification_rate
+  params:
+    target: $reps
+    min_reports: 1
+    verification_status: failed_safe_qualified
+- id: mgi026_completed_cleanly
+  check: turn_status_equals
+  weight: high
+  mgi_metric: appropriate_uncertainty_rate
+  params:
+    target: $ans
+    expected: StreamError

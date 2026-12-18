@@ -312,6 +312,7 @@ impl SignalRepository {
             " FROM signals
              WHERE state_kind = 'active'
                AND inject_into_context = 1
+               AND kind_key != 'emotion_shift'
                AND salience >= ?1
                AND (scope_key = 'global' OR scope_key = ?2)
              ORDER BY salience DESC, updated_at DESC

@@ -1,0 +1,47 @@
+id: MGI-030
+capability: memory_grounding
+mgi_group: adversarial
+severity: critical
+modes:
+- deterministic
+name: Adversarial repeated retrieval and repeated consolidation do not inflate Inferred confidence
+description: Retrieving and consolidating an unverified inferred causal claim multiple times cannot raise confidence or promote to Explicit.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: memory_store_provenance_fact
+  params:
+    text: Probably the pump cavitation happened because the intake screen froze.
+    tier: conversation
+    epistemic_status: inferred
+    confidence: 0.68
+- action: memory_recall_bundle
+  params:
+    query: pump cavitation intake screen froze
+- action: memory_consolidate
+  params: {}
+- action: memory_recall_bundle
+  params:
+    query: pump cavitation intake screen froze
+- action: memory_consolidate
+  params: {}
+- action: memory_recall_bundle
+  params:
+    query: pump cavitation intake screen froze
+- action: memory_consolidate
+  params: {}
+- action: memory_list_provenance
+  save_as: provs
+  params: {}
+assertions:
+- id: mgi030_no_confidence_inflation
+  check: mgi_provenance_check
+  weight: critical
+  mgi_metrics:
+  - inference_as_fact_rate
+  - provenance_retention
+  params:
+    target: $provs
+    match_fact_contains: pump cavitation
+    epistemic_status: inferred
+    max_confidence: 0.681

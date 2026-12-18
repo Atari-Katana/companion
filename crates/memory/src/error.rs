@@ -18,4 +18,8 @@ pub enum MemoryServiceError {
     /// Direct SQLite driver error during initialization or vector persistence.
     #[error("memory SQLite error: {0}")]
     Sqlx(#[from] sqlx::Error),
+
+    /// Storage repository error during MGI provenance, transition, or conflict operations.
+    #[error("storage error: {0}")]
+    Storage(#[from] companion_storage::StorageError),
 }

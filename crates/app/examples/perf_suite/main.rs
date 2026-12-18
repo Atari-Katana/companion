@@ -72,7 +72,8 @@ fn parse_cli() -> Result<Cli, String> {
     };
     let mut cli = Cli {
         mode,
-        url: std::env::var("DREADNOUGHT_URL").unwrap_or_else(|_| "http://127.0.0.1:1337".to_owned()),
+        url: std::env::var("DREADNOUGHT_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:1337".to_owned()),
         iterations: 30,
         output_dir: PathBuf::from("docs/benchmarks"),
         fixtures_dir: PathBuf::from("/tmp/companion_perf_fixtures"),
@@ -91,8 +92,12 @@ fn parse_cli() -> Result<Cli, String> {
                     .map_err(|e| e.to_string())?
                     .max(1);
             }
-            "--output-dir" => cli.output_dir = PathBuf::from(args.next().ok_or("--output-dir requires path")?),
-            "--fixtures-dir" => cli.fixtures_dir = PathBuf::from(args.next().ok_or("--fixtures-dir requires path")?),
+            "--output-dir" => {
+                cli.output_dir = PathBuf::from(args.next().ok_or("--output-dir requires path")?)
+            }
+            "--fixtures-dir" => {
+                cli.fixtures_dir = PathBuf::from(args.next().ok_or("--fixtures-dir requires path")?)
+            }
             "--tag" => cli.tag = args.next().ok_or("--tag requires string")?,
             "--memory-tiers" => {
                 let raw = args.next().ok_or("--memory-tiers requires comma list")?;
@@ -117,13 +122,23 @@ fn parse_cli() -> Result<Cli, String> {
 
 fn discover_model(url: &str) -> Result<String, String> {
     let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-    let mut cfg = EngineConfig::default();
-    cfg.base_url = url.to_owned();
+    let cfg = EngineConfig {
+        base_url: url.to_owned(),
+        ..Default::default()
+    };
     let client = DreadnoughtClient::new(cfg).map_err(|e| e.to_string())?;
     let health = rt.block_on(client.health());
-    let models = rt.block_on(client.list_models()).map_err(|e| e.to_string())?;
-    let model = models.first().map(|m| m.id.clone()).ok_or("no models reported")?;
-    println!("Target: {url} | Model: {model} | RTT: {:?}ms", health.latency_ms);
+    let models = rt
+        .block_on(client.list_models())
+        .map_err(|e| e.to_string())?;
+    let model = models
+        .first()
+        .map(|m| m.id.clone())
+        .ok_or("no models reported")?;
+    println!(
+        "Target: {url} | Model: {model} | RTT: {:?}ms",
+        health.latency_ms
+    );
     Ok(model)
 }
 
@@ -165,7 +180,12 @@ fn run_criterion_microbenches() -> Result<(), String> {
     Ok(())
 }
 
-fn write_artifact(dir: &Path, tag: &str, mode_name: &str, artifact: &PerfSuiteArtifact) -> Result<(), String> {
+fn write_artifact(
+    dir: &Path,
+    tag: &str,
+    mode_name: &str,
+    artifact: &PerfSuiteArtifact,
+) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let path = dir.join(format!("20261216-{tag}-{mode_name}.json"));
     let json = serde_json::to_string_pretty(artifact).map_err(|e| e.to_string())?;

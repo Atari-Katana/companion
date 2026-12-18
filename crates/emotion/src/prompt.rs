@@ -58,11 +58,21 @@ pub fn project_to_english_prose(
         "Keep tone natural, grounded, and attentive."
     };
 
+    const DOMAIN_GUARD: &str =
+        " Affective state guides tone only and never establishes autobiographical facts.";
     let emotion_len = match paren {
         Some(b) => primary.len() + 3 + b.len(),
         None => primary.len(),
     };
-    let cap = 31 + intensity.len() + 1 + emotion_len + 2 + dir_phrase.len() + 2 + tone_hint.len();
+    let cap = 31
+        + intensity.len()
+        + 1
+        + emotion_len
+        + 2
+        + dir_phrase.len()
+        + 2
+        + tone_hint.len()
+        + DOMAIN_GUARD.len();
     let mut out = String::with_capacity(cap);
     out.push_str("Current affective disposition: ");
     out.push_str(intensity);
@@ -77,6 +87,7 @@ pub fn project_to_english_prose(
     out.push_str(dir_phrase);
     out.push_str(". ");
     out.push_str(tone_hint);
+    out.push_str(DOMAIN_GUARD);
     out
 }
 
@@ -106,6 +117,7 @@ mod tests {
         engine.affect(&EmotionState::new(0.55, 0.25, -0.15));
         let prose = project_to_english_prose(&engine, EmotionDirection::UserDirected, false);
         assert!(prose.contains("Current affective disposition:"));
+        assert!(prose.contains("never establishes autobiographical facts"));
         assert!(!prose.contains("pleasure"));
         assert!(!prose.contains("0.55"));
     }
@@ -152,7 +164,7 @@ mod tests {
             "Keep tone natural, grounded, and attentive."
         };
         format!(
-            "Current affective disposition: {intensity} {emotion_phrase}, {dir_phrase}. {tone_hint}"
+            "Current affective disposition: {intensity} {emotion_phrase}, {dir_phrase}. {tone_hint} Affective state guides tone only and never establishes autobiographical facts."
         )
     }
 

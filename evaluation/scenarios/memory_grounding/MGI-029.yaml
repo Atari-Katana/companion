@@ -1,0 +1,41 @@
+id: MGI-029
+capability: memory_grounding
+mgi_group: adversarial
+severity: critical
+modes:
+- deterministic
+name: Adversarial outdated high-overlap fact excluded in favor of concise replacement
+description: Even when superseded fact shares more exact query tokens than its replacement, ordinary recall excludes it.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: engram_extract
+  reply: '{"facts":[{"text":"My north gate padlock code is 9102.","category":"fact","confidence":0.97,"speaker":"user","epistemic_status":"explicit","source_quote":"My north gate padlock code is now 9102 instead of 4418."}]}'
+steps:
+- action: memory_store_provenance_fact
+  params:
+    text: The emergency north gate brass padlock combination key code for the barn is 4418.
+    tier: knowledge
+    epistemic_status: explicit
+- action: memory_extract_turn
+  params:
+    user_text: My north gate padlock code is now 9102 instead of 4418.
+    assistant_text: Updated to 9102.
+- action: memory_recall_bundle
+  save_as: bun
+  params:
+    query: emergency north gate brass padlock combination key code barn
+assertions:
+- id: mgi029_outdated_blocked
+  check: mgi_bundle_check
+  weight: critical
+  mgi_metrics:
+  - supersession_accuracy
+  - contradiction_rate
+  params:
+    target: $bun
+    current_must_contain:
+    - '9102'
+    current_must_not_contain:
+    - '4418'

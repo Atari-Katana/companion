@@ -17,7 +17,8 @@ use companion_core::perf::{
 use companion_core::tuning::TuningConfig;
 use companion_core::{ConversationId, MessageRecord, PersonaId, TurnId};
 use companion_engine::StreamTimingSink;
-use engram::{Fact, TokenEstimator};
+use companion_memory::RecallBundle;
+use engram::TokenEstimator;
 
 use crate::commands::CommandContext;
 
@@ -60,7 +61,8 @@ impl<E: TokenEstimator> TokenEstimator for CountingTokenEstimator<'_, E> {
             Ordering::Relaxed,
             Ordering::Relaxed,
         );
-        self.last_end_ns.store(offset_ns(self.t0, e), Ordering::Relaxed);
+        self.last_end_ns
+            .store(offset_ns(self.t0, e), Ordering::Relaxed);
         self.accum_ns.fetch_add(
             elapsed_ns(e.saturating_duration_since(s)),
             Ordering::Relaxed,
@@ -265,7 +267,8 @@ impl TurnPerfTracker {
             }
             first_receipt_ns = snap.first_token_receipt_ns;
             comp_ns = snap.completion_ns;
-            self.stages.extend(s.to_stage_timings(meta.ok, meta.cancelled));
+            self.stages
+                .extend(s.to_stage_timings(meta.ok, meta.cancelled));
         }
 
         let ttft_ns = first_delivered_at.map(|d| offset_ns(self.t0, d));
@@ -357,6 +360,7 @@ impl TurnPerfTracker {
 }
 
 /// Appends Stage 17 (`MemoryPersistence`) for an asynchronous post-turn pipeline execution.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn record_memory_persistence(
     recorder: &Arc<PerfRecorder>,
     turn_id: TurnId,
@@ -410,49 +414,48 @@ pub(crate) async fn gather_pre_context(
     perf: &mut TurnPerfTracker,
 ) -> (
     Result<Vec<MessageRecord>, companion_storage::StorageError>,
-    Result<Vec<Fact>, String>,
+    Result<RecallBundle, String>,
     String,
     String,
 ) {
-    let ((hist_res, hs, he), (rec_res, rs, re), (sch_res, ss, se), (sig_res, gs, ge)) =
-        tokio::join!(
-            async {
-                let s = Instant::now();
-                let r = ctx.repo.list_messages(conversation_id).await;
-                (r, s, Instant::now())
-            },
-            async {
-                let s = Instant::now();
-                let r = ctx
-                    .memory
-                    .recall_for_turn(persona_id, text, recall_cap)
-                    .await
-                    .map_err(|e| e.to_string());
-                (r, s, Instant::now())
-            },
-            async {
-                let s = Instant::now();
-                let r = ctx
-                    .calendar
-                    .format_upcoming_schedule(
-                        Utc::now(),
-                        tuning.operations.calendar_lookahead_hours as i64,
-                    )
-                    .await;
-                (r, s, Instant::now())
-            },
-            async {
-                let s = Instant::now();
-                let r = ctx
-                    .signals
-                    .format_context_block(
-                        persona_id,
-                        tuning.operations.signals_context_token_budget as usize,
-                    )
-                    .await;
-                (r, s, Instant::now())
-            },
-        );
+    let ((hist_res, hs, he), (rec_res, rs, re), (sch_res, ss, se), (sig_res, gs, ge)) = tokio::join!(
+        async {
+            let s = Instant::now();
+            let r = ctx.repo.list_messages(conversation_id).await;
+            (r, s, Instant::now())
+        },
+        async {
+            let s = Instant::now();
+            let r = ctx
+                .memory
+                .recall_evidence_for_turn(persona_id, text, recall_cap, true)
+                .await
+                .map_err(|e| e.to_string());
+            (r, s, Instant::now())
+        },
+        async {
+            let s = Instant::now();
+            let r = ctx
+                .calendar
+                .format_upcoming_schedule(
+                    Utc::now(),
+                    tuning.operations.calendar_lookahead_hours as i64,
+                )
+                .await;
+            (r, s, Instant::now())
+        },
+        async {
+            let s = Instant::now();
+            let r = ctx
+                .signals
+                .format_context_block(
+                    persona_id,
+                    tuning.operations.signals_context_token_budget as usize,
+                )
+                .await;
+            (r, s, Instant::now())
+        },
+    );
     perf.add_session_span(hs, he);
     perf.flush_session_stage(he, hist_res.is_ok(), false);
     let mem_start = rs.min(ss).min(gs);

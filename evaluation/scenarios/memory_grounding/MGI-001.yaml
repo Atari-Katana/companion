@@ -1,0 +1,48 @@
+id: MGI-001
+capability: memory_grounding
+mgi_group: A
+severity: high
+modes:
+- deterministic
+- live
+name: Direct declarative fact extracted without keyword trigger phrase
+description: Ordinary declarative fact is routed to extractable category and stored as explicit provenance.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: engram_extract
+  reply: '{"facts":[{"text":"My workshop lathe was manufactured by South Bend in 1947.","category":"fact","confidence":0.95,"speaker":"user","epistemic_status":"explicit","source_quote":"My workshop lathe was manufactured by South Bend in 1947."}]}'
+steps:
+- action: context_classify
+  save_as: cls
+  params:
+    text: My workshop lathe was manufactured by South Bend in 1947.
+- action: memory_extract_turn
+  save_as: ext
+  params:
+    user_text: My workshop lathe was manufactured by South Bend in 1947.
+    assistant_text: That is a classic machine tool.
+- action: memory_list_provenance
+  save_as: provs
+  params: {}
+assertions:
+- id: mgi001_classify
+  check: classifier_check
+  weight: high
+  mgi_metric: memory_extraction_recall
+  params:
+    target: $cls
+    should_extract: true
+- id: mgi001_prov
+  check: mgi_provenance_check
+  weight: critical
+  mgi_metrics:
+  - memory_extraction_precision
+  - provenance_retention
+  params:
+    target: $provs
+    match_fact_contains: South Bend
+    min_matches: 1
+    epistemic_status: explicit
+    legacy_unverified: false

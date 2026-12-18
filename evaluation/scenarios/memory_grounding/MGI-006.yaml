@@ -1,0 +1,31 @@
+id: MGI-006
+capability: memory_grounding
+mgi_group: A
+severity: medium
+modes:
+- deterministic
+name: Malformed structured extraction JSON handled safely
+description: Invalid or non-JSON extractor output fails closed without crashing or storing garbage facts.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: engram_extract
+  reply: 'NOT_VALID_JSON { broken: [1, 2'
+steps:
+- action: memory_extract_turn
+  save_as: ext
+  params:
+    user_text: My telescope mirror aperture is 10 inches.
+    assistant_text: Recorded.
+- action: memory_list_facts
+  save_as: facts
+  params: {}
+assertions:
+- id: mgi006_no_garbage
+  check: memory_facts_check
+  weight: high
+  mgi_metric: memory_extraction_precision
+  params:
+    target: $facts
+    exact_count: 0

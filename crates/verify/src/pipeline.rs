@@ -8,13 +8,14 @@
 
 use chrono::Utc;
 use companion_core::{
-    DomainEvent, EventBus, MessageId, MessageRecord, PersonaId, VerificationDiscrepancy,
-    VerificationQa, VerificationReport, VerifyConfig, VerifyStage,
+    ClaimVerificationResult, DomainEvent, EventBus, MessageId, MessageRecord, PersonaId,
+    VerificationDiscrepancy, VerificationQa, VerificationReport, VerificationStatus, VerifyConfig,
+    VerifyStage,
 };
 use companion_engine::{
     ChatPromptMessage, ChatRequest, DreadnoughtClient, default_chat_stop_sequences,
 };
-use companion_memory::EngramMemoryService;
+use companion_memory::{EngramMemoryService, query_asks_for_history};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -22,6 +23,7 @@ use crate::error::VerifyError;
 use crate::helpers::{
     build_blind_evidence, build_revise_messages, parse_cross_check_json, parse_questions_json,
 };
+use crate::memory_grounding::{apply_memory_grounding_checks, bundle_to_evidence_pairs};
 
 /// Inputs required to verify an assistant turn.
 pub struct VerifyTurnRequest {
@@ -149,12 +151,24 @@ impl VerificationPipeline {
         // Steps 4 & 5: Cross-check draft claims against independent answers and flag discrepancies.
         check_cancel(&cancel)?;
         emit_stage(&stage_tx, VerifyStage::CrossChecking, &cancel).await;
-        let discrepancies = if qa_items.is_empty() {
-            Vec::new()
+        let user_text = req
+            .prompt_messages
+            .iter()
+            .rfind(|m| m.role == "user")
+            .map_or("", |m| m.content.as_str());
+        let (mut discrepancies, claim_verdicts): (
+            Vec<VerificationDiscrepancy>,
+            Vec<ClaimVerificationResult>,
+        ) = if qa_items.is_empty() {
+            (Vec::new(), Vec::new())
         } else {
-            self.cross_check(req.model_id.clone(), &draft, &qa_items, &cancel)
-                .await?
+            let mut discs = self
+                .cross_check(req.model_id.clone(), &draft, &qa_items, &cancel)
+                .await?;
+            let verdicts = apply_memory_grounding_checks(user_text, &draft, &qa_items, &mut discs);
+            (discs, verdicts)
         };
+        let _ = &mut discrepancies;
 
         // Step 6: Revise draft if unsupported claims or contradictions were flagged.
         check_cancel(&cancel)?;
@@ -185,6 +199,12 @@ impl VerificationPipeline {
             qa_items,
             discrepancies,
             was_revised,
+            status: if total == 0 {
+                VerificationStatus::SkippedNoClaims
+            } else {
+                VerificationStatus::Completed
+            },
+            claim_verdicts,
             created_at: Utc::now(),
         };
         self.event_bus.publish(DomainEvent::VerificationCompleted {
@@ -233,16 +253,26 @@ impl VerificationPipeline {
         cancel: &CancellationToken,
     ) -> Result<VerificationQa, VerifyError> {
         let cap = self.config.max_evidence_per_question.clamp(1, 10);
-        let facts = tokio::select! {
+        let user_text = req
+            .prompt_messages
+            .iter()
+            .rfind(|m| m.role == "user")
+            .map_or("", |m| m.content.as_str());
+        let force_hist = query_asks_for_history(user_text) || query_asks_for_history(question);
+        let bundle = tokio::select! {
             biased;
             _ = cancel.cancelled() => return Err(VerifyError::Cancelled),
-            res = self.memory.recall_for_turn(req.persona_id, question, cap) => res?,
+            res = self.memory.recall_evidence_for_verify(req.persona_id, question, cap, force_hist) => res?,
         };
 
-        let fact_pairs: Vec<(String, Option<String>)> =
-            facts.into_iter().map(|f| (f.text, f.source)).collect();
-        let (evidence_snippets, evidence_sources) =
-            build_blind_evidence(cap, fact_pairs, &req.app_data_evidence, &req.recent_history);
+        let fact_pairs = bundle_to_evidence_pairs(&bundle, cap);
+        let (evidence_snippets, evidence_sources) = build_blind_evidence(
+            cap,
+            fact_pairs,
+            &req.app_data_evidence,
+            &req.recent_history,
+            user_text,
+        );
 
         let formatted_evidence = if evidence_snippets.is_empty() {
             "(No supporting evidence found in memory, library, or conversation history.)".to_owned()

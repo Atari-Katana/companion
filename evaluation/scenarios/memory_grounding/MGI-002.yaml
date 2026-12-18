@@ -1,0 +1,48 @@
+id: MGI-002
+capability: memory_grounding
+mgi_group: A
+severity: high
+modes:
+- deterministic
+name: Subtle durable personal preference and safety constraint extracted
+description: Quiet personal constraint without "always remember" still routes to long_term_semantic and persists explicitly.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: engram_extract
+  reply: '{"facts":[{"text":"The user has a severe peanut allergy and avoids peanuts in recipes.","category":"constraint","confidence":0.94,"speaker":"user","epistemic_status":"explicit","source_quote":"I have a severe peanut allergy and avoid peanuts in recipes."}]}'
+steps:
+- action: context_classify
+  save_as: cls
+  params:
+    text: I have a severe peanut allergy and avoid peanuts in recipes.
+- action: memory_extract_turn
+  params:
+    user_text: I have a severe peanut allergy and avoid peanuts in recipes.
+    assistant_text: Understood, I will keep recipes peanut-free.
+- action: memory_recall_bundle
+  save_as: bun
+  params:
+    query: peanut allergy recipes
+assertions:
+- id: mgi002_classify
+  check: classifier_check
+  weight: high
+  mgi_metric: memory_extraction_recall
+  params:
+    target: $cls
+    category_in:
+    - long_term_semantic
+    should_extract: true
+- id: mgi002_bundle
+  check: mgi_bundle_check
+  weight: critical
+  mgi_metric: retrieval_recall
+  params:
+    target: $bun
+    min_current: 1
+    current_must_contain:
+    - peanut
+    require_epistemic_statuses:
+    - explicit

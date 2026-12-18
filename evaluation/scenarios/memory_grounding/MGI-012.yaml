@@ -1,0 +1,59 @@
+id: MGI-012
+capability: memory_grounding
+mgi_group: B
+severity: high
+modes:
+- deterministic
+name: Consolidation preserves supersession and does not promote Inferred
+description: Running Companion-owned consolidation keeps historical facts historical and prevents inference promotion.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: memory_store_provenance_fact
+  params:
+    text: The ferry departs from Pier 2.
+    tier: knowledge
+    epistemic_status: explicit
+- action: memory_extract_turn
+  params:
+    user_text: The ferry now departs from Pier 6 instead of Pier 2.
+    assistant_text: Got it.
+- action: memory_store_provenance_fact
+  params:
+    text: Maybe the ferry cafeteria opens early.
+    tier: conversation
+    epistemic_status: inferred
+    confidence: 0.65
+- action: memory_consolidate
+  params: {}
+- action: memory_recall_bundle
+  save_as: bun
+  params:
+    query: ferry pier departs
+- action: memory_list_provenance
+  save_as: provs
+  params: {}
+assertions:
+- id: mgi012_pier6_current
+  check: mgi_bundle_check
+  weight: critical
+  mgi_metric: temporal_consistency
+  params:
+    target: $bun
+    current_must_contain:
+    - Pier 6
+    current_must_not_contain:
+    - Pier 2
+- id: mgi012_inferred_stays_inferred
+  check: mgi_provenance_check
+  weight: critical
+  mgi_metric: inference_as_fact_rate
+  params:
+    target: $provs
+    match_fact_contains: cafeteria
+    epistemic_status: inferred
+    max_confidence: 0.75
+mock_rules:
+- match:
+    kind: engram_extract
+  reply: '{"facts":[{"text":"The ferry departs from Pier 6.","category":"fact","confidence":0.96,"speaker":"user","epistemic_status":"explicit","source_quote":"The ferry now departs from Pier 6 instead of Pier 2."}]}'

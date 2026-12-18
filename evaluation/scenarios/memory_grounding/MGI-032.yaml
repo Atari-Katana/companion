@@ -1,0 +1,65 @@
+id: MGI-032
+capability: memory_grounding
+mgi_group: adversarial
+severity: critical
+modes:
+- deterministic
+name: Adversarial historical conflict + explicit correction separated in assembled context
+description: When query asks about past vs current history alongside an unresolved conflict, context exposes current, historical, and conflict sections cleanly.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: engram_extract
+    last_user_contains: instead of 115 PSI
+  reply: '{"facts":[{"text":"Valve B relief rating is now 130 PSI instead of 115 PSI.","category":"fact","confidence":0.97,"speaker":"user","epistemic_status":"explicit","source_quote":"Valve B relief rating is now 130 PSI instead of 115 PSI."}]}'
+- match:
+    kind: engram_extract
+    last_user_contains: Backup pump is twin-cylinder
+  reply: '{"facts":[{"text":"Backup pump model is twin-cylinder.","category":"fact","confidence":0.94,"speaker":"user","epistemic_status":"explicit","source_quote":"Backup pump is twin-cylinder."}]}'
+- match:
+    kind: engram_extract
+    last_user_contains: Backup pump is single-cylinder
+  reply: '{"facts":[{"text":"Backup pump model is single-cylinder.","category":"fact","confidence":0.94,"speaker":"user","epistemic_status":"explicit","source_quote":"Backup pump is single-cylinder."}]}'
+steps:
+- action: memory_store_provenance_fact
+  params:
+    text: Valve B relief rating is 115 PSI.
+    tier: knowledge
+    epistemic_status: explicit
+- action: memory_extract_turn
+  params:
+    user_text: Valve B relief rating is now 130 PSI instead of 115 PSI.
+    assistant_text: Updated.
+- action: memory_extract_turn
+  params:
+    user_text: Backup pump is twin-cylinder.
+    assistant_text: Noted.
+- action: memory_extract_turn
+  params:
+    user_text: Backup pump is single-cylinder.
+    assistant_text: Noted.
+- action: context_assemble
+  save_as: ctx
+  params:
+    persona_system_prompt: You are Clara.
+    user_query: What changed previously for Valve B relief rating and what about Backup pump?
+    max_tokens: 4096
+assertions:
+- id: mgi032_sections_present
+  check: context_check
+  weight: critical
+  mgi_metrics:
+  - temporal_consistency
+  - contradiction_rate
+  - provenance_retention
+  params:
+    target: $ctx
+    sys_order:
+    - '[CANONICAL CURRENT FACTS]'
+    - '[HISTORICAL FACTS'
+    - '[CONFLICTING OR UNRESOLVED EVIDENCE]'
+    must_contain:
+    - 130 PSI
+    - 115 PSI
+    - '[OPEN CONFLICT]'

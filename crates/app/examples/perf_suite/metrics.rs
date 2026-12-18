@@ -69,9 +69,17 @@ pub(crate) fn sample_proc() -> ProcSample {
     if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
         for line in status.lines() {
             if let Some(rest) = line.strip_prefix("VmRSS:") {
-                out.rss_kib = rest.split_whitespace().next().and_then(|s| s.parse().ok()).unwrap_or(0);
+                out.rss_kib = rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0);
             } else if let Some(rest) = line.strip_prefix("VmHWM:") {
-                out.hwm_kib = rest.split_whitespace().next().and_then(|s| s.parse().ok()).unwrap_or(0);
+                out.hwm_kib = rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0);
             }
         }
     }
@@ -80,8 +88,14 @@ pub(crate) fn sample_proc() -> ProcSample {
     {
         let fields: Vec<&str> = stat[rparen + 2..].split_whitespace().collect();
         // Fields 11 (utime) and 12 (stime) after state (index 0 in tail = field 3).
-        let utime = fields.get(11).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
-        let stime = fields.get(12).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+        let utime = fields
+            .get(11)
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0);
+        let stime = fields
+            .get(12)
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0);
         out.cpu_ticks = utime.saturating_add(stime);
     }
     out
@@ -170,8 +184,12 @@ impl UiEventRouter {
                         }
                         bn.notify_waiters();
                     }
-                    UiEvent::StreamContentDelta { conversation_id, .. }
-                    | UiEvent::StreamReasoningDelta { conversation_id, .. } => {
+                    UiEvent::StreamContentDelta {
+                        conversation_id, ..
+                    }
+                    | UiEvent::StreamReasoningDelta {
+                        conversation_id, ..
+                    } => {
                         let now = Instant::now();
                         if let Ok(guard) = pc.lock()
                             && let Some(tx) = guard.get(&conversation_id)
@@ -190,7 +208,9 @@ impl UiEventRouter {
                             let _ = tx.send(RoutedTurnEvent::Finished { token_count });
                         }
                     }
-                    UiEvent::StreamCancelled { conversation_id, .. } => {
+                    UiEvent::StreamCancelled {
+                        conversation_id, ..
+                    } => {
                         if let Ok(guard) = pc.lock()
                             && let Some(tx) = guard.get(&conversation_id)
                         {
@@ -276,7 +296,8 @@ pub(crate) async fn wait_slots_idle(url: &str) {
     let mut streak = 0u32;
     while tokio::time::Instant::now() < dl {
         if let Ok(mut stream) = TcpStream::connect(&host_port).await {
-            let req = format!("GET /monitor HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\n\r\n");
+            let req =
+                format!("GET /monitor HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\n\r\n");
             if stream.write_all(req.as_bytes()).await.is_ok() {
                 let mut raw = Vec::new();
                 if stream.read_to_end(&mut raw).await.is_ok() {

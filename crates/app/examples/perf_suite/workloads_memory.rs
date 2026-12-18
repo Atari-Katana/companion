@@ -5,7 +5,9 @@ use std::time::Instant;
 
 use companion::AppRuntime;
 use companion_core::{AppConfig, EventBus, PersonaId};
-use companion_memory::{BgeSmallEmbedder, EngramMemoryService, ScopedSqliteVectorStore, persona_scope, scope_key};
+use companion_memory::{
+    BgeSmallEmbedder, EngramMemoryService, ScopedSqliteVectorStore, persona_scope, scope_key,
+};
 use companion_persona::PersonaManager;
 use companion_storage::Database;
 use engram::{Fact, FactStore, MemoryTier, SqliteFactStore, VectorStore};
@@ -73,13 +75,13 @@ fn synthetic_fact_text(idx: usize) -> String {
 }
 
 /// Ensures real production SQLite fixtures (`facts` + `engram_vectors` + default persona) exist per tier.
-pub(crate) fn ensure_memory_fixtures(
-    fixtures_dir: &Path,
-    tiers: &[usize],
-) -> Result<f64, String> {
+pub(crate) fn ensure_memory_fixtures(fixtures_dir: &Path, tiers: &[usize]) -> Result<f64, String> {
     std::fs::create_dir_all(fixtures_dir).map_err(|e| e.to_string())?;
     let max_tier = *tiers.iter().max().unwrap_or(&0);
-    if tiers.iter().all(|&t| fixture_path(fixtures_dir, t).exists()) {
+    if tiers
+        .iter()
+        .all(|&t| fixture_path(fixtures_dir, t).exists())
+    {
         return Ok(0.0);
     }
 
@@ -122,7 +124,9 @@ pub(crate) fn ensure_memory_fixtures(
 
     let scope = persona_scope(persona_id);
     let sk = scope_key(persona_id);
-    let threads = std::thread::available_parallelism().map_or(8, |n| n.get()).clamp(4, 16);
+    let threads = std::thread::available_parallelism()
+        .map_or(8, |n| n.get())
+        .clamp(4, 16);
     // Keep internal BGE pool single-threaded during outer data-parallel seeding.
     let mut cfg = (*companion_core::tuning::current_tuning()).clone();
     let prev_bge_threads = cfg.memory.bge_max_threads;
@@ -141,19 +145,25 @@ pub(crate) fn ensure_memory_fixtures(
             let embeddings = embed_parallel_chunk(&bge, &texts, threads)?;
 
             rt.block_on(async {
-                for (text, emb) in texts.into_iter().zip(embeddings.into_iter()) {
+                for (text, emb) in texts.into_iter().zip(embeddings) {
                     let mut fact = Fact::new(&text, scope.clone());
                     fact.tier = MemoryTier::Knowledge;
                     fact.category = Some("benchmark".to_owned());
-                    let id = fact_store.insert_fact(fact).await.map_err(|e| e.to_string())?;
+                    let id = fact_store
+                        .insert_fact(fact)
+                        .await
+                        .map_err(|e| e.to_string())?;
                     let meta = serde_json::json!({ "fact_id": id.to_string(), "scope_key": sk });
-                    vec_store.upsert(id, emb, meta).await.map_err(|e| e.to_string())?;
+                    vec_store
+                        .upsert(id, emb, meta)
+                        .await
+                        .map_err(|e| e.to_string())?;
                 }
                 Ok::<_, String>(())
             })?;
 
             seeded = chunk_end;
-            if seeded % 5000 == 0 || seeded == max_tier {
+            if seeded.is_multiple_of(5000) || seeded == max_tier {
                 println!(
                     "  [Memory Seed] {seeded}/{max_tier} real BGE vectors ({:.1}s)",
                     t_start.elapsed().as_secs_f64()
@@ -278,7 +288,10 @@ pub(crate) fn run_memory_tiers(
         let mut warm_ms = Vec::with_capacity(10);
         let mut hit_counts = Vec::with_capacity(10);
         for i in 0..10 {
-            let q = format!("Cold memory recall probe #{i} tier {tier}: {}", DOMAINS[i % DOMAINS.len()]);
+            let q = format!(
+                "Cold memory recall probe #{i} tier {tier}: {}",
+                DOMAINS[i % DOMAINS.len()]
+            );
             let cs = Instant::now();
             let res = app
                 .block_on(app.memory().recall_for_turn(pid, &q, 8))

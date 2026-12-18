@@ -85,7 +85,9 @@ fn run_single_level(
         app.block_on(bridge.cmd_tx.send(UiCommand::NewConversation))
             .map_err(|e| e.to_string())?;
         let cid = app
-            .block_on(async { tokio::time::timeout(Duration::from_secs(5), new_conv_rx.recv()).await })
+            .block_on(async {
+                tokio::time::timeout(Duration::from_secs(5), new_conv_rx.recv()).await
+            })
             .map_err(|_| "timeout creating concurrent conversation".to_owned())?
             .ok_or("new_conv_rx closed")?;
         convs.push((cid, router.subscribe_conversation(cid)));
@@ -161,7 +163,10 @@ fn run_single_level(
     let ttfts: Vec<f64> = samples.iter().map(|s| s.ttft_ms).collect();
     let decs: Vec<f64> = samples.iter().map(|s| s.decode_tok_s).collect();
     let tots: Vec<f64> = samples.iter().map(|s| s.total_ms).collect();
-    let itls: Vec<f64> = samples.iter().flat_map(|s| s.itl_ms.iter().copied()).collect();
+    let itls: Vec<f64> = samples
+        .iter()
+        .flat_map(|s| s.itl_ms.iter().copied())
+        .collect();
     let itl_s = calc_stats(&itls);
     let q_s = calc_stats(&queue_waits);
     let total_tokens: u64 = samples.iter().map(|s| u64::from(s.tokens)).sum();

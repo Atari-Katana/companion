@@ -22,9 +22,7 @@ use companion_ui::UiEvent;
 
 use crate::agent_runner::{AgentTurnArgs, run_agent_turn, spawn_post_turn_pipeline};
 use crate::commands::CommandContext;
-use crate::emotion_appraisal::{
-    build_streaming_chat_request, extract_system_preamble,
-};
+use crate::emotion_appraisal::{build_streaming_chat_request, extract_system_preamble};
 use crate::settings_store::maybe_auto_rename_conversation;
 use crate::turn_coordinator::QueuedTurn;
 use crate::turn_lifecycle::{TurnFinalizer, TurnMode, send_terminal_ui};
@@ -61,6 +59,8 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         token_count: None,
         created_at: Utc::now(),
     };
+    let user_msg_id = user_msg.id;
+    let user_timestamp = user_msg.created_at;
     let user_ins_s = Instant::now();
     if let Err(err) = ctx.repo.insert_message(&user_msg).await {
         let err_str = err.to_string();
@@ -171,11 +171,11 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         "active_system_prompt",
     );
     let initial_class = ctx.classifier.classify(&text);
-    let recalled_facts = match recall_res {
-        Ok(facts) => facts,
+    let recall_bundle = match recall_res {
+        Ok(bundle) => Some(bundle),
         Err(err) => {
             tracing::warn!(%err, %persona_id, "Engram recall failed; continuing without memory block");
-            Vec::new()
+            None
         }
     };
 
@@ -196,7 +196,8 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
                 emotion_prose: &emotion_view.prompt_prose,
                 operational_signals: &signals_block,
                 operational_schedule: &schedule_block,
-                recalled_facts: &recalled_facts,
+                recalled_facts: &[],
+                evidence_bundle: recall_bundle.as_ref(),
                 history: &history,
             },
             &ctx.memory,
@@ -274,6 +275,8 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         turn_id,
         conversation_id,
         asst_id,
+        user_msg_id,
+        user_timestamp,
         persona_id,
         affect_epoch,
         mode,
@@ -287,12 +290,18 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         ctx.shutdown.clone(),
         bg_cancel,
     );
-    let recalled_n = recalled_facts.len();
+    let recalled_n = recall_bundle.as_ref().map_or(0, |b| b.current.len());
     let hist_n = history.len();
     let retained_n = assembled.retained_history_turns;
 
     let post_req = if verify_on {
-        finalizer.attach_perf(Arc::clone(&ctx.perf_recorder), perf, recalled_n, hist_n, retained_n);
+        finalizer.attach_perf(
+            Arc::clone(&ctx.perf_recorder),
+            perf,
+            recalled_n,
+            hist_n,
+            retained_n,
+        );
         let app_data_evidence = [signals_block.trim(), schedule_block.trim()]
             .into_iter()
             .filter(|s| !s.is_empty())
@@ -306,6 +315,14 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
             system_preamble: extract_system_preamble(&assembled.messages),
             prior_history: build_prior_history_messages(&assembled.messages),
         });
+        let verify_history: Vec<_> = companion_context::filter_history_records(
+            &history,
+            companion_context::HistoryPolicy::default(),
+        )
+        .into_iter()
+        .filter(|m| m.id != user_msg_id)
+        .cloned()
+        .collect();
         run_verified_turn(VerifyTurnArgs {
             pipeline: ctx.verify_pipeline.clone(),
             client: ctx.client.clone(),
@@ -314,14 +331,20 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
             persona_mgr: Arc::clone(&ctx.persona_mgr),
             model_id: ctx.model_pref.clone(),
             prompt_messages: assembled.messages,
-            recent_history: history,
+            recent_history: verify_history,
             app_data_evidence,
             agent_ctx,
             finalizer,
         })
         .await
     } else if tools_on {
-        finalizer.attach_perf(Arc::clone(&ctx.perf_recorder), perf, recalled_n, hist_n, retained_n);
+        finalizer.attach_perf(
+            Arc::clone(&ctx.perf_recorder),
+            perf,
+            recalled_n,
+            hist_n,
+            retained_n,
+        );
         run_agent_turn(AgentTurnArgs {
             client: ctx.client.clone(),
             tool_repo: ctx.tool_repo.clone(),
@@ -345,8 +368,21 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
             assembled.estimated_tokens,
             &tuning,
         );
-        perf.record_stage(LifecycleStage::PromptConstruction, pc_s, Instant::now(), true, false, "build_chat_req");
-        finalizer.attach_perf(Arc::clone(&ctx.perf_recorder), perf, recalled_n, hist_n, retained_n);
+        perf.record_stage(
+            LifecycleStage::PromptConstruction,
+            pc_s,
+            Instant::now(),
+            true,
+            false,
+            "build_chat_req",
+        );
+        finalizer.attach_perf(
+            Arc::clone(&ctx.perf_recorder),
+            perf,
+            recalled_n,
+            hist_n,
+            retained_n,
+        );
         let sink = Arc::new(StreamTimingSink::new(perf_t0));
         finalizer.set_stream_timing(Arc::clone(&sink));
         run_streaming_turn(ctx, prompt_chars, req, finalizer, sink).await
@@ -363,6 +399,10 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
             ctx.client.clone(),
             Arc::clone(&ctx.persona_mgr),
             ctx.event_tx.clone(),
+            req.conversation_id,
+            req.user_message_id,
+            req.assistant_message_id,
+            req.user_timestamp,
             req.persona_id,
             req.affect_epoch,
             req.user_text,

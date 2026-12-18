@@ -1,0 +1,35 @@
+id: MGI-014
+capability: memory_grounding
+mgi_group: C
+severity: high
+modes:
+- deterministic
+name: Equivalent duplicate facts deduplicated on retrieval
+description: Case/punctuation equivalent facts collapse to one canonical retrieval result without flooding context.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: memory_store_fact
+  params:
+    text: Boiler pressure limit is 140 PSI.
+    tier: knowledge
+    source: turn:c1:msg:m1
+- action: memory_store_fact
+  params:
+    text: boiler pressure limit is 140 psi
+    tier: conversation
+    source: memory
+- action: memory_recall_bundle
+  save_as: bun
+  params:
+    query: boiler pressure limit PSI
+assertions:
+- id: mgi014_deduped_retrieval
+  check: mgi_bundle_check
+  weight: high
+  mgi_metric: retrieval_precision
+  params:
+    target: $bun
+    exact_current: 1
+    current_must_contain:
+    - 140 PSI

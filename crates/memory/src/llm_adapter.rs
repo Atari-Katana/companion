@@ -91,13 +91,21 @@ fn extract_json_value(raw: &str) -> Result<serde_json::Value, MemoryError> {
         return Ok(val);
     }
 
-    // Check markdown fenced blocks (```json, ```JSON, or plain ```).
+    // Check markdown fenced blocks (```json, ```JSON, single-line ```{...}```, or plain ```).
     let mut rest = trimmed;
     while let Some(fence_start) = rest.find("```") {
         let after_fence = &rest[fence_start + 3..];
-        let body_start = after_fence
-            .find('\n')
-            .map_or(after_fence.len(), |nl| nl + 1);
+        let body_start = match after_fence.find('\n') {
+            Some(nl) => {
+                let first_line = after_fence[..nl].trim();
+                if first_line.starts_with('{') || first_line.starts_with('[') {
+                    0
+                } else {
+                    nl + 1
+                }
+            }
+            None => 0,
+        };
         let after_tag = &after_fence[body_start..];
         if let Some(fence_end) = after_tag.find("```") {
             let candidate = after_tag[..fence_end].trim();
@@ -114,14 +122,37 @@ fn extract_json_value(raw: &str) -> Result<serde_json::Value, MemoryError> {
         }
     }
 
-    // String-literal-aware balanced {...} / [...] extraction for prose wrappers.
+    // String-literal-aware balanced {...} / [...] extraction, preferring structured objects over
+    // inline prose brackets such as `[1]`.
+    let mut first_valid: Option<serde_json::Value> = None;
+    let mut first_object: Option<serde_json::Value> = None;
     for (idx, ch) in trimmed.char_indices() {
         if (ch == '{' || ch == '[')
             && let Some(end_idx) = find_balanced_json_end(trimmed, idx)
             && let Ok(val) = serde_json::from_str::<serde_json::Value>(&trimmed[idx..=end_idx])
         {
-            return Ok(val);
+            if let Some(obj) = val.as_object() {
+                if ["facts", "category", "claims", "discrepancies", "questions"]
+                    .iter()
+                    .any(|k| obj.contains_key(*k))
+                {
+                    return Ok(val);
+                }
+                if first_object.is_none() {
+                    first_object = Some(val);
+                    continue;
+                }
+            }
+            if first_valid.is_none() {
+                first_valid = Some(val);
+            }
         }
+    }
+    if let Some(obj) = first_object {
+        return Ok(obj);
+    }
+    if let Some(val) = first_valid {
+        return Ok(val);
     }
 
     Err(MemoryError::Serialization(

@@ -330,6 +330,8 @@ async fn repro_iss029_hydrated_clears_per_thread_verify_and_reasoning(cx: &mut T
                 }],
                 discrepancies: vec![],
                 was_revised: false,
+                status: Default::default(),
+                claim_verdicts: vec![],
                 created_at: Utc::now(),
             }),
         });

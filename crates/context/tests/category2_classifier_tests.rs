@@ -132,6 +132,7 @@ async fn with_max_context_tokens_clamps_and_scales_completion_reserve() {
             operational_signals: "",
             operational_schedule: "",
             recalled_facts: &[],
+            evidence_bundle: None,
             history: &[],
         },
         &mem,
@@ -178,6 +179,7 @@ async fn assemble_with_estimator_packs_fewer_turns_under_stricter_estimator() {
         operational_signals: "",
         operational_schedule: "",
         recalled_facts: &[],
+        evidence_bundle: None,
         history: &history,
     };
 

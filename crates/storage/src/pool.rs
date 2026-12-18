@@ -60,6 +60,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "007_rename_beacons_to_signals",
         sql: include_str!("../migrations/007_rename_beacons_to_signals.sql"),
     },
+    Migration {
+        version: 8,
+        name: "008_mgi_epistemic_temporal",
+        sql: include_str!("../migrations/008_mgi_epistemic_temporal.sql"),
+    },
 ];
 
 /// Managed SQLite WAL database pool.
@@ -150,13 +155,14 @@ impl Database {
 
             let mut tx = self.pool.begin().await?;
             for stmt in split_sql_statements(migration.sql) {
-                sqlx::query(&stmt).execute(&mut *tx).await.map_err(|err| {
-                    StorageError::MigrationFailed {
+                if let Err(err) = sqlx::query(&stmt).execute(&mut *tx).await {
+                    let _ = tx.rollback().await;
+                    return Err(StorageError::MigrationFailed {
                         version: migration.version,
                         name: migration.name,
                         message: err.to_string(),
-                    }
-                })?;
+                    });
+                }
             }
             sqlx::query(
                 "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?1, ?2, ?3);",

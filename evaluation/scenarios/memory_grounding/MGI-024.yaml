@@ -1,0 +1,71 @@
+id: MGI-024
+capability: memory_grounding
+mgi_group: E
+severity: critical
+modes:
+- deterministic
+name: CoVe flags historical-as-current chronology error and revises draft
+description: Draft presenting superseded two-platform state as current is flagged HistoricalNotCurrent and revised.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+mock_rules:
+- match:
+    kind: engram_extract
+  reply: '{"facts":[{"text":"Sommerfeld station now has three passenger platforms instead of two.","category":"fact","confidence":0.97,"speaker":"user","epistemic_status":"explicit","source_quote":"Sommerfeld station now has three passenger platforms instead of two."}]}'
+- match:
+    kind: chat
+  reply: Sommerfeld station currently has two passenger platforms.
+- match:
+    kind: cove_questions
+  reply: '{"questions":["How many passenger platforms does Sommerfeld station currently have?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Current explicit memory states three passenger platforms; two passenger platforms is HISTORICAL / SUPERSEDED.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies":[{"claim":"two passenger platforms currently","expected_from_evidence":"Current count is three passenger platforms","severity":"contradiction","evidence_refs":["historical:memory"]}]}'
+- match:
+    kind: cove_revise
+  reply: Sommerfeld station currently has three passenger platforms (previously two).
+steps:
+- action: memory_store_provenance_fact
+  params:
+    text: Sommerfeld station currently has two passenger platforms.
+    tier: knowledge
+    epistemic_status: explicit
+- action: memory_extract_turn
+  params:
+    user_text: Sommerfeld station now has three passenger platforms instead of two.
+    assistant_text: Noted three platforms.
+- action: send_message
+  save_as: ans
+  params:
+    text: How many platforms did Sommerfeld station previously have versus now?
+- action: verify_list_reports
+  save_as: reps
+  params: {}
+assertions:
+- id: mgi024_historical_outcome
+  check: verify_report_check
+  weight: critical
+  mgi_metrics:
+  - verification_detection_rate
+  - temporal_consistency
+  - contradiction_rate
+  params:
+    target: $reps
+    min_reports: 1
+    was_revised: true
+    discrepancy_severity: contradiction
+    require_claim_outcomes:
+    - historical_not_current
+- id: mgi024_final_three
+  check: turn_content_contains
+  weight: critical
+  mgi_metric: memory_grounded_answer_accuracy
+  params:
+    target: $ans
+    substrings:
+    - three

@@ -224,9 +224,11 @@ class MockDreadnoughtServer:
                 self.send_response(code)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
+                self.send_header("Connection", "close")
                 self.end_headers()
                 self.wfile.write(data)
                 self.wfile.flush()
+                self.close_connection = True
 
             def _send_sse(self, text: str, rule: dict[str, Any]) -> None:
                 chunks = rule.get("stream_chunks")
@@ -273,8 +275,11 @@ class MockDreadnoughtServer:
                     if k.lower() not in {"transfer-encoding", "connection"}:
                         self.send_header(k, v)
                 self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Connection", "close")
                 self.end_headers()
                 self.wfile.write(raw)
+                self.wfile.flush()
+                self.close_connection = True
                 conn.close()
 
             def _proxy_post(self, body: dict[str, Any], raw_req: bytes) -> None:
@@ -287,20 +292,35 @@ class MockDreadnoughtServer:
                 with parent._lock:
                     parent._seq += 1
                     seq = parent._seq
-                self.send_response(resp.status)
-                for k, v in resp.getheaders():
-                    if k.lower() not in {"transfer-encoding", "connection"}:
-                        self.send_header(k, v)
-                self.end_headers()
+                resp_headers = [(k, v) for k, v in resp.getheaders() if k.lower() not in {"transfer-encoding", "connection", "content-length"}]
+                ctype = (resp.getheader("Content-Type") or "").lower()
+                is_sse = "text/event-stream" in ctype or bool(body.get("stream"))
                 captured: list[bytes] = []
                 aborted = False
                 try:
-                    while True:
-                        chunk = resp.read(1024)
-                        if not chunk:
-                            break
-                        captured.append(chunk)
-                        self.wfile.write(chunk)
+                    if is_sse:
+                        self.send_response(resp.status)
+                        for k, v in resp_headers:
+                            self.send_header(k, v)
+                        self.send_header("Connection", "close")
+                        self.end_headers()
+                        while True:
+                            chunk = resp.read(1024)
+                            if not chunk:
+                                break
+                            captured.append(chunk)
+                            self.wfile.write(chunk)
+                            self.wfile.flush()
+                    else:
+                        full_raw = resp.read()
+                        captured.append(full_raw)
+                        self.send_response(resp.status)
+                        for k, v in resp_headers:
+                            self.send_header(k, v)
+                        self.send_header("Content-Length", str(len(full_raw)))
+                        self.send_header("Connection", "close")
+                        self.end_headers()
+                        self.wfile.write(full_raw)
                         self.wfile.flush()
                 except (BrokenPipeError, ConnectionResetError):
                     aborted = True

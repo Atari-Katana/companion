@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .mgi_metrics import compute_mgi_metrics
+
 DEFAULT_WEIGHTS: dict[str, int] = {
     "critical": 5,
     "high": 3,
@@ -135,6 +137,8 @@ def summarize_overall(
 def compute_domain_metrics(
     scenario_results: list[dict[str, Any]],
     capability_scores: dict[str, dict[str, Any]],
+    mode: str = "deterministic",
+    inference_mode: str = "mock",
 ) -> dict[str, Any]:
     mem_expected_found = 0
     mem_expected_total = 0
@@ -164,4 +168,9 @@ def compute_domain_metrics(
             "denominator": executed,
             "pct": round((passed / executed * 100.0), 2) if executed else None,
         }
+    domain["mgi_metrics"] = compute_mgi_metrics(
+        scenario_results,
+        mode=mode,
+        inference_mode=inference_mode,
+    )
     return domain

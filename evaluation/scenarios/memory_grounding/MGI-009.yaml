@@ -1,0 +1,56 @@
+id: MGI-009
+capability: memory_grounding
+mgi_group: B
+severity: critical
+modes:
+- deterministic
+name: Supersession relationship and provenance survive bridge restart
+description: Process restart preserves valid/invalid vector partitioning without resurrecting superseded facts.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: memory_store_provenance_fact
+  params:
+    text: The archive server runs PostgreSQL 14.
+    tier: knowledge
+    category: fact
+    epistemic_status: explicit
+- action: memory_extract_turn
+  params:
+    user_text: 'Update: the archive server now runs PostgreSQL 17 instead of PostgreSQL 14.'
+    assistant_text: Updated.
+- action: restart_bridge
+  params: {}
+- action: memory_recall_bundle
+  save_as: post_bun
+  params:
+    query: archive server PostgreSQL version
+- action: memory_recall_bundle
+  save_as: hist_bun
+  params:
+    query: What did archive server previously use?
+    include_historical_on_cue: true
+assertions:
+- id: mgi009_no_resurrection
+  check: mgi_bundle_check
+  weight: critical
+  mgi_metric: temporal_consistency
+  params:
+    target: $post_bun
+    current_must_contain:
+    - PostgreSQL 17
+    current_must_not_contain:
+    - PostgreSQL 14
+- id: mgi009_hist_preserved
+  check: mgi_bundle_check
+  weight: high
+  mgi_metric: provenance_retention
+  params:
+    target: $hist_bun
+    min_historical: 1
+    historical_must_contain:
+    - PostgreSQL 14
+mock_rules:
+- match:
+    kind: engram_extract
+  reply: '{"facts":[{"text":"The archive server runs PostgreSQL 17.","category":"fact","confidence":0.97,"speaker":"user","epistemic_status":"explicit","source_quote":"Update: the archive server now runs PostgreSQL 17 instead of PostgreSQL 14."}]}'

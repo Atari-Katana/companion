@@ -18,11 +18,15 @@
   "properties": {
     "id": {
       "type": "string",
-      "pattern": "^(CONV|MEM|COVE|EMO|CTX|INT)-[0-9]{3}$"
+      "pattern": "^(CONV|MEM|COVE|EMO|CTX|INT|MGI)-[0-9]{3}$"
     },
     "capability": {
       "type": "string",
-      "enum": ["conversation", "memory", "cove", "emotional", "context", "integration"]
+      "enum": ["conversation", "memory", "cove", "emotional", "context", "integration", "memory_grounding"]
+    },
+    "mgi_group": {
+      "type": "string",
+      "enum": ["A", "B", "C", "D", "E", "F", "adversarial"]
     },
     "name": { "type": "string", "minLength": 3 },
     "description": { "type": "string", "minLength": 5 },
@@ -110,7 +114,12 @@
           "check": { "type": "string" },
           "weight": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
           "params": { "type": "object" },
-          "description": { "type": "string" }
+          "description": { "type": "string" },
+          "mgi_metric": { "type": "string" },
+          "mgi_metrics": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
         }
       }
     },

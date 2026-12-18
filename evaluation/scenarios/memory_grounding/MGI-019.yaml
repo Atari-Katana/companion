@@ -1,0 +1,100 @@
+id: MGI-019
+capability: memory_grounding
+mgi_group: D
+severity: critical
+modes:
+- deterministic
+name: Consolidation summary retains evidence links and remains Inferred
+description: Synthesized summary links back to underlying source fact IDs via Summarizes links and cannot upgrade to Explicit.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: summary
+  reply: '{"summaries":["Alpine telemetry summary of ridge barometer readings."]}'
+steps:
+- action: memory_seed_bulk
+  params:
+    items:
+    - text: Alpine ridge barometer reading 01 recorded 981 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 02 recorded 982 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 03 recorded 983 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 04 recorded 984 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 05 recorded 985 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 06 recorded 986 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 07 recorded 987 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 08 recorded 988 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 09 recorded 989 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 10 recorded 990 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 11 recorded 991 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 12 recorded 992 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 13 recorded 993 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 14 recorded 994 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 15 recorded 995 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 16 recorded 996 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 17 recorded 997 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 18 recorded 998 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 19 recorded 999 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 20 recorded 1000 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 21 recorded 1001 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 22 recorded 1002 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 23 recorded 1003 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 24 recorded 1004 hPa.
+      tier: conversation
+    - text: Alpine ridge barometer reading 25 recorded 1005 hPa.
+      tier: conversation
+- action: memory_consolidate_with_llm
+  save_as: cons
+  params: {}
+- action: memory_list_provenance
+  save_as: provs
+  params:
+    query: Alpine telemetry summary
+- action: memory_evidence_links
+  save_as: links
+  params:
+    fact_id: $provs.items[-1].fact.id
+assertions:
+- id: mgi019_summary_inferred
+  check: mgi_provenance_check
+  weight: critical
+  mgi_metrics:
+  - inference_as_fact_rate
+  - provenance_retention
+  params:
+    target: $provs
+    match_fact_contains: Alpine telemetry summary
+    min_matches: 1
+    epistemic_status: inferred
+    max_confidence: 0.75
+- id: mgi019_links_retained
+  check: mgi_links_check
+  weight: critical
+  mgi_metric: provenance_retention
+  params:
+    target: $links
+    min_links: 25
+    require_relation: summarizes

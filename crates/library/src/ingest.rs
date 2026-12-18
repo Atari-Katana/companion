@@ -210,6 +210,17 @@ fn extract_text_from_file(path: &Path, ext: &str, rel_path: &str) -> Result<Stri
                             combined.push_str(&format!("[Page {page}]\n{}\n\n", text.trim()));
                         }
                     }
+                    Err(lopdf::Error::Decompress(
+                        lopdf::DecompressError::MemoryLimitExceeded { .. },
+                    )) => {
+                        tracing::warn!(
+                            %rel_path,
+                            page,
+                            limit = MAX_PDF_DECOMPRESSED_BYTES,
+                            "Reached cumulative PDF decompression cap; stopping extraction"
+                        );
+                        break;
+                    }
                     Err(e) => {
                         tracing::warn!(%rel_path, page, error = %e, "Skipping unreadable PDF page");
                     }

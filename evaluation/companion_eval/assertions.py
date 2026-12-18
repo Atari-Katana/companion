@@ -71,4 +71,8 @@ def make_result(
         out["partial_credit"] = partial_credit
     if metrics:
         out["metrics"] = metrics
+    if assertion.get("mgi_metric"):
+        out["mgi_metric"] = assertion["mgi_metric"]
+    if assertion.get("mgi_metrics"):
+        out["mgi_metrics"] = list(assertion["mgi_metrics"])
     return out

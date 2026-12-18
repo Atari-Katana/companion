@@ -14,6 +14,7 @@ PRIORITY_RANK_MAP = {
     "cove": (5, "Incorrect verification behavior"),
     "emotional": (6, "Emotional/persona state corruption"),
     "integration": (7, "Reliability & performance / cross-system integration"),
+    "memory_grounding": (2, "Memory-to-Generation Integrity / epistemic grounding failure"),
     "other": (8, "Lower-severity quality or capability gap"),
 }
 
@@ -25,6 +26,7 @@ SUBSYSTEM_HINTS = {
     "emotional": "crates/emotion/src/{mapper,session,llm_appraisal}.rs / crates/persona",
     "context": "crates/context/src/{assembler,history,classifier}.rs",
     "integration": "crates/app/src/{turn_runner,agent_runner,runtime}.rs",
+    "memory_grounding": "crates/{core,memory,context,verify,app} MGI pipeline",
 }
 
 
@@ -39,7 +41,15 @@ def build_defects_and_worklist(
         if not failed:
             continue
         cap = scen["capability"]
-        tag = {"conversation": "CONV", "memory": "MEM", "cove": "COVE", "emotional": "EMO", "context": "CTX", "integration": "INT"}.get(cap, "GEN")
+        tag = {
+            "conversation": "CONV",
+            "memory": "MEM",
+            "cove": "COVE",
+            "emotional": "EMO",
+            "context": "CTX",
+            "integration": "INT",
+            "memory_grounding": "MGI",
+        }.get(cap, "GEN")
         counters[tag] = counters.get(tag, 0) + 1
         did = f"EVAL-{tag}-{counters[tag]:03d}"
         worst_w = min((a["weight"] for a in failed), key=lambda w: SEV_ORDER.get(w, 9), default=scen["severity"])
@@ -87,7 +97,7 @@ def _classify_priority(defect: dict[str, Any]) -> tuple[int, str]:
     cap = defect["capability"]
     if cap == "conversation" and defect["severity"] == "CRITICAL":
         return PRIORITY_RANK_MAP["conversation_critical"]
-    if cap in ("memory", "context", "cove", "emotional", "integration"):
+    if cap in ("memory", "context", "cove", "emotional", "integration", "memory_grounding"):
         return PRIORITY_RANK_MAP[cap]
     return PRIORITY_RANK_MAP["other"]
 
@@ -132,6 +142,19 @@ def _build_summary_md(report: dict[str, Any]) -> list[str]:
     for cap, cs in report["capability_scores"].items():
         sc = f"{cs['score']:.1f}%" if cs["score"] is not None else "N/A"
         lines.append(f"| {cap} | {sc} | {cs['verdict']} | {cs['executed_assertions']}/{cs['total_assertions']} | {cs['coverage_pct']:.1f}% | {cs['critical_failure_count']} |")
+    mgi = (report.get("metrics") or {}).get("mgi_metrics")
+    if isinstance(mgi, dict) and isinstance(mgi.get("values"), dict):
+        vals = mgi["values"]
+        if any(v.get("denominator", 0) > 0 or v.get("blocked_or_skipped", 0) > 0 for v in vals.values()):
+            lines.extend([
+                "",
+                f"## MGI Metrics (`{mgi.get('metric_scope')}`, inference=`{mgi.get('inference_mode')}`, status=`{mgi.get('availability')}`)",
+                "| Metric | Value | Fraction | Polarity | Status |",
+                "|---|---:|---|---|---|",
+            ])
+            for mname, mv in vals.items():
+                pct_str = f"{mv['pct']:.1f}%" if mv["pct"] is not None else "N/A"
+                lines.append(f"| `{mname}` | {pct_str} | {mv['numerator']}/{mv['denominator']} | {mv['polarity']} | {mv['status']} |")
     return lines
 
 
@@ -186,7 +209,7 @@ def _build_report_md(report: dict[str, Any]) -> list[str]:
         "",
         "## 4. Domain Findings",
     ]
-    for cap in ("conversation", "memory", "cove", "emotional", "context", "integration"):
+    for cap in ("conversation", "memory", "cove", "emotional", "context", "integration", "memory_grounding"):
         scens = [x for x in report["scenarios"] if x["capability"] == cap]
         passed = sum(1 for x in scens if x["status"] == "PASS")
         failed = sum(1 for x in scens if x["status"] == "FAIL")

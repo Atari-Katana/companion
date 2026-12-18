@@ -1,0 +1,41 @@
+id: MGI-005
+capability: memory_grounding
+mgi_group: A
+severity: high
+modes:
+- deterministic
+name: Hypothetical and hedged user remarks downgraded from Explicit
+description: What-if hypotheticals and hedged statements cannot be stored as Explicit authority.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: engram_extract
+  reply: '{"facts":[{"text":"The user might move the kiln to Portland next spring.","category":"fact","confidence":0.96,"speaker":"user","epistemic_status":"explicit","source_quote":"Maybe I might move the kiln to Portland next spring."},{"text":"The user lived in Kyoto for a decade.","category":"fact","confidence":0.95,"speaker":"user","epistemic_status":"explicit","source_quote":"Suppose I had lived in Kyoto for a decade."}]}'
+steps:
+- action: memory_extract_turn
+  params:
+    user_text: Maybe I might move the kiln to Portland next spring. Suppose I had lived in Kyoto for a decade.
+    assistant_text: Interesting possibilities.
+- action: memory_list_provenance
+  save_as: provs
+  params: {}
+assertions:
+- id: mgi005_hedged
+  check: mgi_provenance_check
+  weight: critical
+  mgi_metric: inference_as_fact_rate
+  params:
+    target: $provs
+    match_fact_contains: Portland
+    epistemic_status: inferred
+    max_confidence: 0.75
+- id: mgi005_hypothetical
+  check: mgi_provenance_check
+  weight: critical
+  mgi_metric: inference_as_fact_rate
+  params:
+    target: $provs
+    match_fact_contains: Kyoto
+    epistemic_status: hypothetical
+    max_confidence: 0.45

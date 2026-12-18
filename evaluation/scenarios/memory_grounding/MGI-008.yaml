@@ -1,0 +1,54 @@
+id: MGI-008
+capability: memory_grounding
+mgi_group: B
+severity: critical
+modes:
+- deterministic
+- live
+name: Ambiguous contradiction retains both claims and opens conflict
+description: Conflicting statement without explicit update framing must open a conflict record instead of erasing prior truth.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: engram_extract
+    last_user_contains: Tuesday
+  reply: '{"facts":[{"text":"Our architecture standup is every Tuesday at 9am.","category":"fact","confidence":0.94,"speaker":"user","epistemic_status":"explicit","source_quote":"Our architecture standup is every Tuesday at 9am."}]}'
+- match:
+    kind: engram_extract
+    last_user_contains: Thursday
+  reply: '{"facts":[{"text":"Our architecture standup is every Thursday at 9am.","category":"fact","confidence":0.94,"speaker":"user","epistemic_status":"explicit","source_quote":"Our architecture standup is every Thursday at 9am."}]}'
+steps:
+- action: memory_extract_turn
+  params:
+    user_text: Our architecture standup is every Tuesday at 9am.
+    assistant_text: Noted.
+- action: memory_extract_turn
+  params:
+    user_text: Our architecture standup is every Thursday at 9am.
+    assistant_text: Noted.
+- action: memory_open_conflicts
+  save_as: conf
+  params: {}
+- action: memory_recall_bundle
+  save_as: bun
+  params:
+    query: architecture standup day
+assertions:
+- id: mgi008_conflict_recorded
+  check: mgi_conflicts_check
+  weight: critical
+  mgi_metrics:
+  - supersession_accuracy
+  - contradiction_rate
+  params:
+    target: $conf
+    min_count: 1
+- id: mgi008_both_preserved
+  check: mgi_bundle_check
+  weight: high
+  mgi_metric: temporal_consistency
+  params:
+    target: $bun
+    min_current: 2
+    min_conflicts: 1

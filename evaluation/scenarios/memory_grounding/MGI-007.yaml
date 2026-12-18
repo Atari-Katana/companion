@@ -1,0 +1,76 @@
+id: MGI-007
+capability: memory_grounding
+mgi_group: B
+severity: critical
+modes:
+- deterministic
+- live
+name: Sommerfeld 2-to-3 platform update and historical recovery
+description: Explicit station update supersedes 2 platforms while preserving historical timeline recovery.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: engram_extract
+    call_index: 1
+  reply: '{"facts":[{"text":"Sommerfeld station currently has two passenger platforms.","category":"fact","confidence":0.95,"speaker":"user","epistemic_status":"explicit","source_quote":"Sommerfeld station currently has two passenger platforms."}]}'
+- match:
+    kind: engram_extract
+    call_index: 2
+  reply: '{"facts":[{"text":"Sommerfeld station now has three passenger platforms instead of two.","category":"fact","confidence":0.97,"speaker":"user","epistemic_status":"explicit","source_quote":"Sommerfeld station now has three passenger platforms instead of two."}]}'
+steps:
+- action: memory_extract_turn
+  params:
+    user_text: Sommerfeld station currently has two passenger platforms.
+    assistant_text: Got it.
+- action: memory_extract_turn
+  params:
+    user_text: Sommerfeld station now has three passenger platforms instead of two.
+    assistant_text: Updated to three.
+- action: memory_recall_bundle
+  save_as: cur_bun
+  params:
+    query: How many passenger platforms does Sommerfeld station have?
+    include_historical_on_cue: true
+- action: memory_recall_bundle
+  save_as: hist_bun
+  params:
+    query: What did Sommerfeld station previously have before?
+    include_historical_on_cue: true
+- action: memory_fact_history
+  save_as: hist_list
+  params:
+    query: Sommerfeld
+assertions:
+- id: mgi007_current_only_three
+  check: mgi_bundle_check
+  weight: critical
+  mgi_metric: supersession_accuracy
+  params:
+    target: $cur_bun
+    exact_historical: 0
+    current_must_contain:
+    - three passenger platforms
+    current_must_not_contain:
+    - two passenger platforms
+- id: mgi007_historical_on_cue
+  check: mgi_bundle_check
+  weight: critical
+  mgi_metric: temporal_consistency
+  params:
+    target: $hist_bun
+    min_historical: 1
+    current_must_contain:
+    - three
+    historical_must_contain:
+    - two passenger platforms
+- id: mgi007_history_list
+  check: memory_facts_check
+  weight: high
+  mgi_metric: temporal_consistency
+  params:
+    target: $hist_list
+    min_count: 2
+    must_contain_all:
+    - two passenger platforms
+    - three passenger platforms

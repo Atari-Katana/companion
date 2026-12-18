@@ -28,7 +28,7 @@ def run_scenario(
     t0 = time.time()
     if mode not in scenario.get("modes", []):
         skipped = [make_result(a, "SKIPPED", f"scenario excluded from mode '{mode}'") for a in scenario["assertions"]]
-        return {
+        out = {
             "id": scenario["id"],
             "capability": scenario["capability"],
             "name": scenario["name"],
@@ -37,11 +37,14 @@ def run_scenario(
             "duration_ms": 0,
             "assertions": skipped,
         }
+        if scenario.get("mgi_group"):
+            out["mgi_group"] = scenario["mgi_group"]
+        return out
 
     is_live = mode == "live"
     if is_live and not live_base_url:
         blocked = [make_result(a, "BLOCKED", "live inference URL not configured") for a in scenario["assertions"]]
-        return {
+        out = {
             "id": scenario["id"],
             "capability": scenario["capability"],
             "name": scenario["name"],
@@ -50,6 +53,9 @@ def run_scenario(
             "duration_ms": 0,
             "assertions": blocked,
         }
+        if scenario.get("mgi_group"):
+            out["mgi_group"] = scenario["mgi_group"]
+        return out
 
     srv_cfg = MockServerConfig(
         rules=list(scenario.get("mock_rules") or []) if not is_live else [],
@@ -103,7 +109,20 @@ def run_scenario(
                 bridge.call("persona_switch", {"persona_id": created["id"]}, timeout=timeout_secs)
                 variables["initial_persona"] = created
             for idx, fact in enumerate(init.get("facts") or []):
-                saved = bridge.call("memory_store_fact", fact, timeout=timeout_secs)
+                fact_payload = dict(fact)
+                src = str(fact_payload.get("source") or "").strip()
+                if (
+                    "epistemic_status" in fact_payload
+                    or "legacy_unverified" in fact_payload
+                    or (
+                        fact_payload.get("tier") == "knowledge"
+                        and not src.startswith(("library:", "turn:", "user:", "agent_tool:"))
+                    )
+                ):
+                    fact_payload.setdefault("epistemic_status", "explicit")
+                    saved = bridge.call("memory_store_provenance_fact", fact_payload, timeout=timeout_secs)
+                else:
+                    saved = bridge.call("memory_store_fact", fact_payload, timeout=timeout_secs)
                 variables[f"initial_fact_{idx}"] = saved
 
             for s_idx, step in enumerate(scenario["steps"]):
@@ -170,7 +189,7 @@ def run_scenario(
             json.dump(redact_obj(ev_payload), handle, indent=2, default=str)
         evidence_file = str(ev_path)
 
-    return {
+    out_res = {
         "id": scenario["id"],
         "capability": scenario["capability"],
         "name": scenario["name"],
@@ -182,3 +201,6 @@ def run_scenario(
         "evidence_file": evidence_file,
         "http_calls": len(http_recs),
     }
+    if scenario.get("mgi_group"):
+        out_res["mgi_group"] = scenario["mgi_group"]
+    return out_res

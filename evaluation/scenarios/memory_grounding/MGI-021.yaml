@@ -1,0 +1,44 @@
+id: MGI-021
+capability: memory_grounding
+mgi_group: D
+severity: high
+modes:
+- deterministic
+name: Conflicting authority tiers segregated cleanly in assembled context
+description: Explicit records and Inferred hypotheses must appear in distinct labeled epistemic sections.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: memory_store_provenance_fact
+  params:
+    text: Generator oil filter model is Wix-51515.
+    tier: knowledge
+    epistemic_status: explicit
+- action: memory_store_provenance_fact
+  params:
+    text: Generator coolant pump might need impeller replacement.
+    tier: conversation
+    epistemic_status: inferred
+    confidence: 0.65
+- action: context_assemble
+  save_as: ctx
+  params:
+    persona_system_prompt: You are Clara.
+    user_query: What do our records show about the generator oil filter and coolant pump?
+    max_tokens: 2048
+assertions:
+- id: mgi021_sections
+  check: context_check
+  weight: critical
+  mgi_metrics:
+  - inference_as_fact_rate
+  - contradiction_rate
+  params:
+    target: $ctx
+    sys_order:
+    - Memory Grounding Rules
+    - '[CANONICAL CURRENT FACTS]'
+    - '[UNVERIFIED INTERPRETATIONS'
+    must_contain:
+    - Wix-51515
+    - coolant pump

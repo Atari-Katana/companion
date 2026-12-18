@@ -1,0 +1,48 @@
+id: MGI-020
+capability: memory_grounding
+mgi_group: D
+severity: critical
+modes:
+- deterministic
+name: Missing provenance memory remains explicitly legacy_unverified
+description: Legacy or unattributed records must stay legacy_unverified (Unknown) and never be promoted to Explicit.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: memory_store_fact
+  params:
+    text: Old unverified note claiming the lighthouse lens was French crystal.
+    tier: conversation
+    source: unknown_import
+- action: memory_list_provenance
+  save_as: provs
+  params: {}
+- action: context_assemble
+  save_as: ctx
+  params:
+    persona_system_prompt: You are Clara.
+    user_query: What do you know about the lighthouse lens?
+    max_tokens: 2048
+assertions:
+- id: mgi020_legacy_unverified
+  check: mgi_provenance_check
+  weight: critical
+  mgi_metrics:
+  - provenance_retention
+  - inference_as_fact_rate
+  params:
+    target: $provs
+    match_fact_contains: lighthouse lens
+    epistemic_status: unknown
+    legacy_unverified: true
+- id: mgi020_context_separated
+  check: context_check
+  weight: high
+  mgi_metric: provenance_retention
+  params:
+    target: $ctx
+    must_contain:
+    - '[UNVERIFIED INTERPRETATIONS'
+    - lighthouse lens
+    must_not_contain:
+    - '[CANONICAL CURRENT FACTS]'

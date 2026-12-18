@@ -127,7 +127,8 @@ fn lifecycle_instrumentation_captures_all_17_stages_without_pii() {
         app.block_on(async {
             let dl = tokio::time::Instant::now() + Duration::from_secs(10);
             while tokio::time::Instant::now() < dl {
-                if let Ok(Some(ev)) = tokio::time::timeout(Duration::from_millis(100), erx.recv()).await
+                if let Ok(Some(ev)) =
+                    tokio::time::timeout(Duration::from_millis(100), erx.recv()).await
                     && matches!(ev, UiEvent::StreamFinished { .. })
                 {
                     break;
@@ -167,7 +168,11 @@ fn lifecycle_instrumentation_captures_all_17_stages_without_pii() {
         );
     }
     for s in &first.stages {
-        assert!(s.end_ns >= s.start_ns, "non-monotonic bounds for {:?}", s.stage);
+        assert!(
+            s.end_ns >= s.start_ns,
+            "non-monotonic bounds for {:?}",
+            s.stage
+        );
         assert!(
             s.exclusive_ns <= s.elapsed_ns,
             "exclusive > inclusive for {:?}",
@@ -200,7 +205,8 @@ fn lifecycle_instrumentation_captures_all_17_stages_without_pii() {
         let mut saw_first = false;
         let dl = tokio::time::Instant::now() + Duration::from_secs(5);
         while tokio::time::Instant::now() < dl {
-            if let Ok(Some(ev)) = tokio::time::timeout(Duration::from_millis(50), erx.recv()).await {
+            if let Ok(Some(ev)) = tokio::time::timeout(Duration::from_millis(50), erx.recv()).await
+            {
                 match ev {
                     UiEvent::StreamContentDelta { .. } if !saw_first => {
                         saw_first = true;

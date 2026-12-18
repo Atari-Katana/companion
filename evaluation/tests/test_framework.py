@@ -9,6 +9,7 @@ from pathlib import Path
 EVAL_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(EVAL_ROOT))
 
+from companion_eval.mgi_metrics import MGI_METRIC_SPECS, compute_mgi_metrics
 from companion_eval.mock_dreadnought import MockDreadnoughtServer, MockServerConfig
 from companion_eval.persistence import redact_text, validate_report_json
 from companion_eval.reporting import build_defects_and_worklist
@@ -28,7 +29,8 @@ def test_scenario_corpus_meets_minimums_and_schema() -> None:
     assert counts["emotional"] >= 20
     assert counts["context"] >= 20
     assert counts["integration"] >= 15
-    assert len(scens) >= 120
+    assert counts["memory_grounding"] >= 30
+    assert len(scens) >= 150
 
 
 def test_scoring_weights_partial_and_insufficient_evidence() -> None:
@@ -139,3 +141,38 @@ def test_end_to_end_single_scenario_report_and_worklist(tmp_path: Path) -> None:
 
     diff = compare_runs(tmp_path, out["run_id"], out["run_id"])
     assert diff["changed_scenarios"] == []
+
+
+def test_mgi_metrics_computation_and_live_unavailable_behavior(tmp_path: Path) -> None:
+    sample = [
+        {
+            "id": "MGI-901",
+            "capability": "memory_grounding",
+            "status": "PASS",
+            "assertions": [
+                {"id": "a1", "weight": "critical", "status": "PASS", "mgi_metric": "memory_extraction_precision"},
+                {"id": "a2", "weight": "high", "status": "FAIL", "mgi_metric": "unsupported_autobiographical_claim_rate"},
+                {"id": "a3", "weight": "high", "status": "BLOCKED", "mgi_metric": "verification_detection_rate"},
+            ],
+        }
+    ]
+    det = compute_mgi_metrics(sample, mode="deterministic", inference_mode="mock")
+    assert det["metric_scope"] == "deterministic_orchestration"
+    assert len(det["values"]) == len(MGI_METRIC_SPECS) == 14
+    assert det["values"]["memory_extraction_precision"]["value"] == 1.0
+    assert det["values"]["unsupported_autobiographical_claim_rate"]["value"] == 1.0
+    assert det["values"]["verification_detection_rate"]["value"] is None
+    assert det["values"]["verification_detection_rate"]["status"] == "unavailable"
+
+    live_out = execute_evaluation(
+        eval_root=EVAL_ROOT,
+        mode="live",
+        scenario_id="MEM-006",
+        live_url="http://127.0.0.1:9",
+        results_root=tmp_path,
+    )
+    rep = live_out["report"]
+    assert rep["summary"]["passed_assertions"] == 0
+    assert rep["summary"]["blocked_assertions"] > 0
+    assert "live-unavailable" in rep["environment"]["inference_backend"]
+    assert rep["capability_scores"]["memory"]["verdict"] == "INSUFFICIENT EVIDENCE"

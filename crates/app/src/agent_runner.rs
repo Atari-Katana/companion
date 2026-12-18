@@ -9,6 +9,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use chrono::{DateTime, Utc};
 use companion_agents::{
     AgentDefinition, AgentError, AgentExecutionService, AgentServices, to_rig_history_from_prompt,
 };
@@ -18,10 +19,12 @@ use companion_context::{
 };
 use companion_core::perf::PerfRecorder;
 use companion_core::tuning::{current_tuning, global_telemetry};
-use companion_core::{PersonaId, ToolExecutionRecord, ToolExecutionStatus, TurnId};
+use companion_core::{
+    ConversationId, MessageId, PersonaId, ToolExecutionRecord, ToolExecutionStatus, TurnId,
+};
 use companion_engine::{ChatPromptMessage, DreadnoughtClient};
 use companion_library::LibraryService;
-use companion_memory::EngramMemoryService;
+use companion_memory::{EngramMemoryService, ExtractionTurnContext};
 use companion_persona::PersonaManager;
 use companion_signals::SignalService;
 use companion_storage::ToolRepository;
@@ -211,6 +214,10 @@ pub(crate) fn spawn_post_turn_pipeline(
     cli: DreadnoughtClient,
     persona_mgr: Arc<PersonaManager>,
     tx: mpsc::Sender<UiEvent>,
+    cid: ConversationId,
+    u_msg_id: MessageId,
+    a_msg_id: MessageId,
+    user_timestamp: DateTime<Utc>,
     pid: PersonaId,
     affect_epoch: u64,
     u_txt: String,
@@ -223,7 +230,16 @@ pub(crate) fn spawn_post_turn_pipeline(
         let post_start = Instant::now();
         let record_post = |ok: bool, cancelled: bool, op: &str| {
             if let Some(ref rec) = perf_recorder {
-                record_memory_persistence(rec, turn_id, perf_t0, post_start, Instant::now(), ok, cancelled, op);
+                record_memory_persistence(
+                    rec,
+                    turn_id,
+                    perf_t0,
+                    post_start,
+                    Instant::now(),
+                    ok,
+                    cancelled,
+                    op,
+                );
             }
         };
         let pipe = current_tuning().pipeline.clone();
@@ -276,20 +292,33 @@ pub(crate) fn spawn_post_turn_pipeline(
         )
         .await;
         if bg_cancel.is_cancelled() || !pipe.post_turn_extract_enabled {
-            record_post(!bg_cancel.is_cancelled(), bg_cancel.is_cancelled(), "extract_disabled_or_cancelled");
+            record_post(
+                !bg_cancel.is_cancelled(),
+                bg_cancel.is_cancelled(),
+                "extract_disabled_or_cancelled",
+            );
             return;
         }
         if final_class.category.should_extract_to_engram() {
-            let extract_res = tokio::select! {
-                biased;
-                _ = bg_cancel.cancelled() => {
-                    record_post(false, true, "cancelled_extract");
-                    return;
-                }
-                res = mem.extract_turn_facts(pid, &u_txt, &a_txt, &cli, m_id) => res,
+            let ext_ctx = ExtractionTurnContext {
+                conversation_id: Some(cid),
+                user_message_id: Some(u_msg_id),
+                assistant_message_id: Some(a_msg_id),
+                persona_id: pid,
+                user_timestamp,
+                persistence_category: Some(format!("{:?}", final_class.category)),
+                model_id: m_id,
             };
+            let extract_res = mem
+                .extract_turn_facts_with_context_cancellable(
+                    &u_txt, &a_txt, &cli, ext_ctx, &bg_cancel,
+                )
+                .await;
             match extract_res {
-                Ok(_) => {
+                Ok((_, true)) => {
+                    record_post(false, true, "cancelled_extract");
+                }
+                Ok((_, false)) => {
                     global_telemetry().record_extract(true);
                     if let Ok(facts) = mem.list_persona_facts(pid).await {
                         let _ = tx

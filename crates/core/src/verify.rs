@@ -92,6 +92,52 @@ pub struct VerificationQa {
     pub independent_answer: String,
 }
 
+/// Terminal verification disposition stored inside [`VerificationReport`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum VerificationStatus {
+    /// Full verification pipeline completed normally.
+    #[default]
+    Completed,
+    /// Verification step failed; safe qualification fallback was recorded.
+    FailedSafeQualified,
+    /// Verification skipped because neither draft nor prompt contained verifiable claims.
+    SkippedNoClaims,
+    /// Verification was cancelled before completion.
+    Cancelled,
+}
+
+/// Atomic claim verification disposition under memory-grounding checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClaimVerificationOutcome {
+    /// Directly backed by current `Explicit` or `Verified` evidence.
+    Supported,
+    /// Partially supported or requires stronger qualification.
+    PartiallySupported,
+    /// Claim lacks supporting authoritative evidence.
+    Unsupported,
+    /// Directly contradicted by canonical evidence.
+    Contradicted,
+    /// Refers to superseded historical state rather than current truth.
+    HistoricalNotCurrent,
+    /// Insufficient evidence to confirm or refute.
+    InsufficientEvidence,
+}
+
+/// Per-claim grounding audit entry inside [`VerificationReport`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimVerificationResult {
+    /// Atomic claim evaluated against canonical evidence.
+    pub claim: String,
+    /// Assigned verification disposition.
+    pub outcome: ClaimVerificationOutcome,
+    /// Supporting or refuting source references.
+    pub evidence_refs: Vec<String>,
+    /// Optional clarifying note (e.g. historical transition or conflict details).
+    pub notes: Option<String>,
+}
+
 /// Complete persisted provenance report attached to a verified assistant message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VerificationReport {
@@ -103,6 +149,12 @@ pub struct VerificationReport {
     pub discrepancies: Vec<VerificationDiscrepancy>,
     /// True when Step 6 altered the draft before final emission.
     pub was_revised: bool,
+    /// Terminal verification execution status.
+    #[serde(default)]
+    pub status: VerificationStatus,
+    /// Structured per-claim grounding outcomes.
+    #[serde(default)]
+    pub claim_verdicts: Vec<ClaimVerificationResult>,
     /// Completion timestamp (UTC).
     pub created_at: DateTime<Utc>,
 }

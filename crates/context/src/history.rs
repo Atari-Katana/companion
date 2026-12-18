@@ -65,6 +65,8 @@ pub struct CanonicalMessage {
 pub struct HistoryPolicy {
     /// Exclude `Streaming`, `Cancelled`, and `Error` messages from prompt history.
     pub completed_only: bool,
+    /// Exclude user inputs whose immediately following assistant turn was aborted (`Cancelled` / `Error`).
+    pub exclude_aborted_turn_pairs: bool,
     /// Strip a well-formed leading `<think>...</think>` prefix when separated reasoning is absent.
     pub strip_leading_legacy_think: bool,
     /// Drop orphaned leading `assistant` messages when a subsequent `user` turn exists.
@@ -75,10 +77,35 @@ impl Default for HistoryPolicy {
     fn default() -> Self {
         Self {
             completed_only: true,
+            exclude_aborted_turn_pairs: true,
             strip_leading_legacy_think: true,
             drop_orphaned_leading_assistant: true,
         }
     }
+}
+
+/// Filters raw chronological DB messages according to `policy` while preserving completed turns.
+#[must_use]
+pub fn filter_history_records(
+    history: &[MessageRecord],
+    policy: HistoryPolicy,
+) -> Vec<&MessageRecord> {
+    let mut kept = Vec::with_capacity(history.len());
+    for (idx, msg) in history.iter().enumerate() {
+        if policy.completed_only && msg.status != MessageStatus::Completed {
+            continue;
+        }
+        if policy.exclude_aborted_turn_pairs
+            && msg.role == MessageRole::User
+            && let Some(next) = history.get(idx + 1)
+            && next.role == MessageRole::Assistant
+            && next.status != MessageStatus::Completed
+        {
+            continue;
+        }
+        kept.push(msg);
+    }
+    kept
 }
 
 /// Normalizes persisted assistant content without truncating legitimate `\nuser\n`, `\nassistant\n`,

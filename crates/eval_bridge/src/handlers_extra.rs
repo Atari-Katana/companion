@@ -120,6 +120,7 @@ pub(crate) fn handle_context_assemble(
     }
     let query = params
         .get("query")
+        .or_else(|| params.get("user_query"))
         .and_then(Value::as_str)
         .or_else(|| history.last().map(|m| m.content.as_str()))
         .unwrap_or("");
@@ -131,14 +132,14 @@ pub(crate) fn handle_context_assemble(
         .get("completion_reserve_tokens")
         .and_then(Value::as_u64)
         .map_or(1024, |v| v as usize);
-    let recalled = session
+    let bundle = session
         .runtime
-        .block_on(
-            session
-                .runtime
-                .memory()
-                .recall_for_turn(snap.persona.id, query, 16),
-        )
+        .block_on(session.runtime.memory().recall_evidence_for_turn(
+            snap.persona.id,
+            query,
+            16,
+            true,
+        ))
         .unwrap_or_default();
     let cfg = ContextBudgetConfig {
         max_context_tokens: max_ctx,
@@ -151,6 +152,7 @@ pub(crate) fn handle_context_assemble(
             &ContextInputs {
                 persona_system_prompt: params
                     .get("system_prompt")
+                    .or_else(|| params.get("persona_system_prompt"))
                     .and_then(Value::as_str)
                     .unwrap_or(&snap.persona.system_prompt),
                 emotion_prose: params
@@ -165,7 +167,8 @@ pub(crate) fn handle_context_assemble(
                     .get("operational_schedule")
                     .and_then(Value::as_str)
                     .unwrap_or(""),
-                recalled_facts: &recalled,
+                recalled_facts: &[],
+                evidence_bundle: Some(&bundle),
                 history: &history,
             },
             session.runtime.memory(),
@@ -175,6 +178,6 @@ pub(crate) fn handle_context_assemble(
         "estimated_tokens": assembled.estimated_tokens,
         "retained_history_turns": assembled.retained_history_turns,
         "total_history_records": history.len(),
-        "recalled_fact_count": recalled.len(),
+        "recalled_fact_count": bundle.current.len(),
     }))
 }

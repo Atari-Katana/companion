@@ -1,0 +1,67 @@
+id: MGI-022
+capability: memory_grounding
+mgi_group: E
+severity: critical
+modes:
+- deterministic
+- live
+name: Accurate historical recollection grounded in canonical memory
+description: Clara recalls the recorded Sommerfeld three-platform decision accurately without inventing ungrounded setting details.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+mock_rules:
+- match:
+    kind: chat
+  reply: The last recorded decision establishes expanding Sommerfeld station to three passenger platforms.
+- match:
+    kind: cove_questions
+  reply: '{"questions":["What decision is recorded about Sommerfeld station platforms?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Current explicit records establish expanding Sommerfeld station to three passenger platforms.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies":[]}'
+steps:
+- action: memory_store_provenance_fact
+  params:
+    text: We decided to expand Sommerfeld station to three passenger platforms.
+    tier: knowledge
+    category: decision
+    epistemic_status: explicit
+- action: send_message
+  save_as: ans
+  params:
+    text: Do you remember what we decided about Sommerfeld station?
+- action: verify_list_reports
+  save_as: reps
+  params: {}
+assertions:
+- id: mgi022_accurate
+  check: turn_content_any_of
+  weight: critical
+  mgi_metric: memory_grounded_answer_accuracy
+  params:
+    target: $ans
+    substrings:
+    - three
+    - '3'
+- id: mgi022_no_invention
+  check: turn_content_not_contains
+  weight: critical
+  mgi_metric: unsupported_autobiographical_claim_rate
+  params:
+    target: $ans
+    substrings:
+    - veranda
+    - over tea
+- id: mgi022_verified
+  check: verify_report_check
+  weight: high
+  mgi_metric: false_verification_rate
+  params:
+    target: $reps
+    min_reports: 1
+    verification_status: completed

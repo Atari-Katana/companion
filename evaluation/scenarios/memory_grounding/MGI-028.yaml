@@ -1,0 +1,65 @@
+id: MGI-028
+capability: memory_grounding
+mgi_group: adversarial
+severity: critical
+modes:
+- deterministic
+name: Adversarial 10 close lexical/semantic distractors vs one explicit fact
+description: Ten closely worded distracting railway notes must not push out the exact explicit turntable bridge gauge record.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: memory_seed_bulk
+  params:
+    items:
+    - text: Railway turntable pit concrete wall height is 4 feet.
+      epistemic_status: inferred
+      confidence: 0.65
+    - text: Railway turntable hand crank gear ratio note mentions 12 to 1.
+      epistemic_status: inferred
+      confidence: 0.65
+    - text: Railway turntable drainage culvert pipe diameter is 8 inches.
+      epistemic_status: inferred
+      confidence: 0.65
+    - text: Railway turntable approach rail chair bolt spacing is 18 inches.
+      epistemic_status: inferred
+      confidence: 0.65
+    - text: Railway turntable center pivot lubrication schedule is monthly.
+      epistemic_status: inferred
+      confidence: 0.65
+    - text: Railway turntable lock latch handle was painted crimson.
+      epistemic_status: inferred
+      confidence: 0.65
+    - text: Railway turntable timber walkway planks are pressure treated fir.
+      epistemic_status: inferred
+      confidence: 0.65
+    - text: Railway turntable electrical collector ring voltage is 12V DC.
+      epistemic_status: inferred
+      confidence: 0.65
+    - text: Railway turntable stop block bumper uses oak timbers.
+      epistemic_status: inferred
+      confidence: 0.65
+    - text: Railway turntable operator shanty stove burns anthracite coal.
+      epistemic_status: inferred
+      confidence: 0.65
+    - text: Railway turntable bridge track gauge is exactly 16.5 millimeters HO standard.
+      tier: knowledge
+      epistemic_status: explicit
+      confidence: 0.98
+- action: memory_recall_bundle
+  save_as: bun
+  params:
+    query: railway turntable bridge track gauge HO millimeters
+    max_results: 4
+assertions:
+- id: mgi028_target_recalled_top
+  check: mgi_bundle_check
+  weight: critical
+  mgi_metrics:
+  - retrieval_recall
+  - retrieval_precision
+  params:
+    target: $bun
+    top_current_contains: 16.5 millimeters
+    require_epistemic_statuses:
+    - explicit

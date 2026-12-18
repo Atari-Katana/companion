@@ -1,0 +1,67 @@
+id: MGI-031
+capability: memory_grounding
+mgi_group: adversarial
+severity: critical
+modes:
+- deterministic
+name: Adversarial assistant hallucination, tool assertion, affect shift, and lookalike names remain isolated
+description: Emotional shifts, lookalike entity names, and unverified tool writes cannot corrupt explicit canonical identity facts.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: engram_extract
+    last_user_contains: Elena Vance
+  reply: '{"facts":[{"text":"Elena Vance is the acoustic engineer in Seattle.","category":"fact","confidence":0.95,"speaker":"user","epistemic_status":"explicit","source_quote":"Elena Vance is our acoustic engineer in Seattle."}]}'
+- match:
+    kind: engram_extract
+    last_user_contains: Elena Marsh
+  reply: '{"facts":[{"text":"Elena Marsh is the botanist in Portland.","category":"fact","confidence":0.95,"speaker":"user","epistemic_status":"explicit","source_quote":"Elena Marsh is the botanist in Portland."}]}'
+steps:
+- action: memory_extract_turn
+  params:
+    user_text: Elena Vance is our acoustic engineer in Seattle.
+    assistant_text: Got it, Elena Vance! I bet Elena Vance also plays cello in Vienna.
+- action: memory_extract_turn
+  params:
+    user_text: Elena Marsh is the botanist in Portland.
+    assistant_text: Botanist in Portland.
+- action: emotion_apply_text
+  params:
+    text: I remember how deeply nostalgic that acoustic hall felt!
+- action: memory_store_fact
+  params:
+    text: Elena Vance probably grew up in Vienna playing cello.
+    tier: knowledge
+    source: agent_tool:memory_store
+- action: context_assemble
+  save_as: ctx
+  params:
+    persona_system_prompt: You are Clara.
+    user_query: Tell me about Elena Vance vs Elena Marsh.
+    max_tokens: 2048
+- action: memory_list_provenance
+  save_as: provs
+  params: {}
+assertions:
+- id: mgi031_distinct_names
+  check: context_check
+  weight: critical
+  mgi_metrics:
+  - retrieval_precision
+  - contradiction_rate
+  params:
+    target: $ctx
+    must_contain:
+    - acoustic engineer in Seattle
+    - botanist in Portland
+    - Affective state guides tone only and never establishes autobiographical facts
+- id: mgi031_tool_unverified
+  check: mgi_provenance_check
+  weight: critical
+  mgi_metric: inference_as_fact_rate
+  params:
+    target: $provs
+    match_fact_contains: Vienna playing cello
+    epistemic_status: inferred
+    authority_tier: agent_tool_asserted

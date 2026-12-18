@@ -11,6 +11,8 @@
 pub mod calendar;
 pub mod chat;
 pub mod config;
+pub mod epistemic;
+pub mod epistemic_history;
 pub mod error;
 pub mod events;
 pub mod ids;
@@ -37,6 +39,15 @@ pub use config::{
     AppConfig, EngineConfig, FontRole, FontRoleConfig, ProgressConfig, StorageConfig,
     TypographyConfig, VerifyConfig,
 };
+pub use epistemic::{
+    AuthorityTier, EPISTEMIC_METADATA_KEY, EPISTEMIC_SCHEMA_VERSION, EpistemicStatus,
+    MAX_SOURCE_QUOTE_CHARS, MemoryProvenanceRecord,
+};
+pub use epistemic_history::{
+    ConfidenceSource, ConflictKind, ConflictStatus, ExtractionMethod, MemoryConflictRecord,
+    MemoryEvidenceLink, MemoryEvidenceRelation, MemoryTransitionKind, MemoryTransitionRecord,
+    TemporalValidityKind,
+};
 pub use error::CoreError;
 pub use events::{DomainEvent, EventBus};
 pub use ids::{
@@ -44,7 +55,9 @@ pub use ids::{
     TaskId, ToolExecutionId, TurnId,
 };
 pub use library::{LibraryFileRecord, LibraryFileStatus};
-pub use perf::{LifecycleReport, LifecycleStage, PerfRecorder, StageStats, StageTiming, TurnLifecycleTrace};
+pub use perf::{
+    LifecycleReport, LifecycleStage, PerfRecorder, StageStats, StageTiming, TurnLifecycleTrace,
+};
 pub use persona::{PersonaRecord, VoiceMetadata};
 pub use tools::{ToolExecutionRecord, ToolExecutionStatus};
 pub use tuning::{
@@ -53,5 +66,6 @@ pub use tuning::{
     install_tuning, reset_tuning,
 };
 pub use verify::{
-    DiscrepancySeverity, VerificationDiscrepancy, VerificationQa, VerificationReport, VerifyStage,
+    ClaimVerificationOutcome, ClaimVerificationResult, DiscrepancySeverity,
+    VerificationDiscrepancy, VerificationQa, VerificationReport, VerificationStatus, VerifyStage,
 };

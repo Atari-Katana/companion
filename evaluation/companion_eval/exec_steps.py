@@ -58,9 +58,18 @@ def execute_step(
         "set_tools_enabled",
         "memory_list_facts",
         "memory_recall",
+        "memory_recall_bundle",
+        "memory_fact_history",
+        "memory_recall_as_of",
+        "memory_open_conflicts",
+        "memory_list_provenance",
+        "memory_evidence_links",
         "memory_store_fact",
+        "memory_store_provenance_fact",
+        "memory_seed_bulk",
         "memory_extract_turn",
         "memory_consolidate",
+        "memory_consolidate_with_llm",
         "memory_rollback_facts",
         "memory_delete_persona",
         "memory_embedder_backend",
@@ -79,7 +88,8 @@ def execute_step(
         "context_assemble",
         "context_classify",
     }:
-        res = bridge.call(action, params, timeout=timeout_secs + 5.0)
+        call_timeout = max(timeout_secs + 5.0, 90.0) if action == "memory_seed_bulk" else timeout_secs + 5.0
+        res = bridge.call(action, params, timeout=call_timeout)
     else:
         raise ValueError(f"unsupported step action '{action}'")
 

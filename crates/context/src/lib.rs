@@ -10,6 +10,7 @@
 
 pub mod assembler;
 pub mod classifier;
+pub mod evidence_format;
 pub mod history;
 pub mod llm_tier;
 pub mod token_counter;
@@ -18,9 +19,13 @@ pub use assembler::{AssembledPrompt, ContextAssembler, ContextBudgetConfig, Cont
 pub use classifier::{
     ClassificationDecision, PersistenceCategory, PersistenceClassifier, PersistenceTarget,
 };
+pub use evidence_format::{
+    EPISTEMIC_GROUNDING_INSTRUCTIONS, build_evicted_history_excerpt, format_evidence_bundle,
+    format_recalled_facts_with_epistemic,
+};
 pub use history::{
     CanonicalMessage, CanonicalRole, HistoryPolicy, build_prior_history_messages,
-    drop_orphaned_leading_assistants, neutralize_control_tokens,
+    drop_orphaned_leading_assistants, filter_history_records, neutralize_control_tokens,
     normalize_historical_assistant_content, to_wire_history_message,
 };
 pub use llm_tier::{classify_with_dreadnought_async, disambiguate_with_dreadnought};

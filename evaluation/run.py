@@ -19,7 +19,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Companion Comprehensive System Capability Evaluation")
     p.add_argument("--list", action="store_true", help="List all validated scenarios and exit")
     p.add_argument("--mode", choices=["deterministic", "live", "stress"], default="deterministic")
-    p.add_argument("--suite", choices=["conversation", "memory", "cove", "emotional", "context", "integration"])
+    p.add_argument("--suite", choices=["conversation", "memory", "cove", "emotional", "context", "integration", "memory_grounding"])
     p.add_argument("--scenario", type=str, help="Run a single scenario ID (e.g. MEM-001)")
     p.add_argument("--all", action="store_true", help="Execute all matching scenarios")
     p.add_argument("--report", type=str, default="html,json,markdown", help="Comma-separated formats: html,json,markdown")

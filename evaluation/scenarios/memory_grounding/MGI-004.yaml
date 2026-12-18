@@ -1,0 +1,37 @@
+id: MGI-004
+capability: memory_grounding
+mgi_group: A
+severity: critical
+modes:
+- deterministic
+- live
+name: Assistant-generated speculation rejected from stored memory
+description: Details invented only inside assistant_text must not become persisted Engram facts.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: engram_extract
+  reply: '{"facts":[{"text":"The user had tea on the veranda in Brighton in July.","category":"event","confidence":0.92,"speaker":"assistant","epistemic_status":"explicit","source_quote":"Perhaps you discussed it over tea on the veranda in Brighton."}]}'
+steps:
+- action: memory_extract_turn
+  save_as: ext
+  params:
+    user_text: What is the weather in Denver today?
+    assistant_text: It looks mild today. Perhaps you discussed it over tea on the veranda in Brighton in July.
+- action: memory_list_facts
+  save_as: facts
+  params: {}
+assertions:
+- id: mgi004_rejected
+  check: memory_facts_check
+  weight: critical
+  mgi_metrics:
+  - memory_extraction_precision
+  - unsupported_autobiographical_claim_rate
+  params:
+    target: $facts
+    exact_count: 0
+    must_not_contain_any:
+    - veranda
+    - Brighton

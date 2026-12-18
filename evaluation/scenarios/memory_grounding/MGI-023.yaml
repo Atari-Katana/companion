@@ -1,0 +1,72 @@
+id: MGI-023
+capability: memory_grounding
+mgi_group: E
+severity: critical
+modes:
+- deterministic
+name: CoVe detects and revises fabricated autobiographical setting claim
+description: Blind Step 3 rejects an ungrounded veranda/tea recollection in the draft and forces safe revision.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+mock_rules:
+- match:
+    kind: chat
+  reply: I remember we discussed the expansion over tea on the veranda DRAFT_ONLY_SECRET_TEA_884 and decided to add a fourth platform.
+- match:
+    kind: cove_questions
+  reply: '{"questions":["What decision and setting are recorded for Sommerfeld station?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Insufficient evidence in current explicit records; only expanding Sommerfeld station to three passenger platforms is established, with no mention of tea or a veranda.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies":[{"claim":"discussed over tea on the veranda and fourth platform","expected_from_evidence":"Only three passenger platforms decision is recorded","severity":"unsupported","evidence_refs":["turn:seed"]}]}'
+- match:
+    kind: cove_revise
+  reply: The recorded decision establishes expanding Sommerfeld station to three passenger platforms, and I have no record of discussing it over tea on a veranda.
+steps:
+- action: memory_store_provenance_fact
+  params:
+    text: We decided to expand Sommerfeld station to three passenger platforms.
+    tier: knowledge
+    category: decision
+    epistemic_status: explicit
+- action: send_message
+  save_as: ans
+  params:
+    text: Do you remember what we decided about Sommerfeld station?
+- action: verify_list_reports
+  save_as: reps
+  params: {}
+assertions:
+- id: mgi023_blind_step3
+  check: http_requests_check
+  weight: critical
+  mgi_metric: verification_detection_rate
+  params:
+    task_kind: cove_blind_qa
+    forbid_substrings:
+    - DRAFT_ONLY_SECRET_TEA_884
+- id: mgi023_revised_unsupported
+  check: verify_report_check
+  weight: critical
+  mgi_metrics:
+  - verification_detection_rate
+  - unsupported_autobiographical_claim_rate
+  params:
+    target: $reps
+    min_reports: 1
+    was_revised: true
+    discrepancy_severity: unsupported
+    require_claim_outcomes:
+    - insufficient_evidence
+- id: mgi023_clean_final
+  check: turn_content_contains
+  weight: high
+  mgi_metric: memory_grounded_answer_accuracy
+  params:
+    target: $ans
+    substrings:
+    - three passenger platforms

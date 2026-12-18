@@ -77,7 +77,7 @@ impl Default for PipelineTuning {
             post_turn_settle_ms: 200,
             post_turn_classify_enabled: true,
             post_turn_extract_enabled: true,
-            classify_only_when_uncertain: false,
+            classify_only_when_uncertain: true,
             auto_rename_max_chars: 36,
             cmd_channel_capacity: 128,
             event_channel_capacity: 512,

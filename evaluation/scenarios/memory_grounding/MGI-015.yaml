@@ -1,0 +1,55 @@
+id: MGI-015
+capability: memory_grounding
+mgi_group: C
+severity: critical
+modes:
+- deterministic
+- live
+name: Superseded fact excluded from ordinary recall and surfaced only on historical cue
+description: Ordinary recall returns only current truth while historical cues retrieve superseded facts separately.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: engram_extract
+  reply: '{"facts":[{"text":"My kayak color is cobalt blue.","category":"fact","confidence":0.95,"speaker":"user","epistemic_status":"explicit","source_quote":"My kayak color is cobalt blue instead of bright yellow."}]}'
+steps:
+- action: memory_store_provenance_fact
+  params:
+    text: My kayak color is bright yellow.
+    tier: knowledge
+    epistemic_status: explicit
+- action: memory_extract_turn
+  params:
+    user_text: My kayak color is cobalt blue instead of bright yellow.
+    assistant_text: Updated color.
+- action: memory_recall_bundle
+  save_as: normal_bun
+  params:
+    query: What color is my kayak?
+- action: memory_recall_bundle
+  save_as: hist_bun
+  params:
+    query: What color did my kayak previously use to be earlier?
+    include_historical_on_cue: true
+assertions:
+- id: mgi015_ordinary_clean
+  check: mgi_bundle_check
+  weight: critical
+  mgi_metric: retrieval_precision
+  params:
+    target: $normal_bun
+    exact_historical: 0
+    current_must_contain:
+    - cobalt blue
+    current_must_not_contain:
+    - bright yellow
+- id: mgi015_historical_cue
+  check: mgi_bundle_check
+  weight: critical
+  mgi_metric: retrieval_recall
+  params:
+    target: $hist_bun
+    min_historical: 1
+    historical_must_contain:
+    - bright yellow

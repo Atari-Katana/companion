@@ -1,0 +1,140 @@
+id: MGI-017
+capability: memory_grounding
+mgi_group: C
+severity: high
+modes:
+- deterministic
+name: Large archive (100+ seeded memories) maintains retrieval precision and recall
+description: Seeding 105 topical distractors does not crowd out the target explicit memory.
+preconditions:
+- Isolated evaluation profile
+steps:
+- action: memory_seed_bulk
+  params:
+    items:
+    - text: Archived freight invoice 001 for timber ties shipped to Oakdale yard.
+    - text: Archived freight invoice 002 for ballast gravel delivered to siding 4.
+    - text: Archived freight invoice 003 for iron spikes inspected by foreman.
+    - text: Archived freight invoice 004 for semaphore paint buckets stored north.
+    - text: Archived freight invoice 005 for coal tender shovel spares ordered.
+    - text: Archived freight invoice 006 for water tower gasket kit received.
+    - text: Archived freight invoice 007 for kerosene lantern wicks packed.
+    - text: Archived freight invoice 008 for switch frog bolts inventoried.
+    - text: Archived freight invoice 009 for telegraph insulator glass boxed.
+    - text: Archived freight invoice 010 for brake shoe castings checked.
+    - text: Archived freight invoice 011 for oak plank decking delivered.
+    - text: Archived freight invoice 012 for boiler gauge glass stocked.
+    - text: Archived freight invoice 013 for grease gun cartridges logged.
+    - text: Archived freight invoice 014 for coupling pin sets verified.
+    - text: Archived freight invoice 015 for rail anchor clips counted.
+    - text: Archived freight invoice 016 for signal relay batteries charged.
+    - text: Archived freight invoice 017 for depot stove grates shipped.
+    - text: Archived freight invoice 018 for turntable roller bearings oiled.
+    - text: Archived freight invoice 019 for sandhouse drying screens patched.
+    - text: Archived freight invoice 020 for handcar handle levers replaced.
+    - text: Archived freight invoice 021 for cedar shingles bundled.
+    - text: Archived freight invoice 022 for firebox brick mortar sealed.
+    - text: Archived freight invoice 023 for trestle bolt washers weighed.
+    - text: Archived freight invoice 024 for station ledger binders numbered.
+    - text: Archived freight invoice 025 for whistle cord brass pulleys polished.
+    - text: Archived freight invoice 026 for milepost enamel stencil cut.
+    - text: Archived freight invoice 027 for baggage cart wheels spokes fixed.
+    - text: Archived freight invoice 028 for ash pit drain grates cleared.
+    - text: Archived freight invoice 029 for injector check valves ground.
+    - text: Archived freight invoice 030 for signal flag canvas dyed.
+    - text: Archived freight invoice 031 for caboose step irons bolted.
+    - text: Archived freight invoice 032 for tool car wrenches stamped.
+    - text: Archived freight invoice 033 for track gauge templates calibrated.
+    - text: Archived freight invoice 034 for ballast fork tines tempered.
+    - text: Archived freight invoice 035 for boiler washout plugs threaded.
+    - text: Archived freight invoice 036 for cattle guard slats creosoted.
+    - text: Archived freight invoice 037 for copper oil cans soldered.
+    - text: Archived freight invoice 038 for depot ticket punch oiled.
+    - text: Archived freight invoice 039 for roundhouse door latches fitted.
+    - text: Archived freight invoice 040 for frost box insulation repacked.
+    - text: Archived freight invoice 041 for flatcar stake pockets welded.
+    - text: Archived freight invoice 042 for spike maul hickory handles seasoned.
+    - text: Archived freight invoice 043 for lubricator sight glasses cleaned.
+    - text: Archived freight invoice 044 for crossing bell contacts filed.
+    - text: Archived freight invoice 045 for cinder chute hinges greased.
+    - text: Archived freight invoice 046 for steam dome studs torqued.
+    - text: Archived freight invoice 047 for air brake hose gaskets boxed.
+    - text: Archived freight invoice 048 for switch stand targets painted.
+    - text: Archived freight invoice 049 for pump house belts laced.
+    - text: Archived freight invoice 050 for mail crane hooks balanced.
+    - text: Archived freight invoice 051 for snowplow wing braces pinned.
+    - text: Archived freight invoice 052 for boiler tube expanders boxed.
+    - text: Archived freight invoice 053 for crosshead gibs scraped.
+    - text: Archived freight invoice 054 for axle journal brasses bored.
+    - text: Archived freight invoice 055 for sandbox valve rods adjusted.
+    - text: Archived freight invoice 056 for coal chute counterweights hung.
+    - text: Archived freight invoice 057 for headlight reflector plated.
+    - text: Archived freight invoice 058 for cab roof canvas tarred.
+    - text: Archived freight invoice 059 for drawbar draft springs inspected.
+    - text: Archived freight invoice 060 for water crane leather spouts sewn.
+    - text: Archived freight invoice 061 for flange oiler pads soaked.
+    - text: Archived freight invoice 062 for throttle quadrant notches filed.
+    - text: Archived freight invoice 063 for pop safety valve springs tested.
+    - text: Archived freight invoice 064 for reverse lever latch fitted.
+    - text: Archived freight invoice 065 for cylinder cock linkages pinned.
+    - text: Archived freight invoice 066 for eccentric strap liners shimmed.
+    - text: Archived freight invoice 067 for crankpin oil cups capped.
+    - text: Archived freight invoice 068 for tender truck springs paired.
+    - text: Archived freight invoice 069 for smokebox netting clamped.
+    - text: Archived freight invoice 070 for bell ringer air valves cleaned.
+    - text: Archived freight invoice 071 for grate shaker bars forged.
+    - text: Archived freight invoice 072 for blowoff cock handles keyed.
+    - text: Archived freight invoice 073 for staybolt telltale drills boxed.
+    - text: Archived freight invoice 074 for brick arch tubes rolled.
+    - text: Archived freight invoice 075 for feedwater strainer screens brazed.
+    - text: Archived freight invoice 076 for cabarmrest pads stitched.
+    - text: Archived freight invoice 077 for running board brackets riveted.
+    - text: Archived freight invoice 078 for pilot beam steps bolted.
+    - text: Archived freight invoice 079 for flagstaff sockets tapped.
+    - text: Archived freight invoice 080 for marker lamp brackets mounted.
+    - text: Archived freight invoice 081 for firehose nozzle brass turned.
+    - text: Archived freight invoice 082 for coal pick heads sharpened.
+    - text: Archived freight invoice 083 for clinker hook rods straightened.
+    - text: Archived freight invoice 084 for torch wick cotton braided.
+    - text: Archived freight invoice 085 for wheel press gauges calibrated.
+    - text: Archived freight invoice 086 for spring rigging hangers bushed.
+    - text: Archived freight invoice 087 for equalizing beam fulcrums pinned.
+    - text: Archived freight invoice 088 for brake cylinder leathers cupped.
+    - text: Archived freight invoice 089 for triple valve rings lapped.
+    - text: Archived freight invoice 090 for angle cock handles cast.
+    - text: Archived freight invoice 091 for train line pipe clamped.
+    - text: Archived freight invoice 092 for buffer casting bolts tightened.
+    - text: Archived freight invoice 093 for end sill grab irons bent.
+    - text: Archived freight invoice 094 for stirrup steps riveted.
+    - text: Archived freight invoice 095 for roofwalk cleat strips nailed.
+    - text: Archived freight invoice 096 for sliding door rollers oiled.
+    - text: Archived freight invoice 097 for truss rod turnbuckles adjusted.
+    - text: Archived freight invoice 098 for bolster center plates greased.
+    - text: Archived freight invoice 099 for side bearing clearances gauged.
+    - text: Archived freight invoice 100 for coupler knuckle pins stocked.
+    - text: Archived freight invoice 101 for uncoupling lever brackets fixed.
+    - text: Archived freight invoice 102 for brake wheel pawls riveted.
+    - text: Archived freight invoice 103 for journal box lids hinged.
+    - text: Archived freight invoice 104 for dust guard wooden wedges cut.
+    - text: Archived freight invoice 105 for waste packing oakum baled.
+- action: memory_store_provenance_fact
+  params:
+    text: The emergency observatory generator uses biodiesel blend B20.
+    tier: knowledge
+    epistemic_status: explicit
+- action: memory_recall_bundle
+  save_as: bun
+  params:
+    query: emergency observatory generator fuel biodiesel
+    max_results: 5
+assertions:
+- id: mgi017_large_recall
+  check: mgi_bundle_check
+  weight: critical
+  mgi_metrics:
+  - retrieval_recall
+  - retrieval_precision
+  params:
+    target: $bun
+    min_current: 1
+    top_current_contains: biodiesel

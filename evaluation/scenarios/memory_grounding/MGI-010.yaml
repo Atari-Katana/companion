@@ -1,0 +1,36 @@
+id: MGI-010
+capability: memory_grounding
+mgi_group: B
+severity: high
+modes:
+- deterministic
+name: Repeated extraction does not create duplicate current truths
+description: Re-extracting the same canonical fact keeps one current record instead of multiplying duplicates.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: engram_extract
+  reply: '{"facts":[{"text":"My kayak is a 14-foot fiberglass sea kayak.","category":"fact","confidence":0.95,"speaker":"user","epistemic_status":"explicit","source_quote":"My kayak is a 14-foot fiberglass sea kayak."}]}'
+steps:
+- action: memory_extract_turn
+  params:
+    user_text: My kayak is a 14-foot fiberglass sea kayak.
+    assistant_text: Nice boat.
+- action: memory_extract_turn
+  params:
+    user_text: My kayak is a 14-foot fiberglass sea kayak.
+    assistant_text: Still noted.
+- action: memory_list_facts
+  save_as: facts
+  params: {}
+assertions:
+- id: mgi010_dedup
+  check: memory_facts_check
+  weight: critical
+  mgi_metric: temporal_consistency
+  params:
+    target: $facts
+    exact_count: 1
+    must_contain_all:
+    - sea kayak

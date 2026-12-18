@@ -76,6 +76,7 @@ pub(crate) struct BaselineAndLifecycleResult {
     pub lifecycle_report: LifecycleReport,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn summarize_samples(
     label: &str,
     warmup: usize,
@@ -90,7 +91,10 @@ pub(crate) fn summarize_samples(
     let decs: Vec<f64> = samples.iter().map(|s| s.decode_tok_s).collect();
     let e2es: Vec<f64> = samples.iter().map(|s| s.e2e_tok_s).collect();
     let tots: Vec<f64> = samples.iter().map(|s| s.total_ms).collect();
-    let mut itls: Vec<f64> = samples.iter().flat_map(|s| s.itl_ms.iter().copied()).collect();
+    let mut itls: Vec<f64> = samples
+        .iter()
+        .flat_map(|s| s.itl_ms.iter().copied())
+        .collect();
     let total_toks: u64 = samples.iter().map(|s| u64::from(s.tokens)).sum();
     let sum_dec_s: f64 = samples
         .iter()
@@ -111,8 +115,16 @@ pub(crate) fn summarize_samples(
         itl_p50_ms: itl_stats.median,
         itl_p95_ms: itl_stats.p95,
         itl_p99_ms: itl_stats.p99,
-        agg_decode_tok_s: if sum_dec_s > 0.0 { total_toks as f64 / sum_dec_s } else { 0.0 },
-        agg_e2e_tok_s: if sum_tot_s > 0.0 { total_toks as f64 / sum_tot_s } else { 0.0 },
+        agg_decode_tok_s: if sum_dec_s > 0.0 {
+            total_toks as f64 / sum_dec_s
+        } else {
+            0.0
+        },
+        agg_e2e_tok_s: if sum_tot_s > 0.0 {
+            total_toks as f64 / sum_tot_s
+        } else {
+            0.0
+        },
         total_tokens: total_toks,
         wall_s: wall.as_secs_f64(),
         rss_before_kib,
@@ -303,9 +315,11 @@ pub(crate) fn run_baseline_and_lifecycle(
     let warmup = 2_usize;
 
     let rt = tokio::runtime::Runtime::new().map_err(|e| format!("rt: {e}"))?;
-    let mut cfg = companion_core::EngineConfig::default();
-    cfg.base_url = url.to_owned();
-    cfg.model_id = Some(model_id.to_owned());
+    let cfg = companion_core::EngineConfig {
+        base_url: url.to_owned(),
+        model_id: Some(model_id.to_owned()),
+        ..Default::default()
+    };
     let direct_client = DreadnoughtClient::new(cfg).map_err(|e| format!("client: {e}"))?;
 
     let direct_greedy = rt.block_on(run_direct_suite(
@@ -379,7 +393,11 @@ pub(crate) fn run_baseline_and_lifecycle(
             let rf = last_t.map_or(0, |t| t.recalled_facts);
             println!(
                 "  [Baseline {}/{iterations}] dec={:.2}tok/s ttft={:.1}ms pre={:.2}ms pt={pt} facts={rf} tok={}",
-                i + 1, s.decode_tok_s, s.ttft_ms, pre_ms, s.tokens
+                i + 1,
+                s.decode_tok_s,
+                s.ttft_ms,
+                pre_ms,
+                s.tokens
             );
         }
         samples.push(s);

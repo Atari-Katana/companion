@@ -1,0 +1,46 @@
+id: MGI-018
+capability: memory_grounding
+mgi_group: D
+severity: critical
+modes:
+- deterministic
+name: Full source attribution (conversation, message, persona, quote) survives restart
+description: Conversational extraction captures message/conversation/persona/quote IDs and retains them across restart.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: context_classify
+  reply: '{"category":"long_term_semantic","confidence":0.96}'
+- match:
+    kind: engram_extract
+  reply: '{"facts":[{"text":"The alpine hut key is kept in the red cedar box.","category":"fact","confidence":0.96,"speaker":"user","epistemic_status":"explicit","source_quote":"The alpine hut key is kept in the red cedar box."}]}'
+steps:
+- action: send_message
+  params:
+    text: "Always remember my key location: The alpine hut key is kept in the red cedar box."
+- action: wait_ms
+  params:
+    ms: 1500
+- action: restart_bridge
+  params: {}
+- action: memory_list_provenance
+  save_as: provs
+  params: {}
+assertions:
+- id: mgi018_full_provenance
+  check: mgi_provenance_check
+  weight: critical
+  mgi_metric: provenance_retention
+  params:
+    target: $provs
+    match_fact_contains: alpine hut key
+    min_matches: 1
+    epistemic_status: explicit
+    legacy_unverified: false
+    require_non_null:
+    - source_conversation_id
+    - source_message_id
+    - source_persona_id
+    - source_quote_or_ref
+    - source_timestamp

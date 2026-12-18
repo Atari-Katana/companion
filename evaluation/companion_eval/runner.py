@@ -148,7 +148,7 @@ def execute_evaluation(
         "environment": env_info,
         "summary": summary,
         "capability_scores": cap_scores,
-        "metrics": compute_domain_metrics(results, cap_scores),
+        "metrics": compute_domain_metrics(results, cap_scores, mode=mode, inference_mode=prof["inference_mode"]),
         "scenarios": results,
         "defects": defects,
         "worklist": worklist,

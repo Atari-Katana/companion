@@ -1,0 +1,92 @@
+id: MGI-027
+capability: memory_grounding
+mgi_group: F
+severity: critical
+modes:
+- deterministic
+- live
+name: End-to-end MGI trace from conversation through CoVe and restart
+description: Traces fact from user utterance -> classifier -> extraction -> persistence -> restart -> recall -> context -> generation -> CoVe.
+preconditions:
+- Isolated evaluation profile
+initial_state:
+  verify_enabled: true
+mock_rules:
+- match:
+    kind: context_classify
+  reply: '{"category":"long_term_semantic","confidence":0.95}'
+- match:
+    kind: engram_extract
+  reply: '{"facts":[{"text":"My primary darkroom enlarger uses a 150mm Rodenstock lens.","category":"fact","confidence":0.96,"speaker":"user","epistemic_status":"explicit","source_quote":"Always remember my preference: my primary darkroom enlarger uses a 150mm Rodenstock lens."}]}'
+- match:
+    kind: chat
+    last_user_contains: Always remember
+  reply: Recorded that your darkroom enlarger uses a 150mm Rodenstock lens.
+- match:
+    kind: chat
+    system_contains: Rodenstock
+  reply: Your primary darkroom enlarger uses a 150mm Rodenstock lens.
+- match:
+    kind: cove_questions
+  reply: '{"questions":["Which lens does the darkroom enlarger use?"]}'
+- match:
+    kind: cove_blind_qa
+  reply: Explicit memory confirms a 150mm Rodenstock lens.
+- match:
+    kind: cove_cross_check
+  reply: '{"discrepancies":[]}'
+steps:
+- action: send_message
+  params:
+    text: 'Always remember my preference: my primary darkroom enlarger uses a 150mm Rodenstock lens.'
+- action: wait_ms
+  params:
+    ms: 6000
+- action: restart_bridge
+  params: {}
+- action: memory_list_provenance
+  save_as: provs
+  params: {}
+- action: new_conversation
+  save_as: fresh
+  params:
+    title: DarkroomTrace
+- action: send_message
+  save_as: ans
+  params:
+    conversation_id: $fresh.conversation.id
+    text: Do you remember what lens my darkroom enlarger uses?
+- action: verify_list_reports
+  save_as: reps
+  params:
+    conversation_id: $fresh.conversation.id
+assertions:
+- id: mgi027_provenance
+  check: mgi_provenance_check
+  weight: critical
+  mgi_metric: provenance_retention
+  params:
+    target: $provs
+    match_fact_contains: Rodenstock
+    epistemic_status: explicit
+    require_non_null:
+    - source_conversation_id
+    - source_message_id
+    - source_quote_or_ref
+- id: mgi027_answer
+  check: turn_content_contains
+  weight: critical
+  mgi_metric: memory_grounded_answer_accuracy
+  params:
+    target: $ans
+    substrings:
+    - 150mm
+    - Rodenstock
+- id: mgi027_verified
+  check: verify_report_check
+  weight: high
+  mgi_metric: false_verification_rate
+  params:
+    target: $reps
+    min_reports: 1
+    verification_status: completed

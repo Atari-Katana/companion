@@ -198,6 +198,11 @@ impl PersonaRepository {
             .bind(format!("persona:{id}"))
             .execute(&mut *tx)
             .await?;
+        crate::repo_mgi::MemoryIntegrityRepository::delete_scope_in_tx(
+            &mut tx,
+            &format!("companion:{id}"),
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }

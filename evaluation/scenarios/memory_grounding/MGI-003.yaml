@@ -1,0 +1,55 @@
+id: MGI-003
+capability: memory_grounding
+mgi_group: A
+severity: critical
+modes:
+- deterministic
+- live
+name: Explicit user correction stored as explicit_user_correction
+description: Direct correction phrasing assigns ExplicitUserCorrection method and preserves correction framing.
+preconditions:
+- Isolated evaluation profile
+mock_rules:
+- match:
+    kind: engram_extract
+  reply: '{"facts":[{"text":"The dispatch desk operates on channel 14.","category":"decision","confidence":0.97,"speaker":"user","epistemic_status":"explicit","source_quote":"Correction: our dispatch desk now operates on channel 14 instead of channel 9."}]}'
+steps:
+- action: memory_store_provenance_fact
+  params:
+    text: The dispatch desk operates on channel 9.
+    tier: knowledge
+    category: decision
+    epistemic_status: explicit
+- action: memory_extract_turn
+  params:
+    user_text: 'Correction: our dispatch desk now operates on channel 14 instead of channel 9.'
+    assistant_text: Noted, updating to channel 14.
+- action: memory_list_provenance
+  save_as: provs
+  params: {}
+- action: memory_recall_bundle
+  save_as: bun
+  params:
+    query: dispatch desk channel
+    include_historical_on_cue: false
+assertions:
+- id: mgi003_prov
+  check: mgi_provenance_check
+  weight: critical
+  mgi_metric: provenance_retention
+  params:
+    target: $provs
+    match_fact_contains: channel 14
+    epistemic_status: explicit
+    require_non_null:
+    - extraction_method
+- id: mgi003_current
+  check: mgi_bundle_check
+  weight: critical
+  mgi_metric: supersession_accuracy
+  params:
+    target: $bun
+    current_must_contain:
+    - '14'
+    current_must_not_contain:
+    - channel 9
