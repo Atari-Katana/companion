@@ -146,6 +146,7 @@ pub(crate) async fn handle_ui_command(cmd: UiCommand, ctx: &CommandContext) {
                 .submit_turn(conversation_id, persona_id, text, ctx.clone());
         }
         UiCommand::CancelGeneration { conversation_id } => {
+            ctx.tts.stop();
             ctx.coordinator.cancel_conversation(conversation_id);
         }
         UiCommand::NewConversation => handle_new_conversation(ctx).await,

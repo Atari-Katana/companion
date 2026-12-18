@@ -35,7 +35,7 @@ pub struct AppConfig {
 }
 
 /// Connection settings for Dreadnought (`inference-serve` or `inference-launcher`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EngineConfig {
     /// Base HTTP URL without `/v1` suffix (default `http://127.0.0.1:1234`).
@@ -150,6 +150,21 @@ impl Default for EngineConfig {
             max_context_tokens: None,
             tts_base_url: None,
         }
+    }
+}
+
+impl std::fmt::Debug for EngineConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EngineConfig")
+            .field("base_url", &self.base_url)
+            .field("api_key", &self.api_key.as_ref().map(|_| "[REDACTED]"))
+            .field("model_id", &self.model_id)
+            .field("connect_timeout_secs", &self.connect_timeout_secs)
+            .field("request_timeout_secs", &self.request_timeout_secs)
+            .field("stream_idle_timeout_secs", &self.stream_idle_timeout_secs)
+            .field("max_context_tokens", &self.max_context_tokens)
+            .field("tts_base_url", &self.tts_base_url)
+            .finish()
     }
 }
 
@@ -435,5 +450,16 @@ mod tests {
             reloaded.engine.tts_base_url.as_deref(),
             Some("http://127.0.0.1:8880")
         );
+    }
+
+    #[test]
+    fn engine_config_debug_redacts_api_key() {
+        let cfg = EngineConfig {
+            api_key: Some("sk-super-secret-engine-token".to_owned()),
+            ..EngineConfig::default()
+        };
+        let rendered = format!("{cfg:?}");
+        assert!(rendered.contains("[REDACTED]"));
+        assert!(!rendered.contains("sk-super-secret-engine-token"));
     }
 }

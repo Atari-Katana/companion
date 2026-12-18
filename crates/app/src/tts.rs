@@ -1,9 +1,9 @@
-//! Text-to-speech synthesis service supporting OpenAI-compatible HTTP endpoints and local CLI engines.
+//! Text-to-speech synthesis service for OpenAI-compatible HTTP endpoints.
 //!
-//! 1. Responsibility: Synthesizes and plays spoken audio for persona `VoiceMetadata`, with cancellation.
-//! 2. Why it exists: Gives `AppRuntime` non-blocking, stoppable voice playback across HTTP and local engines.
-//! 3. Architectural boundaries: Application-layer audio playback adapter; no UI or database dependencies.
-//! 4. Dependencies: `companion_core`, `reqwest`, `tokio`, `tokio_util`, `tracing`, `std::process`.
+//! 1. Responsibility: Synthesizes and plays spoken WAV audio for persona `VoiceMetadata`, with cancellation.
+//! 2. Why it exists: Gives `AppRuntime` non-blocking, stoppable voice playback across HTTP endpoints without CLI synthesizers.
+//! 3. Architectural boundaries: Application-layer audio playback adapter; emits honest unavailability errors via `UiEvent`.
+//! 4. Dependencies: `companion_core`, `companion_engine`, `companion_ui`, `reqwest`, `tokio`, `tokio_util`, `tracing`.
 //! 5. Relationships: Owned by `AppRuntime` and invoked from command/turn handlers.
 
 use std::fmt::Write as _;
@@ -15,6 +15,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use companion_core::VoiceMetadata;
+use companion_engine::normalize_root_url;
+use companion_ui::UiEvent;
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -44,6 +47,8 @@ pub struct TtsService {
     active_child: Arc<Mutex<Option<ActiveChild>>>,
     /// Cancellation token for the active async speech task, if any.
     active_cancel: Arc<Mutex<Option<CancellationToken>>>,
+    /// Optional UI event sender for surfacing unavailable or failed TTS operations.
+    event_tx: Option<mpsc::Sender<UiEvent>>,
     /// Monotonic generation counter to prevent stale task cleanup from clobbering newer playback.
     generation: Arc<AtomicU64>,
 }
@@ -64,7 +69,30 @@ impl TtsService {
             client,
             active_child: Arc::new(Mutex::new(None)),
             active_cancel: Arc::new(Mutex::new(None)),
+            event_tx: None,
             generation: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    /// Attaches a UI event channel so unavailability and playback errors are surfaced honestly.
+    #[must_use]
+    pub fn with_event_tx(mut self, tx: mpsc::Sender<UiEvent>) -> Self {
+        self.event_tx = Some(tx);
+        self
+    }
+
+    fn report_unavailable(&self, msg: impl Into<String>) {
+        let error = msg.into();
+        tracing::warn!("{error}");
+        if let Some(tx) = &self.event_tx {
+            let _ = tx.try_send(UiEvent::StreamError {
+                conversation_id: None,
+                message_id: None,
+                turn_id: None,
+                final_content: None,
+                final_reasoning: None,
+                error,
+            });
         }
     }
 
@@ -151,66 +179,57 @@ impl TtsService {
             prev.cancel();
         }
 
-        if is_http_provider(&provider) {
-            let base_url = if provider.starts_with("http://") || provider.starts_with("https://") {
-                Some(voice.provider_label.trim().to_owned())
-            } else {
-                self.tts_base_url.clone().or_else(|| {
-                    std::env::var("COMPANION_TTS_URL")
-                        .ok()
-                        .map(|s| s.trim().to_owned())
-                        .filter(|s| !s.is_empty())
-                })
-            };
-
-            let service = self.clone();
-            let voice = voice.clone();
-            let text = text.to_owned();
-            if let Ok(handle) = tokio::runtime::Handle::try_current() {
-                handle.spawn(service.run_http_session(base_url, voice, text, session_gen, cancel));
-            } else {
-                std::thread::spawn(move || {
-                    match tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                    {
-                        Ok(rt) => rt.block_on(service.run_http_session(
-                            base_url,
-                            voice,
-                            text,
-                            session_gen,
-                            cancel,
-                        )),
-                        Err(err) => {
-                            tracing::warn!(error = %err, "failed to start local tokio runtime for TTS");
-                            if !cancel.is_cancelled() {
-                                service.run_local_blocking(&voice, &text, session_gen, &cancel);
-                            }
-                        }
-                    }
-                });
-            }
+        if !is_http_provider(&provider) {
+            self.report_unavailable(format!(
+                "Voice playback unavailable: local CLI TTS provider '{provider}' is disabled; configure an HTTP TTS endpoint."
+            ));
             return;
         }
 
-        let Some(child) = spawn_local_tts_process(voice, text) else {
+        let base_url = if provider.starts_with("http://") || provider.starts_with("https://") {
+            Some(voice.provider_label.trim().to_owned())
+        } else {
+            self.tts_base_url.clone().or_else(|| {
+                std::env::var("COMPANION_TTS_URL")
+                    .ok()
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| !s.is_empty())
+            })
+        };
+        let Some(url) = base_url else {
+            self.report_unavailable(
+                "Voice playback unavailable: configure engine.tts_base_url or COMPANION_TTS_URL.",
+            );
             return;
         };
-        if !self.store_child(session_gen, &cancel, child) {
-            return;
-        }
 
         let service = self.clone();
+        let voice = voice.clone();
+        let text = text.to_owned();
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            handle.spawn_blocking(move || service.wait_child_blocking(session_gen, &cancel));
+            handle.spawn(service.run_http_session(url, voice, text, session_gen, cancel));
         } else {
-            std::thread::spawn(move || service.wait_child_blocking(session_gen, &cancel));
+            std::thread::spawn(move || {
+                match tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    Ok(rt) => {
+                        rt.block_on(service.run_http_session(url, voice, text, session_gen, cancel))
+                    }
+                    Err(err) => {
+                        service.report_unavailable(format!(
+                            "Voice playback unavailable: failed to initialize async runtime ({err})."
+                        ));
+                    }
+                }
+            });
         }
     }
 
     async fn run_http_session(
         self,
-        base_url: Option<String>,
+        base_url: String,
         voice: VoiceMetadata,
         text: String,
         session_gen: u64,
@@ -219,21 +238,8 @@ impl TtsService {
         if cancel.is_cancelled() || self.generation.load(Ordering::SeqCst) != session_gen {
             return;
         }
-        if let Some(url) = base_url
-            && self
-                .try_play_http_speech(&url, &voice, &text, session_gen, &cancel)
-                .await
-        {
-            return;
-        }
-        if cancel.is_cancelled() || self.generation.load(Ordering::SeqCst) != session_gen {
-            return;
-        }
-        if let Some(child) = spawn_local_tts_process(&voice, &text)
-            && self.store_child(session_gen, &cancel, child)
-        {
-            self.wait_child_async(session_gen, &cancel).await;
-        }
+        self.try_play_http_speech(&base_url, &voice, &text, session_gen, &cancel)
+            .await;
     }
 
     async fn try_play_http_speech(
@@ -244,7 +250,8 @@ impl TtsService {
         session_gen: u64,
         cancel: &CancellationToken,
     ) -> bool {
-        let endpoint = format!("{}/v1/audio/speech", base_url.trim_end_matches('/'));
+        let root = normalize_root_url(base_url);
+        let endpoint = format!("{root}/v1/audio/speech");
         let body = build_speech_request_json(voice, text);
 
         let response = tokio::select! {
@@ -254,11 +261,16 @@ impl TtsService {
         let resp = match response {
             Ok(resp) if resp.status().is_success() => resp,
             Ok(resp) => {
-                tracing::warn!(status = %resp.status(), endpoint, "TTS HTTP endpoint returned error status");
+                self.report_unavailable(format!(
+                    "Voice playback failed: TTS endpoint {endpoint} returned status {}.",
+                    resp.status()
+                ));
                 return false;
             }
             Err(err) => {
-                tracing::warn!(error = %err, endpoint, "TTS HTTP request failed");
+                self.report_unavailable(format!(
+                    "Voice playback failed: request to {endpoint} errored ({err})."
+                ));
                 return false;
             }
         };
@@ -270,11 +282,15 @@ impl TtsService {
         let audio_bytes = match bytes {
             Ok(data) if !data.is_empty() => data,
             Ok(_) => {
-                tracing::warn!(endpoint, "TTS HTTP endpoint returned empty audio body");
+                self.report_unavailable(format!(
+                    "Voice playback failed: TTS endpoint {endpoint} returned empty audio."
+                ));
                 return false;
             }
             Err(err) => {
-                tracing::warn!(error = %err, endpoint, "failed to read TTS HTTP response bytes");
+                self.report_unavailable(format!(
+                    "Voice playback failed: could not read audio from {endpoint} ({err})."
+                ));
                 return false;
             }
         };
@@ -285,14 +301,16 @@ impl TtsService {
 
         let temp_path = next_temp_audio_path();
         if let Err(err) = tokio::fs::write(&temp_path, &audio_bytes).await {
-            tracing::warn!(error = %err, path = %temp_path.display(), "failed to write TTS temp file");
+            self.report_unavailable(format!(
+                "Voice playback failed: could not write audio buffer ({err})."
+            ));
             return false;
         }
         let _temp_guard = TempFileGuard(temp_path.clone());
 
         let Some(child) = spawn_audio_player(&temp_path) else {
-            tracing::warn!(
-                "no supported audio player (pw-play, paplay, aplay, ffplay) found; falling back"
+            self.report_unavailable(
+                "Voice playback unavailable: no OS audio sink (pw-play, paplay, or aplay) found.",
             );
             return false;
         };
@@ -301,21 +319,6 @@ impl TtsService {
             self.wait_child_async(session_gen, cancel).await;
         }
         true
-    }
-
-    fn run_local_blocking(
-        &self,
-        voice: &VoiceMetadata,
-        text: &str,
-        session_gen: u64,
-        cancel: &CancellationToken,
-    ) {
-        let Some(child) = spawn_local_tts_process(voice, text) else {
-            return;
-        };
-        if self.store_child(session_gen, cancel, child) {
-            self.wait_child_blocking(session_gen, cancel);
-        }
     }
 
     fn store_child(&self, session_gen: u64, cancel: &CancellationToken, mut child: Child) -> bool {
@@ -349,15 +352,6 @@ impl TtsService {
                 () = cancel.cancelled() => {}
                 () = tokio::time::sleep(Duration::from_millis(30)) => {}
             }
-        }
-    }
-
-    fn wait_child_blocking(&self, session_gen: u64, cancel: &CancellationToken) {
-        loop {
-            if self.poll_or_kill_child(session_gen, cancel) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(30));
         }
     }
 
@@ -448,42 +442,12 @@ fn next_temp_audio_path() -> PathBuf {
     std::env::temp_dir().join(format!("companion_tts_{pid}_{seq}.wav"))
 }
 
-fn resolve_program(prog: &'static str) -> &'static str {
-    if prog == "espeak-ng" && Path::new("/usr/bin/espeak-ng").exists() {
-        "/usr/bin/espeak-ng"
-    } else {
-        prog
-    }
-}
-
-fn spawn_local_tts_process(voice: &VoiceMetadata, text: &str) -> Option<Child> {
-    let (prog, args) = TtsService::build_system_command_args(voice, text);
-    let program = resolve_program(prog);
-    match Command::new(program)
-        .args(&args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    {
-        Ok(child) => Some(child),
-        Err(err) => {
-            tracing::warn!(program, error = %err, "failed to spawn local TTS process");
-            None
-        }
-    }
-}
-
 fn spawn_audio_player(path: &Path) -> Option<Child> {
     let path_str = path.to_string_lossy().into_owned();
-    for player in ["pw-play", "paplay", "aplay", "ffplay"] {
+    for player in ["pw-play", "paplay", "aplay"] {
         let mut cmd = Command::new(player);
-        if player == "ffplay" {
-            cmd.args(["-nodisp", "-autoexit", "-loglevel", "quiet", &path_str]);
-        } else {
-            cmd.arg(&path_str);
-        }
-        cmd.stdin(Stdio::null())
+        cmd.arg(&path_str)
+            .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         match cmd.spawn() {

@@ -294,6 +294,21 @@ fn concurrency_burst_parallel_conversations_and_thread_switch_repeat_cleanly() {
                     .any(|m| m.role == MessageRole::Assistant && m.status == MessageStatus::Completed && m.content == "OK:burstA:M3_final")
             );
             assert!(msgs_a.iter().all(|m| m.status != MessageStatus::Streaming));
+            assert!(
+                msgs_a
+                    .iter()
+                    .any(|m| m.content == "burstA:M2_superseded" && m.status == MessageStatus::Cancelled),
+                "superseded user message must remain as Cancelled audit row: {msgs_a:?}"
+            );
+            let filtered = companion_context::filter_history_records(
+                &msgs_a,
+                companion_context::HistoryPolicy::default(),
+            );
+            assert!(
+                filtered.iter().all(|m| m.content != "burstA:M2_superseded"),
+                "superseded user message must be excluded from prompt history: {filtered:?}"
+            );
+            assert!(filtered.iter().any(|m| m.content == "burstA:M3_final"));
             (cid_a, cid_b)
         });
 

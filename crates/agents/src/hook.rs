@@ -61,8 +61,79 @@ fn redact_value(val: &mut Value) {
                 redact_value(item);
             }
         }
+        Value::String(s) => {
+            *s = redact_plain_secrets(s);
+        }
         _ => {}
     }
+}
+
+/// Redacts JSON keys or inline bearer/API-key/credential substrings before truncating for UI/storage.
+#[must_use]
+pub fn sanitize_output_text(raw: &str, max_chars: usize) -> String {
+    let trimmed = raw.trim();
+    if let Ok(mut val) = serde_json::from_str::<Value>(trimmed) {
+        redact_value(&mut val);
+        return truncate_chars(&val.to_string(), max_chars);
+    }
+    truncate_chars(&redact_plain_secrets(raw), max_chars)
+}
+
+fn redact_plain_secrets(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut tokens = input.split_inclusive(char::is_whitespace).peekable();
+    let mut redact_next = false;
+    while let Some(seg) = tokens.next() {
+        let trimmed = seg.trim_end();
+        let ws = &seg[trimmed.len()..];
+        if redact_next {
+            out.push_str("[REDACTED]");
+            out.push_str(ws);
+            redact_next = false;
+            continue;
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        if lower == "bearer" && tokens.peek().is_some() {
+            out.push_str(trimmed);
+            out.push_str(ws);
+            redact_next = true;
+            continue;
+        }
+        if let Some((k, _)) = trimmed.split_once('=')
+            && is_sensitive_key(k)
+        {
+            out.push_str(k);
+            out.push_str("=[REDACTED]");
+            out.push_str(ws);
+            continue;
+        }
+        if let Some((k, _)) = trimmed.split_once(':')
+            && is_sensitive_key(k)
+        {
+            out.push_str(k);
+            out.push_str(":[REDACTED]");
+            out.push_str(ws);
+            continue;
+        }
+        if lower.starts_with("sk-") && trimmed.len() >= 8 {
+            out.push_str("[REDACTED]");
+            out.push_str(ws);
+            continue;
+        }
+        out.push_str(seg);
+    }
+    out
+}
+
+fn is_sensitive_key(k: &str) -> bool {
+    let lower = k
+        .trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .to_ascii_lowercase();
+    lower.contains("token")
+        || lower.contains("secret")
+        || lower.contains("password")
+        || lower.contains("api_key")
+        || lower.contains("authorization")
 }
 
 fn truncate_chars(s: &str, max_chars: usize) -> String {
@@ -274,7 +345,7 @@ impl AgentHook for TelemetryPermissionHook {
                     .map(|e| e.to_string())
                     .or_else(|| tool_res.output().as_text().map(str::to_owned))
                     .unwrap_or_else(|| "tool execution failed".to_owned());
-                rec.error_text = Some(truncate_chars(&msg, MAX_RESULT_CHARS));
+                rec.error_text = Some(sanitize_output_text(&msg, MAX_RESULT_CHARS));
             }
             (_, Some(tool_res)) if tool_res.is_refused() => {
                 rec.status = ToolExecutionStatus::Denied;
@@ -283,7 +354,7 @@ impl AgentHook for TelemetryPermissionHook {
                     .map(|e| e.to_string())
                     .or_else(|| tool_res.output().as_text().map(str::to_owned))
                     .unwrap_or_else(|| "tool refused request".to_owned());
-                rec.error_text = Some(truncate_chars(&msg, MAX_RESULT_CHARS));
+                rec.error_text = Some(sanitize_output_text(&msg, MAX_RESULT_CHARS));
             }
             (Ok(_), Some(tool_res)) => {
                 rec.status = ToolExecutionStatus::Completed;
@@ -293,11 +364,11 @@ impl AgentHook for TelemetryPermissionHook {
                     .map(str::to_owned)
                     .or_else(|| tool_res.output().as_json().map(ToString::to_string))
                     .unwrap_or_else(|| "(ok)".to_owned());
-                rec.result_summary = Some(truncate_chars(&out_str, MAX_RESULT_CHARS));
+                rec.result_summary = Some(sanitize_output_text(&out_str, MAX_RESULT_CHARS));
             }
             (Err(report), _) => {
                 rec.status = ToolExecutionStatus::Failed;
-                rec.error_text = Some(truncate_chars(&report.to_string(), MAX_RESULT_CHARS));
+                rec.error_text = Some(sanitize_output_text(&report.to_string(), MAX_RESULT_CHARS));
             }
             (Ok(_), None) => {
                 rec.status = ToolExecutionStatus::Completed;
@@ -310,5 +381,26 @@ impl AgentHook for TelemetryPermissionHook {
         }
         self.emit_and_persist(rec).await;
         OutcomeAction::Proceed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_output_text;
+
+    #[test]
+    fn sanitize_output_text_redacts_json_and_inline_secrets() {
+        let json_out = sanitize_output_text(r#"{"ok":true,"api_key":"sk-live-secret-123"}"#, 600);
+        assert!(!json_out.contains("sk-live-secret-123"));
+        assert!(json_out.contains("[REDACTED]"));
+
+        let err_out = sanitize_output_text(
+            "HTTP failed with Authorization: Bearer secret_tok_77 and sk-inline-99999 token=abc",
+            600,
+        );
+        assert!(!err_out.contains("secret_tok_77"));
+        assert!(!err_out.contains("sk-inline-99999"));
+        assert!(!err_out.contains("=abc"));
+        assert!(err_out.contains("[REDACTED]"));
     }
 }

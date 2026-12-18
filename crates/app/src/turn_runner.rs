@@ -48,6 +48,8 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
     );
     let text = queued.text;
 
+    let pre_aborted =
+        queued.superseded || queued.cancel.is_cancelled() || ctx.shutdown.is_cancelled();
     let user_msg = MessageRecord {
         id: MessageId::new(),
         conversation_id,
@@ -55,7 +57,11 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         role: MessageRole::User,
         content: text.clone(),
         reasoning_content: None,
-        status: MessageStatus::Completed,
+        status: if pre_aborted {
+            MessageStatus::Cancelled
+        } else {
+            MessageStatus::Completed
+        },
         token_count: None,
         created_at: Utc::now(),
     };
@@ -101,11 +107,7 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         false,
         "user_affect",
     );
-    let ren_s = Instant::now();
-    maybe_auto_rename_conversation(conversation_id, persona_id, &text, ctx).await;
-    perf.add_session_span(ren_s, Instant::now());
-
-    if queued.superseded || queued.cancel.is_cancelled() || ctx.shutdown.is_cancelled() {
+    if pre_aborted {
         if let Some((_, _, emotion_view)) = affect_opt {
             send_terminal_ui(
                 &ctx.event_tx,
@@ -116,6 +118,10 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
         }
         return;
     }
+
+    let ren_s = Instant::now();
+    maybe_auto_rename_conversation(conversation_id, persona_id, &text, ctx).await;
+    perf.add_session_span(ren_s, Instant::now());
 
     let Some((affect_epoch, _delta, emotion_view)) = affect_opt else {
         tracing::debug!(%persona_id, %conversation_id, "Dropping turn for non-active persona");
@@ -208,6 +214,17 @@ pub(crate) async fn execute_turn_in_lane(queued: QueuedTurn, ctx: &CommandContex
     let prompt_chars: usize = assembled.messages.iter().map(|m| m.content.len()).sum();
 
     if queued.cancel.is_cancelled() || ctx.shutdown.is_cancelled() {
+        let _ = ctx
+            .repo
+            .update_message_completion(
+                user_msg_id,
+                conversation_id,
+                &text,
+                None,
+                MessageStatus::Cancelled,
+                None,
+            )
+            .await;
         return;
     }
 

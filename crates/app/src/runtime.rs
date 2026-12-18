@@ -57,6 +57,7 @@ pub struct AppRuntime {
     persona_mgr: Arc<PersonaManager>,
     autotuner: Arc<CompanionAutotuner>,
     perf_recorder: Arc<PerfRecorder>,
+    tts: crate::tts::TtsService,
     db: Option<Database>,
     config: AppConfig,
 }
@@ -183,7 +184,8 @@ impl AppRuntime {
         ));
         let token_counter = CalibratedTokenCounter::new();
         let perf_recorder = Arc::new(PerfRecorder::default());
-        let tts = crate::tts::TtsService::new(config.engine.tts_base_url.clone());
+        let tts = crate::tts::TtsService::new(config.engine.tts_base_url.clone())
+            .with_event_tx(event_tx.clone());
 
         let autotuner = Arc::new(CompanionAutotuner::new());
         let heartbeat = HeartbeatService::new(shutdown.clone());
@@ -261,7 +263,7 @@ impl AppRuntime {
                 model_pref: config.engine.model_id.clone(),
                 config_path,
                 default_typography: config.typography.clone(),
-                tts,
+                tts: tts.clone(),
                 pinned_max_context,
                 effective_max_context,
                 token_counter,
@@ -311,6 +313,7 @@ impl AppRuntime {
                 persona_mgr,
                 autotuner,
                 perf_recorder,
+                tts,
                 db: Some(db),
                 config,
             },
@@ -410,6 +413,7 @@ impl AppRuntime {
     /// Cancels background tasks, drains command loop & conversation lanes, flushes emotion, and closes SQLite WAL.
     pub fn shutdown(mut self) {
         self.shutdown.cancel();
+        self.tts.stop();
         if let Some(mut cmd_handle) = self.cmd_loop_handle.take() {
             let drained = self.tokio_rt.block_on(async {
                 tokio::time::timeout(Duration::from_secs(2), &mut cmd_handle).await

@@ -21,7 +21,7 @@ const DEFAULT_EMBEDDING_DIMENSIONS: usize = 384;
 const REQUEST_TIMEOUT_SECS: u64 = 30;
 
 /// OpenAI-compatible `/v1/embeddings` client implementing [`engram::EmbeddingProvider`].
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct HttpEmbeddingProvider {
     client: DreadnoughtClient,
     endpoint: String,
@@ -197,6 +197,18 @@ impl EmbeddingProvider for HttpEmbeddingProvider {
     }
 }
 
+impl std::fmt::Debug for HttpEmbeddingProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HttpEmbeddingProvider")
+            .field("endpoint", &self.endpoint)
+            .field("model", &self.model)
+            .field("api_key", &self.api_key.as_ref().map(|_| "[REDACTED]"))
+            .field("dimensions", &self.dimensions.load(Ordering::Relaxed))
+            .field("infer_dimensions", &self.infer_dimensions)
+            .finish()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,5 +227,19 @@ mod tests {
     fn rejects_empty_base_url() {
         let err = HttpEmbeddingProvider::new("   ", None, None, 384).unwrap_err();
         assert!(err.to_string().contains("empty"));
+    }
+
+    #[test]
+    fn debug_redacts_api_key() {
+        let p = HttpEmbeddingProvider::new(
+            "http://127.0.0.1:1234",
+            Some("bge-small".into()),
+            Some("sk-embed-secret-42".into()),
+            384,
+        )
+        .unwrap();
+        let dbg = format!("{p:?}");
+        assert!(!dbg.contains("sk-embed-secret-42"));
+        assert!(dbg.contains("[REDACTED]"));
     }
 }

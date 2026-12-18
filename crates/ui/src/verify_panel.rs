@@ -6,7 +6,10 @@
 //! 4. Dependencies: `gpui`, `companion-core`, `crate::{theme,typography}`.
 //! 5. Relationships: Rendered inside `crates/ui/src/chat/message_view.rs`.
 
-use companion_core::{DiscrepancySeverity, FontRole, MessageId, VerificationReport, VerifyStage};
+use companion_core::{
+    ClaimVerificationOutcome, DiscrepancySeverity, FontRole, MessageId, VerificationReport,
+    VerificationStatus, VerifyStage,
+};
 use gpui::{Context, Div, SharedString, div, prelude::*};
 
 use crate::theme::{ThemeColors, apply_font_role};
@@ -66,20 +69,16 @@ pub fn render_verification_box<V: 'static>(
 
     if let Some(rep) = report {
         let icon = if expanded { "▼" } else { "▶" };
+        let (status_suffix, tone) = verification_badge_status(rep);
         let summary = format!(
-            "{icon} Chain of Verification · {} check(s) · {} discrepancy(ies){}",
+            "{icon} Chain of Verification · {} check(s) · {} discrepancy(ies){status_suffix}",
             rep.qa_items.len(),
             rep.discrepancies.len(),
-            if rep.was_revised {
-                " · Revised"
-            } else {
-                " · Confirmed"
-            }
         );
-        let badge_color = if !rep.discrepancies.is_empty() {
-            theme.warning
-        } else {
-            theme.success
+        let badge_color = match tone {
+            VerificationBadgeTone::Success => theme.success,
+            VerificationBadgeTone::Warning => theme.warning,
+            VerificationBadgeTone::Muted => theme.text_muted,
         };
 
         box_el = box_el.child(
@@ -144,8 +143,128 @@ pub fn render_verification_box<V: 'static>(
                         )),
                 );
             }
+            if !rep.claim_verdicts.is_empty() {
+                let supported = rep
+                    .claim_verdicts
+                    .iter()
+                    .filter(|c| c.outcome == ClaimVerificationOutcome::Supported)
+                    .count();
+                let unverified = rep.claim_verdicts.len().saturating_sub(supported);
+                box_el = box_el.child(
+                    apply_font_role(div(), fonts, FontRole::Monospace)
+                        .text_color(theme.text_muted)
+                        .child(format!(
+                            "Claims: {supported} supported · {unverified} flagged/unconfirmed"
+                        )),
+                );
+            }
         }
     }
 
     Some(box_el)
+}
+
+/// Visual tone for a CoV message summary badge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerificationBadgeTone {
+    /// Claims checked and confirmed without discrepancy.
+    Success,
+    /// Discrepancy, revision, unconfirmed claim, or failed verification requiring caution.
+    Warning,
+    /// Cancelled or skipped with no verifiable claims.
+    Muted,
+}
+
+/// Computes the CoV badge status suffix and visual tone from the full [`VerificationReport`].
+#[must_use]
+pub fn verification_badge_status(
+    rep: &VerificationReport,
+) -> (&'static str, VerificationBadgeTone) {
+    match rep.status {
+        VerificationStatus::FailedSafeQualified => (
+            " · Verification Failed (Unconfirmed)",
+            VerificationBadgeTone::Warning,
+        ),
+        VerificationStatus::SkippedNoClaims => {
+            (" · No Verifiable Claims", VerificationBadgeTone::Muted)
+        }
+        VerificationStatus::Cancelled => {
+            (" · Verification Cancelled", VerificationBadgeTone::Muted)
+        }
+        VerificationStatus::Completed => {
+            if rep.was_revised {
+                (" · Revised", VerificationBadgeTone::Warning)
+            } else if !rep.discrepancies.is_empty()
+                || rep
+                    .claim_verdicts
+                    .iter()
+                    .any(|c| c.outcome != ClaimVerificationOutcome::Supported)
+            {
+                (" · Needs Attention", VerificationBadgeTone::Warning)
+            } else {
+                (" · Confirmed", VerificationBadgeTone::Success)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+    use companion_core::ClaimVerificationResult;
+
+    fn base_report(status: VerificationStatus) -> VerificationReport {
+        VerificationReport {
+            message_id: MessageId::new(),
+            qa_items: Vec::new(),
+            discrepancies: Vec::new(),
+            was_revised: false,
+            status,
+            claim_verdicts: Vec::new(),
+            created_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn failed_skipped_and_cancelled_reports_never_render_confirmed() {
+        for status in [
+            VerificationStatus::FailedSafeQualified,
+            VerificationStatus::SkippedNoClaims,
+            VerificationStatus::Cancelled,
+        ] {
+            let rep = base_report(status);
+            let (label, tone) = verification_badge_status(&rep);
+            assert!(
+                !label.contains("Confirmed"),
+                "false Confirmed on {status:?}: {label}"
+            );
+            assert_ne!(tone, VerificationBadgeTone::Success);
+        }
+
+        let mut unconfirmed_done = base_report(VerificationStatus::Completed);
+        unconfirmed_done
+            .claim_verdicts
+            .push(ClaimVerificationResult {
+                claim: "Unverified detail".into(),
+                outcome: ClaimVerificationOutcome::InsufficientEvidence,
+                evidence_refs: Vec::new(),
+                notes: None,
+            });
+        let (label, tone) = verification_badge_status(&unconfirmed_done);
+        assert_eq!(label, " · Needs Attention");
+        assert_eq!(tone, VerificationBadgeTone::Warning);
+
+        let mut confirmed = base_report(VerificationStatus::Completed);
+        confirmed.claim_verdicts.push(ClaimVerificationResult {
+            claim: "Verified detail".into(),
+            outcome: ClaimVerificationOutcome::Supported,
+            evidence_refs: vec!["turn:1".into()],
+            notes: None,
+        });
+        assert_eq!(
+            verification_badge_status(&confirmed),
+            (" · Confirmed", VerificationBadgeTone::Success)
+        );
+    }
 }

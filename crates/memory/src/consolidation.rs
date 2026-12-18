@@ -57,7 +57,9 @@ pub async fn consolidate_persona_mgi(
     res.facts_deduped = deduped;
 
     if let Some(llm_client) = llm {
-        let mut active_prov = prov_map;
+        let all_facts = svc.list_scoped_facts_all(scope.clone(), None).await?;
+        let refresh_ids: Vec<FactId> = all_facts.iter().map(|f| f.id).collect();
+        let mut active_prov = svc.mgi_repo.get_provenance_batch(&sk, &refresh_ids).await?;
         let conv_unsummarized: Vec<Fact> = all_facts
             .iter()
             .filter(|f| {
@@ -97,7 +99,10 @@ pub async fn consolidate_persona_mgi(
                     && !is_synthesis_source(f.source.as_deref())
                     && !reflected_sources.contains(&f.id)
                     && active_prov.get(&f.id).is_some_and(|p| {
-                        p.epistemic_status != EpistemicStatus::Hypothetical && !p.legacy_unverified
+                        !matches!(
+                            p.epistemic_status,
+                            EpistemicStatus::Hypothetical | EpistemicStatus::Unknown
+                        ) && !p.legacy_unverified
                     })
             })
             .cloned()

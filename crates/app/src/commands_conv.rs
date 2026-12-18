@@ -163,6 +163,7 @@ pub(crate) async fn handle_delete_conversation(
 }
 
 pub(crate) async fn handle_switch_persona(persona_id: PersonaId, ctx: &CommandContext) {
+    ctx.tts.stop();
     ctx.coordinator.cancel_and_drain_all().await;
     match ctx.persona_mgr.switch_persona(persona_id).await {
         Ok(snap) => {
@@ -189,6 +190,7 @@ pub(crate) async fn handle_switch_persona(persona_id: PersonaId, ctx: &CommandCo
 }
 
 pub(crate) async fn handle_delete_persona(persona_id: PersonaId, ctx: &CommandContext) {
+    ctx.tts.stop();
     let can_delete = ctx
         .persona_mgr
         .list_personas()

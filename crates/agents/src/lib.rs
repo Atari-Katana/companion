@@ -16,7 +16,7 @@ pub mod tools;
 
 pub use dreadnought_model::{DreadnoughtHttpTransport, build_dreadnought_model};
 pub use error::AgentError;
-pub use hook::{TelemetryPermissionHook, sanitize_args_json};
+pub use hook::{TelemetryPermissionHook, sanitize_args_json, sanitize_output_text};
 pub use runner::{
     AgentDefinition, AgentExecutionService, AgentRunResult, AgentServices, default_allowed_tools,
     to_rig_history, to_rig_history_from_prompt,

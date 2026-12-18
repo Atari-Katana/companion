@@ -10,7 +10,7 @@ use companion_core::{
 };
 use companion_memory::{EngramMemoryService, persona_scope, scope_key};
 use companion_storage::{Database, MemoryIntegrityRepository};
-use engram::{LlmClient, MemoryError, MemoryTier};
+use engram::{Fact, LlmClient, MemoryError, MemoryTier};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -236,4 +236,156 @@ async fn explicit_conversation_fact_with_high_access_promotes_without_check_cras
     let facts = svc.list_persona_facts(pid).await.unwrap();
     let promoted = facts.iter().find(|f| f.id == conv_id).unwrap();
     assert_eq!(promoted.tier, MemoryTier::Knowledge);
+}
+
+#[tokio::test]
+async fn summarization_enforces_formal_degradation_across_decay_hypothetical_and_unknown_authority()
+{
+    let db = Database::open_in_memory().await.unwrap();
+    let svc = EngramMemoryService::open(&db, EventBus::default())
+        .await
+        .unwrap();
+    let mgi = MemoryIntegrityRepository::new(db.clone());
+    let old_ts = Utc::now() - Duration::days(365);
+
+    // Part A: 1 old decayed Hypothetical fact + 24 Explicit facts -> summary must stay Hypothetical
+    // and confidence <= post-decay confidence (< 0.15).
+    let pid_hyp = PersonaId::new();
+    let sk_hyp = scope_key(pid_hyp);
+    let mut hyp_ids = Vec::with_capacity(25);
+    let mut hyp_prov = explicit_prov(pid_hyp, old_ts);
+    hyp_prov.epistemic_status = EpistemicStatus::Hypothetical;
+    hyp_prov.authority_tier = AuthorityTier::HypotheticalSpeculative;
+    hyp_prov.confidence = Some(0.40);
+    hyp_prov.base_confidence = 0.40;
+    hyp_prov.confidence_source = ConfidenceSource::DeterministicRule;
+    hyp_prov.extraction_method = ExtractionMethod::LlmTurnExtraction;
+    hyp_prov.source_quote_or_ref = Some("Maybe cedar bridge repainting.".into());
+    hyp_prov.supporting_evidence_ids = Vec::new();
+    hyp_ids.push(
+        svc.store_fact_with_provenance(
+            pid_hyp,
+            "Maybe the cedar bridge needs repainting next spring.",
+            MemoryTier::Conversation,
+            Some("fact"),
+            Some("user:hyp"),
+            hyp_prov,
+        )
+        .await
+        .unwrap(),
+    );
+    for i in 1..25 {
+        hyp_ids.push(
+            svc.store_fact_with_provenance(
+                pid_hyp,
+                &format!("Confirmed logbook entry number {i} on timber grade."),
+                MemoryTier::Conversation,
+                Some("fact"),
+                Some(&format!("turn:t{i}")),
+                explicit_prov(pid_hyp, Utc::now()),
+            )
+            .await
+            .unwrap(),
+        );
+    }
+    sqlx::query("UPDATE facts SET created_at = ?1 WHERE id = ?2")
+        .bind(old_ts.to_rfc3339())
+        .bind(hyp_ids[0].to_string())
+        .execute(db.pool())
+        .await
+        .unwrap();
+
+    let mock_llm = MockSynthLlm;
+    let res_hyp = svc
+        .consolidate_persona(pid_hyp, Some(&mock_llm))
+        .await
+        .unwrap();
+    assert!(res_hyp.facts_summarized >= 1);
+
+    let decayed_hyp = mgi
+        .get_provenance(&sk_hyp, hyp_ids[0])
+        .await
+        .unwrap()
+        .unwrap();
+    let decayed_conf = decayed_hyp.confidence.unwrap_or(0.40);
+    assert!(
+        decayed_conf < 0.15,
+        "expected age decay on hyp fact: {decayed_conf}"
+    );
+
+    let hyp_facts = svc.list_persona_facts(pid_hyp).await.unwrap();
+    let hyp_summaries: Vec<&Fact> = hyp_facts
+        .iter()
+        .filter(|f| f.source.as_deref() == Some("consolidation:summarize"))
+        .collect();
+    assert!(!hyp_summaries.is_empty());
+    for sf in hyp_summaries {
+        let p = mgi.get_provenance(&sk_hyp, sf.id).await.unwrap().unwrap();
+        assert_eq!(p.epistemic_status, EpistemicStatus::Hypothetical);
+        assert!(
+            p.confidence.unwrap_or(1.0) <= decayed_conf,
+            "derived summary confidence {:?} exceeded post-decay source {}",
+            p.confidence,
+            decayed_conf
+        );
+    }
+
+    // Part B: 1 legacy Unknown(0) authority fact + 24 Explicit facts -> summary must stay Unknown
+    // with AuthorityTier::Unknown (0), never LegacyUnverified (5) or Inferred.
+    let pid_unk = PersonaId::new();
+    let sk_unk = scope_key(pid_unk);
+    let mut unk_prov = explicit_prov(pid_unk, Utc::now());
+    unk_prov.epistemic_status = EpistemicStatus::Unknown;
+    unk_prov.authority_tier = AuthorityTier::Unknown;
+    unk_prov.confidence = Some(0.45);
+    unk_prov.base_confidence = 0.45;
+    unk_prov.confidence_source = ConfidenceSource::LegacyUnrated;
+    unk_prov.source_timestamp = None;
+    unk_prov.source_quote_or_ref = None;
+    unk_prov.extraction_method = ExtractionMethod::LegacyBackfill;
+    unk_prov.supporting_evidence_ids = Vec::new();
+    unk_prov.legacy_unverified = true;
+    svc.store_fact_with_provenance(
+        pid_unk,
+        "Unattributed unknown-authority workshop note.",
+        MemoryTier::Conversation,
+        Some("fact"),
+        None,
+        unk_prov,
+    )
+    .await
+    .unwrap();
+    for i in 1..25 {
+        svc.store_fact_with_provenance(
+            pid_unk,
+            &format!("Confirmed ballast inspection entry {i}."),
+            MemoryTier::Conversation,
+            Some("fact"),
+            Some(&format!("turn:u{i}")),
+            explicit_prov(pid_unk, Utc::now()),
+        )
+        .await
+        .unwrap();
+    }
+    let res_unk = svc
+        .consolidate_persona(pid_unk, Some(&mock_llm))
+        .await
+        .unwrap();
+    assert!(res_unk.facts_summarized >= 1);
+
+    let unk_facts = svc.list_persona_facts(pid_unk).await.unwrap();
+    let unk_summaries: Vec<&Fact> = unk_facts
+        .iter()
+        .filter(|f| f.source.as_deref() == Some("consolidation:summarize"))
+        .collect();
+    assert!(!unk_summaries.is_empty());
+    for sf in unk_summaries {
+        let p = mgi.get_provenance(&sk_unk, sf.id).await.unwrap().unwrap();
+        assert_eq!(p.epistemic_status, EpistemicStatus::Unknown);
+        assert_eq!(
+            p.authority_tier,
+            AuthorityTier::Unknown,
+            "mixed Unknown(0)+legacy must not promote to LegacyUnverified(5)"
+        );
+    }
 }

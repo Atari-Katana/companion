@@ -292,3 +292,59 @@ async fn stop_cancels_cleanly_and_is_idempotent() {
     slow_tts.stop();
     server.abort();
 }
+
+#[tokio::test]
+async fn unconfigured_or_cli_tts_emits_ui_error_and_normalizes_v1_suffix() {
+    use companion_ui::UiEvent;
+    let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+
+    // 1. CLI provider without HTTP fails honestly via UiEvent::StreamError.
+    let tts_local = TtsService::new(None).with_event_tx(tx.clone());
+    tts_local.speak("Hello", &make_voice("espeak-ng", "", 1.0));
+    let ev = tokio::time::timeout(Duration::from_secs(2), rx.recv())
+        .await
+        .expect("expected UI error event")
+        .expect("channel open");
+    assert!(matches!(ev, UiEvent::StreamError { error, .. } if error.contains("disabled")));
+
+    // 2. HTTP TTS base URL ending in `/v1` normalizes to `/v1/audio/speech` (never `/v1/v1/...`).
+    let (hit_tx, hit_rx) = oneshot::channel::<()>();
+    let hit_slot = Arc::new(Mutex::new(Some(hit_tx)));
+    let app = Router::new().route(
+        "/v1/audio/speech",
+        post({
+            let hit_slot = Arc::clone(&hit_slot);
+            move || {
+                let hit_slot = Arc::clone(&hit_slot);
+                async move {
+                    if let Ok(mut g) = hit_slot.lock()
+                        && let Some(s) = g.take()
+                    {
+                        let _ = s.send(());
+                    }
+                    StatusCode::BAD_GATEWAY
+                }
+            }
+        }),
+    );
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let tts_v1 = TtsService::new(Some(format!("http://{addr}/v1"))).with_event_tx(tx);
+    tts_v1.speak("Check normalization", &make_voice("kokoro", "af_sky", 1.0));
+    tokio::time::timeout(Duration::from_secs(3), hit_rx)
+        .await
+        .expect("normalized `/v1/audio/speech` must be hit")
+        .expect("oneshot ok");
+
+    // Failed 502 HTTP status also emits honest UiEvent::StreamError.
+    let err_ev = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+        .await
+        .expect("expected UI error event on HTTP 502")
+        .expect("channel open");
+    assert!(matches!(err_ev, UiEvent::StreamError { error, .. } if error.contains("502")));
+    server.abort();
+}

@@ -56,7 +56,7 @@ pub(crate) async fn run_evidence_summarize(
             .map(|f| {
                 prov_map
                     .get(&f.id)
-                    .and_then(|p| p.confidence)
+                    .map(|p| p.confidence.unwrap_or(p.base_confidence))
                     .or(f.confidence)
                     .unwrap_or(0.50)
             })
@@ -73,17 +73,34 @@ pub(crate) async fn run_evidence_summarize(
             })
             .min()
             .unwrap_or(AuthorityTier::ModelInferred);
-        let derived_status = if any_legacy {
-            EpistemicStatus::Unknown
-        } else {
-            EpistemicStatus::Inferred
-        };
-        let derived_auth = if any_legacy {
+        let min_status = chunk
+            .iter()
+            .map(|f| {
+                prov_map
+                    .get(&f.id)
+                    .map_or(EpistemicStatus::Unknown, |p| p.epistemic_status)
+            })
+            .min_by_key(|s| epistemic_rank(*s))
+            .unwrap_or(EpistemicStatus::Unknown);
+        let mut derived_status =
+            if epistemic_rank(min_status) < epistemic_rank(EpistemicStatus::Inferred) {
+                min_status
+            } else {
+                EpistemicStatus::Inferred
+            };
+        if any_legacy && epistemic_rank(EpistemicStatus::Unknown) < epistemic_rank(derived_status) {
+            derived_status = EpistemicStatus::Unknown;
+        }
+        let auth_cap = if any_legacy {
             AuthorityTier::LegacyUnverified
         } else {
-            min_auth.min(AuthorityTier::ModelInferred)
+            AuthorityTier::ModelInferred
         };
-        let max_ceil = derived_status.confidence_ceiling().min(0.70);
+        let derived_auth = min_auth.min(auth_cap);
+        let max_ceil = derived_status
+            .confidence_ceiling()
+            .min(0.70)
+            .min(min_src_conf);
         let derived_conf = (min_src_conf * 0.85).clamp(0.0, max_ceil);
         let src_ids: Vec<FactId> = chunk.iter().map(|f| f.id).collect();
         let src_id_strs: Vec<String> = src_ids.iter().map(ToString::to_string).collect();
@@ -153,7 +170,10 @@ pub(crate) async fn run_evidence_reflect(
         .iter()
         .filter(|f| {
             prov_map.get(&f.id).is_some_and(|p| {
-                p.epistemic_status != EpistemicStatus::Hypothetical && !p.legacy_unverified
+                !matches!(
+                    p.epistemic_status,
+                    EpistemicStatus::Hypothetical | EpistemicStatus::Unknown
+                ) && !p.legacy_unverified
             })
         })
         .take(30)
@@ -178,7 +198,7 @@ pub(crate) async fn run_evidence_reflect(
         .map(|f| {
             prov_map
                 .get(&f.id)
-                .and_then(|p| p.confidence)
+                .map(|p| p.confidence.unwrap_or(p.base_confidence))
                 .or(f.confidence)
                 .unwrap_or(0.50)
         })
@@ -193,7 +213,7 @@ pub(crate) async fn run_evidence_reflect(
         .min()
         .unwrap_or(AuthorityTier::ModelInferred)
         .min(AuthorityTier::ModelInferred);
-    let derived_conf = (min_src_conf * 0.65).clamp(0.0, 0.65);
+    let derived_conf = (min_src_conf * 0.65).clamp(0.0, 0.65_f32.min(min_src_conf));
     let src_ids: Vec<FactId> = grounded_sources.iter().map(|f| f.id).collect();
     let src_id_strs: Vec<String> = src_ids.iter().map(ToString::to_string).collect();
 
@@ -381,4 +401,14 @@ fn parse_string_list(raw: &Value, keys: &[&str]) -> Vec<String> {
         }
     }
     Vec::new()
+}
+
+const fn epistemic_rank(status: EpistemicStatus) -> u8 {
+    match status {
+        EpistemicStatus::Hypothetical => 0,
+        EpistemicStatus::Unknown => 1,
+        EpistemicStatus::Inferred => 2,
+        EpistemicStatus::Verified => 3,
+        EpistemicStatus::Explicit => 4,
+    }
 }
